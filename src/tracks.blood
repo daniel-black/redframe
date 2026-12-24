@@ -9,6 +9,7 @@ pub const RULER_H: f32 = 24.0
 pub const CLIP_H: f32 = 48.0
 pub const ZOOM_H: f32 = 34.0
 pub const SPEED_H: f32 = 34.0
+pub const FACE_H: f32 = 34.0
 pub const GAP: f32 = 6.0
 
 /// Where source time `t` sits on the track, in points. Outside the visible span it is below 0
@@ -266,6 +267,39 @@ priv fn speeds(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
+/// The facecam's layout segments: stretches where the camera hides or fills the frame.
+priv fn faces(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
+    v.stack("face", ui.Box { w: .Fill, h: .Fixed(FACE_H), style: lane }) { mut v =>
+        for i in 0..p.edits.faces.len() {
+            let z = p.edits.faces[i]
+            let on = s.sel == .Face { i }
+            let full = z.mode == .Full
+            let fill: u32 = if full { 0x2F7D6B } else { 0x3A3338 }
+            let edge: u32 = if full { 0x4FC3A1 } else { 0x6E6168 }
+            let st = v.style(ui.Style {
+                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
+                bg: .Some(reel.theme.c(fill)), border: .Some(reel.theme.c(if on { 0xFFFFFF } else { edge }))
+                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+            })
+            let a = x_of(s, z.start)
+            let b = x_of(s, z.end)
+            place(mut v, "f$i", a, b - a, FACE_H, st) { mut v =>
+                if b - a > 30.0 { v.system_symbol("i", if full { "person.crop.rectangle" } else { "eye.slash" }, 14.0, 11.0, 1, .StyleInk) }
+                if b - a > 80.0 { v.text("t", if full { "Full frame" } else { "Hidden" }, st) }
+            }
+        }
+        if p.edits.faces.len() == 0 {
+            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
+                v.text("t", "Drag here to hide the camera or fill the frame with it", hint)
+            }
+        }
+        hit(mut v, reel.app.TRACK_FACE)
+    }
+}
+
 priv fn row_label(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, text: str, h: f32) {
     let st = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)), font: reel.theme.medium(11.0) })
     v.row(key, ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: 6.0, style: st }) { mut v =>
@@ -276,12 +310,13 @@ priv fn row_label(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, text: str
 
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
-    v.row("timeline", ui.Box { w: .Fill, h: .Fixed(reel.app.TIMELINE_H), style: panel, gap: 8.0, pad: ui.Insets { left: reel.app.PAD, top: 6.0, right: reel.app.PAD, bottom: 10.0 } }) { mut v =>
+    v.row("timeline", ui.Box { w: .Fill, h: .Fixed(s.timeline_h()), style: panel, gap: 8.0, pad: ui.Insets { left: reel.app.PAD, top: 6.0, right: reel.app.PAD, bottom: 10.0 } }) { mut v =>
         v.col("labels", ui.Box { w: .Fixed(reel.app.LABEL_W), h: .Fill, gap: GAP }) { mut v =>
             v.spacer("r", .Fixed(1.0), .Fixed(RULER_H))
             row_label(mut v, "c", "film", "Clip", CLIP_H)
             row_label(mut v, "z", "plus.magnifyingglass", "Zoom", ZOOM_H)
             row_label(mut v, "s", "gauge.with.dots.needle.67percent", "Speed", SPEED_H)
+            if s.has_face() { row_label(mut v, "f", "person.crop.circle", "Camera", FACE_H) }
         }
         let clipped = v.style(ui.Style { clip_children: true })
         v.stack("area", ui.Box { w: .Fill, h: .Fill, style: clipped }) { mut v =>
@@ -290,6 +325,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 clip(s, mut v)
                 zooms(s, mut v)
                 speeds(s, mut v)
+                if s.has_face() { faces(s, mut v) }
             }
             // The playhead (when it is in view).
             let x = x_of(s, s.t_src)

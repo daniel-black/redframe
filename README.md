@@ -9,6 +9,12 @@ thin Objective-C layer for the macOS media APIs.
 
 - Record a display, one window, or an area you drag out. Add system audio and the microphone if
   you want them.
+- Facecam: turn on Camera on Home to record your camera with the screen. A live bubble shows
+  you while you get ready and while you record; drag it to another corner. In the editor, the
+  Camera tab sets the shape (circle, square, wide), corner, size, framing, mirror, border and
+  shadow, and can blur or remove your background. Drag on the Camera track to hide the camera
+  or fill the frame with it for a stretch. While the screen is zoomed in, the bubble moves
+  aside so it does not cover the cursor.
 - Voice isolation: after a recording, Bloodshot takes the background noise out of the
   microphone with Apple's voice isolation model and saves it as `voice.m4a` next to the movie.
   The preview and exports use it; turn off Isolate voice in the Audio tab to hear the
@@ -97,8 +103,9 @@ Permissions then belong to the terminal app that starts it.
    - **Keys:** Space plays and pauses. ← and → step one frame (with ⇧, one second). Delete
      removes the selection. ⌘Z and ⇧⌘Z undo and redo. ⌘E exports. In the export sheet,
      Return opens the file and Esc closes the sheet.
-   - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Camera
-     (zoom scale and pace, automatic zoom), Audio, Export.
+   - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Zoom
+     (zoom scale and pace, automatic zoom), Camera (the facecam, for recordings with one),
+     Audio, Export.
 4. Exports go to `~/Movies/Bloodshot/Exports`, or the folder chosen in Settings. The finished sheet
    can open, show or copy the file.
 

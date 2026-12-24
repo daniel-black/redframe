@@ -1146,3 +1146,39 @@ test "symbol boxes are whole, even points, so icons stay sharp" {
     // Centered on whole points in the 28 pt button.
     assert i.x - r.x == 5.0 && i.y - r.y == 5.0
 }
+
+test "a recording with a camera has a Camera tab and a Camera track; the corner picker sets the corner" {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.rec.meta.duration = 10.0
+    s.doc.rec.meta.has_camera = true
+    s.tab = reel.app.TAB_FACE
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let mid = ui.key("root").child("main").child("mid")
+    assert has(w, mid.child("inspector").child("tabs").child("t5"))
+    let body = mid.child("inspector").child("body")
+    assert has(w, body.child("cam").child("pos").child("corner"))
+    assert has(w, ui.key("root").child("main").child("bottom").child("timeline").child("area").child("tracks").child("face"))
+    // The corner cells: top left picks corner 0.
+    let cell = rect_of(w, body.child("cam").child("pos").child("corner").child("r0").child("c0"))
+    w.input_with(mut s, ui.Input.Down { x: cell.x + 4.0, y: cell.y + 4.0 }, draw_editor, { mut st, move m, move c => corner_on(mut st, move m, move c) })
+    w.input_with(mut s, ui.Input.Up { x: cell.x + 4.0, y: cell.y + 4.0 }, draw_editor, { mut st, move m, move c => corner_on(mut st, move m, move c) })
+    assert s.doc.project.face.corner == 0
+    // Without a camera: neither.
+    s.doc.rec.meta.has_camera = false
+    s.tab = reel.app.TAB_LOOK
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !has(w, mid.child("inspector").child("tabs").child("t5"))
+    assert !has(w, ui.key("root").child("main").child("bottom").child("timeline").child("area").child("tracks").child("face"))
+}
+
+priv fn corner_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .FaceCorner { i } => s.doc.project.face.corner = i
+        _ => {}
+    }
+    c
+}

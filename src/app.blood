@@ -14,13 +14,14 @@ pub enum Phase { Idle, PickingArea, PickingShot, PickingWindow, Countdown, Start
 
 /// The selected timeline item.
 @derive(Copy, Eq, Show)
-pub enum Sel { None, Zoom { i: u64 }, Speed { i: u64 }, Cut { i: u64 } }
+pub enum Sel { None, Zoom { i: u64 }, Speed { i: u64 }, Cut { i: u64 }, Face { i: u64 } }
 
 /// Timeline rows.
 pub const TRACK_RULER: u8 = 0u8
 pub const TRACK_CLIP: u8 = 1u8
 pub const TRACK_ZOOM: u8 = 2u8
 pub const TRACK_SPEED: u8 = 3u8
+pub const TRACK_FACE: u8 = 4u8
 
 /// Drag phases sent by the timeline.
 pub const DRAG_START: u8 = 0u8
@@ -34,6 +35,8 @@ pub const TAB_CURSOR: u64 = 1
 pub const TAB_CAMERA: u64 = 2
 pub const TAB_AUDIO: u64 = 3
 pub const TAB_EXPORT: u64 = 4
+/// The facecam (recordings with a camera).
+pub const TAB_FACE: u64 = 5
 
 /// Export status.
 @derive(Copy, Eq, Show)
@@ -202,6 +205,19 @@ pub enum Msg {
     ZoomFocus { fixed: bool }
     ZoomPoint { x: f64, y: f64 }
     SpeedValue { v: f64 }
+    /// The facecam's look, and the selected layout segment's mode.
+    FaceShow { on: bool }
+    FaceShape { i: u64 }
+    FaceCorner { i: u64 }
+    FaceSize { v: f64 }
+    FaceMirror { on: bool }
+    FaceBorder { on: bool }
+    FaceShadow { on: bool }
+    FaceAvoid { on: bool }
+    FaceBg { i: u64 }
+    FaceBlur { v: f64 }
+    FaceFrame { v: f64 }
+    FaceMode { full: bool }
     // Editor: inspector
     Tab { i: u64 }
     Background { i: u64 }
@@ -268,6 +284,8 @@ pub const TOOLBAR_H: f32 = 50.0
 pub const INSPECTOR_W: f32 = 316.0
 pub const TRANSPORT_H: f32 = 46.0
 pub const TIMELINE_H: f32 = 180.0
+/// The Camera track and its gap, added below the others for recordings with a camera.
+pub const FACE_TRACK_H: f32 = 40.0
 pub const LABEL_W: f32 = 58.0
 
 pub struct State {
@@ -877,6 +895,12 @@ pub const SHOT_SECS: f64 = 8.0
 /// True when the open document is a screenshot.
 pub fn State.is_still(s: State) -> bool { s.has_doc && s.doc.rec.meta.kind == "still" }
 
+/// The open recording has a facecam.
+pub fn State.has_face(s: State) -> bool { s.has_doc && !s.is_still() && s.doc.rec.meta.has_camera }
+
+/// The timeline's height: taller with the Camera track.
+pub fn State.timeline_h(s: State) -> f32 { if s.has_face() { TIMELINE_H + FACE_TRACK_H } else { TIMELINE_H } }
+
 pub fn still_png(dir: str) -> str { std.path.join(dir, "still.png") }
 
 /// Opens a document. A screenshot without a project yet starts with no background, so a quick
@@ -1063,7 +1087,7 @@ pub fn State.canvas_aspect(s: State) -> f64 {
 pub fn State.preview_room(s: State) -> (f32, f32) {
     let w = s.ed_w - INSPECTOR_W - PAD * 3.0
     // A still has no transport bar or timeline.
-    let h = if s.is_still() { s.ed_h - TOOLBAR_H - PAD } else { s.ed_h - TOOLBAR_H - TRANSPORT_H - TIMELINE_H - PAD - 1.0 }
+    let h = if s.is_still() { s.ed_h - TOOLBAR_H - PAD } else { s.ed_h - TOOLBAR_H - TRANSPORT_H - s.timeline_h() - PAD - 1.0 }
     (if w > 80.0 { w } else { 80.0 }, if h > 60.0 { h } else { 60.0 })
 }
 
@@ -1341,6 +1365,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         }
         s.audio_tracks = 0
         if !(s.tab == TAB_LOOK || s.tab == TAB_EXPORT) { s.tab = TAB_LOOK }
+    } else if s.tab == TAB_FACE && !d.rec.meta.has_camera {
+        s.tab = TAB_LOOK
     } else {
         let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
         if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
@@ -1612,6 +1638,17 @@ priv fn track_start(mut s: State, track: u8, t: f64, tol: f64) needs { reel.nati
             end = p.edits.speeds[i].end
             s.sel = .Speed { i }
         }
+    } else if track == TRACK_FACE {
+        let starts: Vec<f64> = []
+        let ends: Vec<f64> = []
+        for z in p.edits.faces { starts.push(z.start); ends.push(z.end) }
+        target = hit_regions(starts, ends, t, tol)
+        if target is .Region { i, .. } {
+            start = p.edits.faces[i].start
+            end = p.edits.faces[i].end
+            s.sel = .Face { i }
+            s.tab = TAB_FACE
+        }
     }
     if target is .Seek { seek_src(mut s, t) }
     s.drag = .Some(Drag { track, target, anchor: t, start, end })
@@ -1653,6 +1690,10 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                 if inside_any_speed(s.doc.project.edits.speeds, d.anchor) { s.drag = .Some(d); return }
                 let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
                 if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+            } else if d.track == TRACK_FACE {
+                if reel.face.inside_any(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = reel.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             }
             d.moved = true
             begin_edit(mut s, 0)
@@ -1678,12 +1719,22 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                 for i in 0..s.doc.project.edits.speeds.len() {
                     if s.doc.project.edits.speeds[i].start == z.start { s.sel = .Speed { i } }
                 }
+            } else if d.track == TRACK_FACE {
+                let (lo, hi) = reel.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                let z = reel.face.Span { start: reel.math.max(a, lo), end: reel.math.min(b, hi), mode: .Hidden }
+                s.doc.project.edits.faces.push(z)
+                reel.face.sort(mut s.doc.project.edits.faces)
+                for i in 0..s.doc.project.edits.faces.len() {
+                    if s.doc.project.edits.faces[i].start == z.start { s.sel = .Face { i } }
+                }
+                s.tab = TAB_FACE
             }
             // The new region is now an ordinary resize of its far edge.
             let idx: u64 = match s.sel {
                 .Cut { i } => i
                 .Zoom { i } => i
                 .Speed { i } => i
+                .Face { i } => i
                 .None => 0
             }
             d.target = .Region { i: idx, edge: if t >= d.anchor { 1u8 } else { 0u8 } }
@@ -1701,6 +1752,8 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                 zoom_room(s.doc.project.edits.zooms, i, (d.start + d.end) * 0.5, dur)
             } else if d.track == TRACK_SPEED {
                 speed_room(s.doc.project.edits.speeds, i, (d.start + d.end) * 0.5, dur)
+            } else if d.track == TRACK_FACE {
+                reel.face.room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
             } else {
                 (0.0, dur)
             }
@@ -1724,6 +1777,9 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
             } else if d.track == TRACK_SPEED && i < s.doc.project.edits.speeds.len() {
                 s.doc.project.edits.speeds[i].start = a
                 s.doc.project.edits.speeds[i].end = b
+            } else if d.track == TRACK_FACE && i < s.doc.project.edits.faces.len() {
+                s.doc.project.edits.faces[i].start = a
+                s.doc.project.edits.faces[i].end = b
             } else if d.track == TRACK_CLIP && i < s.doc.project.edits.cuts.len() {
                 s.doc.project.edits.cuts[i].start = a
                 s.doc.project.edits.cuts[i].end = b
@@ -1746,6 +1802,9 @@ priv fn region_of(s: State, track: u8, i: u64) -> (f64, f64) {
     }
     if track == TRACK_CLIP && i < s.doc.project.edits.cuts.len() {
         return (s.doc.project.edits.cuts[i].start, s.doc.project.edits.cuts[i].end)
+    }
+    if track == TRACK_FACE && i < s.doc.project.edits.faces.len() {
+        return (s.doc.project.edits.faces[i].start, s.doc.project.edits.faces[i].end)
     }
     (0.0, 0.0)
 }
@@ -2734,6 +2793,12 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                         s.doc.project.edits.cuts = remove_span(s.doc.project.edits.cuts, i)
                     }
                 }
+                .Face { i } => {
+                    if i < s.doc.project.edits.faces.len() {
+                        begin_edit(mut s, 0)
+                        let _ = s.doc.project.edits.faces.remove(i) ?? reel.face.Span { start: 0.0, end: 0.0 }
+                    }
+                }
                 .None => return
             }
             s.sel = .None
@@ -2859,6 +2924,24 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 begin_edit(mut s, 2)
                 s.doc.project.edits.zooms[i].focus = .Point { x: reel.math.clamp01(x), y: reel.math.clamp01(y) }
                 s.doc.project.edits.zooms[i].manual = true
+                changed(mut s)
+            }
+        }
+        .FaceShow { on } => { begin_edit(mut s, 0); s.doc.project.face.show = on; changed(mut s) }
+        .FaceShape { i } => { begin_edit(mut s, 0); s.doc.project.face.shape = std.num.min<u64>(i, 2); changed(mut s) }
+        .FaceCorner { i } => { begin_edit(mut s, 0); s.doc.project.face.corner = std.num.min<u64>(i, 3); changed(mut s) }
+        .FaceSize { v } => { begin_edit(mut s, 21); s.doc.project.face.size = reel.math.clamp(v, 0.12, 0.5); changed(mut s) }
+        .FaceMirror { on } => { begin_edit(mut s, 0); s.doc.project.face.mirror = on; changed(mut s) }
+        .FaceBorder { on } => { begin_edit(mut s, 0); s.doc.project.face.border = on; changed(mut s) }
+        .FaceShadow { on } => { begin_edit(mut s, 0); s.doc.project.face.shadow = on; changed(mut s) }
+        .FaceAvoid { on } => { begin_edit(mut s, 0); s.doc.project.face.avoid = on; changed(mut s) }
+        .FaceBg { i } => { begin_edit(mut s, 0); s.doc.project.face.bg = std.num.min<u64>(i, 2); changed(mut s) }
+        .FaceBlur { v } => { begin_edit(mut s, 22); s.doc.project.face.blur = reel.math.clamp01(v); changed(mut s) }
+        .FaceFrame { v } => { begin_edit(mut s, 23); s.doc.project.face.frame_zoom = reel.math.clamp(v, 1.0, 2.5); changed(mut s) }
+        .FaceMode { full } => {
+            if s.sel is .Face { i } && i < s.doc.project.edits.faces.len() {
+                begin_edit(mut s, 0)
+                s.doc.project.edits.faces[i].mode = if full { .Full } else { .Hidden }
                 changed(mut s)
             }
         }

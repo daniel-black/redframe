@@ -1740,3 +1740,69 @@ test "a new recording with a camera starts in the live bubble's corner and shape
         assert reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080).face is .None
     }
 }
+
+priv fn face_track(mut s: reel.app.State, kind: u8, t: f64) needs { std.sys.Fs, reel.native.Native } {
+    send(mut s, .Track { track: reel.app.TRACK_FACE, kind, ratio: t / 10.0, width: 1000.0 })
+}
+
+test "camera segments: drag to add one, switch it to full frame, move it, delete it, undo" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib/c")
+        write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
+        let s = reel.app.State {}
+        s.open_doc("/lib/c")
+        assert s.has_face() && s.timeline_h() > reel.app.TIMELINE_H
+        face_track(mut s, reel.app.DRAG_START, 2.0)
+        face_track(mut s, reel.app.DRAG_MOVE, 4.0)
+        face_track(mut s, reel.app.DRAG_END, 4.0)
+        let f = s.doc.project.edits.faces
+        assert f.len() == 1 && reel.math.abs(f[0].start - 2.0) < 0.01 && reel.math.abs(f[0].end - 4.0) < 0.01
+        assert s.sel == .Face { i: 0 } && s.tab == reel.app.TAB_FACE && f[0].mode == .Hidden
+        // Hidden in the middle of it.
+        let out: Vec<f64> = []
+        s.model.spec(s.doc.project, s.doc.rec, 3.0, mut out, 0)
+        assert out[reel.plan.F_FACE_SHOW] < 0.01
+        send(mut s, .FaceMode { full: true })
+        assert s.doc.project.edits.faces[0].mode == .Full
+        s.model.spec(s.doc.project, s.doc.rec, 3.0, mut out, 0)
+        assert out[reel.plan.F_FACE_SHOW] == 1.0 && out[reel.plan.F_FACE_FULL] > 0.99
+        // Dragging its middle moves it.
+        face_track(mut s, reel.app.DRAG_START, 3.0)
+        face_track(mut s, reel.app.DRAG_MOVE, 5.0)
+        face_track(mut s, reel.app.DRAG_END, 5.0)
+        assert reel.math.abs(s.doc.project.edits.faces[0].start - 4.0) < 0.01
+        // A second one cannot start inside the first.
+        face_track(mut s, reel.app.DRAG_START, 5.0)
+        face_track(mut s, reel.app.DRAG_MOVE, 8.0)
+        face_track(mut s, reel.app.DRAG_END, 8.0)
+        assert s.doc.project.edits.faces.len() == 1
+        send(mut s, .DeleteSel)
+        assert s.doc.project.edits.faces.len() == 0 && s.sel == .None
+        send(mut s, .Undo)
+        assert s.doc.project.edits.faces.len() == 1
+    }
+}
+
+test "camera look: changes are undoable and reach the style; a recording without a camera has no camera tab" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib/c")
+        write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
+        let s = reel.app.State {}
+        s.open_doc("/lib/c")
+        send(mut s, .FaceShape { i: 2 })
+        send(mut s, .FaceBg { i: 2 })
+        send(mut s, .FaceCorner { i: 9 })
+        send(mut s, .FaceSize { v: 0.9 })
+        let f = s.doc.project.face
+        assert f.shape == 2 && f.bg == 2 && f.corner == 3 && f.size == 0.5
+        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
+        let fs = st.face ?? reel.face.style(reel.face.Look {})
+        assert fs.shape == 2 && fs.bg == 2
+        send(mut s, .Undo)
+        assert s.doc.project.face.size != 0.5
+        s.tab = reel.app.TAB_FACE
+        make_rec("/lib/plain")
+        s.open_doc("/lib/plain")
+        assert !s.has_face() && s.tab == reel.app.TAB_LOOK && s.timeline_h() == reel.app.TIMELINE_H
+    }
+}

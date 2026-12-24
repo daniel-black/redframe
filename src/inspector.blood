@@ -134,7 +134,90 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.button(mut v, "restore", "Restore This Stretch", .Plain, .DeleteSel)
             v.end(move g4)
         }
+        .Face { i } => {
+            if i >= p.edits.faces.len() { return }
+            let z = p.edits.faces[i]
+            let g5 = reel.widgets.card_open(mut v, "sel")
+                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    text(mut v, "t", "Camera Segment", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    v.spacer("s", .Fill, .Fixed(1.0))
+                    reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
+                }
+                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
+                let labels: Vec<str> = ["Hidden", "Full Frame"]
+                let pick: u64 = if z.mode == .Full { 1 } else { 0 }
+                reel.widgets.segments(mut v, "seg", labels, pick, INNER_W - 24.0, { k => .FaceMode { full: k == 1 } })
+                let note = if z.mode == .Full { "The camera fills the frame here, for an intro or a talking part." } else { "The camera is hidden here." }
+                text(mut v, "m", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            v.end(move g5)
+        }
     }
+}
+
+/// Four spots on a small canvas; the camera's corner is filled.
+priv fn corner_picker(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let cur = s.doc.project.face.corner
+    let frame = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), bg: .Some(reel.theme.ca(0x000000, 0.2)) })
+    let g = v.open_col("corner", ui.Box { w: .Fixed(96.0), h: .Fixed(56.0), style: frame, pad: ui.Insets.all(3.0) })
+        for r in 0..2u64 {
+            v.row("r$r", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for c in 0..2u64 {
+                    let i = r * 2 + c
+                    let on = i == cur
+                    let cell = v.style(ui.Style { radius: 4.0, hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)) })
+                    let dot = v.style(ui.Style {
+                        radius: 6.0
+                        bg: .Some(if on { reel.theme.c(reel.theme.ACCENT) } else { reel.theme.ca(0xFFFFFF, 0.0) })
+                        border_w: if on { 0.0 } else { 1.0 }, border: .Some(reel.theme.ca(0xFFFFFF, 0.35))
+                    })
+                    let cg = v.open_row("c$c", ui.Box { w: .Fill, h: .Fill, style: cell, align: if r == 0 { .Start } else { .End }, justify: if c == 0 { .Start } else { .End }, pad: ui.Insets.all(3.0) })
+                        v.on_click(.FaceCorner { i })
+                        v.describe(if on { ui.SELECTED } else { 0u8 }, ["Top left", "Top right", "Bottom left", "Bottom right"][i])
+                        v.rect("d", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: dot })
+                    v.end(move cg)
+                }
+            }
+        }
+    v.end(move g)
+}
+
+/// The facecam tab.
+priv fn face(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let f = s.doc.project.face
+    let g1 = reel.widgets.section_open(mut v, "cam", "CAMERA")
+        toggle_row(mut v, "show", "Show camera", f.show, .FaceShow { on: !f.show })
+        if f.show {
+            let g2 = reel.widgets.row_open(mut v, "shape", "Shape")
+                let labels: Vec<str> = ["Circle", "Square", "Wide"]
+                reel.widgets.segments(mut v, "seg", labels, f.shape, 180.0, { k => .FaceShape { i: k } })
+            v.end(move g2)
+            let g3 = reel.widgets.row_open(mut v, "pos", "Position")
+                corner_picker(s, mut v)
+            v.end(move g3)
+            slider_row(mut v, "size", "Size", f.size, 0.12, 0.5, "${std.f64.round(f.size * 100.0).to_u64()}%", { x => .FaceSize { v: x } })
+            slider_row(mut v, "frame", "Zoom in", f.frame_zoom, 1.0, 2.5, reel.theme.factor(f.frame_zoom), { x => .FaceFrame { v: x } })
+            toggle_row(mut v, "mirror", "Mirror", f.mirror, .FaceMirror { on: !f.mirror })
+            toggle_row(mut v, "avoid", "Move aside when zoomed in", f.avoid, .FaceAvoid { on: !f.avoid })
+        }
+    v.end(move g1)
+    if !f.show { return }
+    let g4 = reel.widgets.section_open(mut v, "bg", "BACKGROUND")
+        let labels: Vec<str> = ["Keep", "Blur", "Remove"]
+        reel.widgets.segments(mut v, "seg", labels, f.bg, INNER_W, { k => .FaceBg { i: k } })
+        if f.bg == reel.face.BG_BLUR {
+            slider_row(mut v, "blur", "Strength", f.blur, 0.0, 1.0, "${std.f64.round(f.blur * 100.0).to_u64()}%", { x => .FaceBlur { v: x } })
+        }
+        if f.bg == reel.face.BG_REMOVE {
+            text(mut v, "rm", "Only you show, over the recording.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+    v.end(move g4)
+    let g5 = reel.widgets.section_open(mut v, "style", "STYLE")
+        if f.bg != reel.face.BG_REMOVE { toggle_row(mut v, "border", "Border", f.border, .FaceBorder { on: !f.border }) }
+        toggle_row(mut v, "shadow", "Shadow", f.shadow, .FaceShadow { on: !f.shadow })
+    v.end(move g5)
+    let g6 = reel.widgets.section_open(mut v, "layout", "LAYOUT")
+        text(mut v, "t", "Drag on the Camera track below the timeline to hide the camera or fill the frame with it for a stretch.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+    v.end(move g6)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -563,7 +646,8 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             // A still has no cursor track, camera or audio.
             if !s.is_still() {
                 tab_button(mut v, "t1", "cursorarrow.rays", "Cursor", s.tab == reel.app.TAB_CURSOR, reel.app.TAB_CURSOR)
-                tab_button(mut v, "t2", "plus.magnifyingglass", "Camera", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
+                tab_button(mut v, "t2", "plus.magnifyingglass", "Zoom", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
+                if s.has_face() { tab_button(mut v, "t5", "person.crop.circle", "Camera", s.tab == reel.app.TAB_FACE, reel.app.TAB_FACE) }
                 tab_button(mut v, "t3", "speaker.wave.2", "Audio", s.tab == reel.app.TAB_AUDIO, reel.app.TAB_AUDIO)
             }
             tab_button(mut v, "t4", "square.and.arrow.up", "Export", s.tab == reel.app.TAB_EXPORT, reel.app.TAB_EXPORT)
@@ -576,6 +660,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 1 => cursor(s, mut v)
                 2 => camera(s, mut v)
                 3 => audio(s, mut v)
+                5 => face(s, mut v)
                 _ => export_tab(s, mut v)
             }
         }

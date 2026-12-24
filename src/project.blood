@@ -39,7 +39,7 @@ pub fn Aspect.ratio(a: Aspect, source: f64) -> f64 {
     }
 }
 
-@derive(Copy, Eq, Show, std.Json)
+@derive(Eq, Show, std.Json)
 pub struct Look {
     /// Index into `BACKGROUNDS`.
     pub background: u64 = 0
@@ -52,6 +52,53 @@ pub struct Look {
     /// Shadow strength, 0 to 1.
     pub shadow: f64 = 0.65
     pub aspect: Aspect = .Auto
+    /// A fixed output size: an index into `SIZES` (0 follows `aspect` and the export height).
+    pub size: u64 = 0
+    /// A background of the user's own instead of a preset.
+    pub custom: Custom = .Off
+    /// The custom solid color.
+    pub color: u32 = 0x8C5CFF
+    /// The custom two-color gradient and its angle in degrees.
+    pub grad_from: u32 = 0x8C5CFF
+    pub grad_to: u32 = 0x0A84FF
+    pub grad_angle: f64 = 135.0
+    /// The custom wallpaper's file name inside the project folder.
+    pub image: str = ""
+}
+
+/// Which custom background `Look` uses (`Off` uses the preset).
+@derive(Copy, Eq, Show, std.Json)
+pub enum Custom { Off, Solid, Gradient, Image }
+
+/// A fixed output size.
+pub struct SizePreset {
+    pub w: u64
+    pub h: u64
+    pub label: str
+    pub name: str
+}
+
+/// Fixed output sizes. Entry 0 is "no fixed size".
+pub const SIZES: [SizePreset; 7] = [
+    SizePreset { w: 0, h: 0, label: "", name: "" }
+    SizePreset { w: 1920, h: 1080, label: "1920 × 1080", name: "Full HD" }
+    SizePreset { w: 1280, h: 720, label: "1280 × 720", name: "HD" }
+    SizePreset { w: 1080, h: 1080, label: "1080 × 1080", name: "square post" }
+    SizePreset { w: 1200, h: 630, label: "1200 × 630", name: "social card" }
+    SizePreset { w: 1080, h: 1350, label: "1080 × 1350", name: "portrait post" }
+    SizePreset { w: 1080, h: 1920, label: "1080 × 1920", name: "story" }
+]
+
+/// The fixed output size, if the look has one (a look with no background has none).
+pub fn Look.fixed_size(l: Look) -> Option<(u64, u64)> {
+    if l.none || l.size == 0 || l.size >= SIZES.len() { return .None }
+    .Some((SIZES[l.size].w, SIZES[l.size].h))
+}
+
+/// The canvas's width over height: the fixed size, else the aspect.
+pub fn Look.ratio(l: Look, source: f64) -> f64 {
+    if l.fixed_size() is .Some((w, h)) { return w.to_f64() / h.to_f64() }
+    if l.none { source } else { l.aspect.ratio(source) }
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -149,6 +196,10 @@ pub fn Project.cursor_params(p: Project) -> reel.cursor.Params {
 pub const BG_LINEAR: u64 = 0
 pub const BG_MESH: u64 = 1
 pub const BG_SOLID: u64 = 2
+/// The content itself, scaled to fill and heavily blurred.
+pub const BG_BLUR: u64 = 3
+/// A wallpaper image, scaled to fill.
+pub const BG_IMAGE: u64 = 4
 
 pub struct Background {
     pub name: str
@@ -159,7 +210,7 @@ pub struct Background {
     pub angle: f64 = 135.0
 }
 
-pub const BACKGROUNDS: [Background; 12] = [
+pub const BACKGROUNDS: [Background; 13] = [
     Background { name: "Dusk", kind: BG_MESH, colors: [0x2B1055, 0x7597DE, 0xC471ED, 0x12C2E9] }
     Background { name: "Ember", kind: BG_MESH, colors: [0x3A0CA3, 0xF72585, 0xFF9E00, 0x7209B7] }
     Background { name: "Lagoon", kind: BG_MESH, colors: [0x003049, 0x00B4D8, 0x90E0EF, 0x0077B6] }
@@ -172,7 +223,44 @@ pub const BACKGROUNDS: [Background; 12] = [
     Background { name: "Graphite", kind: BG_LINEAR, colors: [0x434343, 0x000000, 0, 0], angle: 90.0 }
     Background { name: "Snow", kind: BG_SOLID, colors: [0xF2F2F5, 0, 0, 0] }
     Background { name: "Ink", kind: BG_SOLID, colors: [0x0B0B0F, 0, 0, 0] }
+    Background { name: "Blur", kind: BG_BLUR, colors: [0x6E7FA6, 0x2A2F45, 0, 0] }
 ]
+
+/// The presets the inspector shows, in order. Ocean (7) is no longer offered, but projects that
+/// use it keep it: indexes into `BACKGROUNDS` never change.
+pub const SHOWN_BACKGROUNDS: [u64; 12] = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12]
+
+/// The custom panel's colors.
+pub const CUSTOM_COLORS: [u32; 10] = [0xFFFFFF, 0xE9E6F2, 0x2C2C30, 0x0B0B0F, 0x8C5CFF, 0x0A84FF, 0x30C8C0, 0x30D158, 0xFFB340, 0xFF6FA8]
+
+/// `0xRRGGBB` as "#RRGGBB".
+pub fn hex(c: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = "#"
+    let k: u64 = 6
+    while k > 0 {
+        k -= 1
+        let d = ((c.to_u64() >> (k * 4)) & 15)
+        out.push(digits[d..d + 1])
+    }
+    out
+}
+
+/// Reads "#RRGGBB", "RRGGBB" or "#RGB" (case does not matter).
+pub fn parse_hex(text: str) -> Option<u32> {
+    let t = text.trim()
+    let start: u64 = if t.starts_with("#") { 1 } else { 0 }
+    let n = t.len() - start
+    if n != 6 && n != 3 { return .None }
+    let v: u64 = 0
+    for i in start..t.len() {
+        let b = t.byte(i)
+        let d: u64 = if b >= 48u8 && b <= 57u8 { (b - 48u8).to_u64() } else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_u64() } else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_u64() } else { return .None }
+        // "#RGB" doubles each digit.
+        v = if n == 3 { v * 256 + d * 17 } else { v * 16 + d }
+    }
+    .Some(v.to_u32())
+}
 
 pub const RIPPLE_COLORS: [u32; 5] = [0xFFFFFF, 0x0A84FF, 0xFFD60A, 0xFF375F, 0x30D158]
 
@@ -188,14 +276,15 @@ pub fn even(x: f64) -> u64 {
 
 /// The look as rendered: with no background, the canvas is the recording itself.
 pub fn Look.framed(l: Look) -> Look {
-    if l.none { Look { padding: 0.0, radius: 0.0, shadow: 0.0, aspect: .Auto, ..l } } else { l }
+    if l.none { Look { padding: 0.0, radius: 0.0, shadow: 0.0, aspect: .Auto, size: 0, ..l.clone() } } else { l.clone() }
 }
 
-/// Canvas size in pixels for an output height (0 = the recording's height).
+/// Canvas size in pixels for an output height (0 = the recording's height). A fixed size wins
+/// over the height.
 pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
-    let look = look.framed()
+    if look.fixed_size() is .Some(wh) { return wh }
     let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
-    let ratio = look.aspect.ratio(src_aspect)
+    let ratio = look.ratio(src_aspect)
     let h = if height == 0 { reel.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
     // Tall canvases keep the chosen size on their width instead (a 1080p portrait video is
     // 1080 wide).
@@ -209,8 +298,8 @@ pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64
 
 /// Where the recording sits on a canvas of the given aspect (fractions of the canvas).
 pub fn content(look: Look, src_aspect: f64) -> reel.camera.Content {
+    let ratio = look.ratio(src_aspect)
     let look = look.framed()
-    let ratio = look.aspect.ratio(src_aspect)
     // Padding is a share of the shorter side; express it per axis.
     let pad = reel.math.clamp(look.padding, 0.0, 0.3)
     let px = if ratio >= 1.0 { pad / ratio } else { pad }
@@ -249,6 +338,10 @@ pub struct RenderStyle {
     pub crop: Vec<f64>
     pub bg_colors: Vec<u32>
     pub bg_angle: f64
+    /// For `BG_IMAGE`, the wallpaper; for `BG_BLUR`, the still or movie to blur.
+    pub bg_image: str = ""
+    /// For `BG_BLUR` from a movie: the source time of the frame to use.
+    pub bg_time: f64 = 0.0
     pub src_w: u64
     pub src_h: u64
     pub src_scale: f64
@@ -262,6 +355,37 @@ pub struct RenderStyle {
     pub blur: f64
 }
 
+/// How the background is painted: the renderer's kind, its colors and angle, an image path and a
+/// movie time.
+pub struct Paint {
+    pub kind: u64
+    pub colors: Vec<u32>
+    pub angle: f64
+    pub image: str = ""
+    pub time: f64 = 0.0
+}
+
+/// The background a project paints. A custom image that is not set falls back to the preset.
+pub fn paint(p: Project, meta: reel.rec.Meta, dir: str) -> Paint {
+    let l = p.look
+    if l.custom == .Solid { return Paint { kind: BG_SOLID, colors: [l.color], angle: 0.0 } }
+    if l.custom == .Gradient { return Paint { kind: BG_LINEAR, colors: [l.grad_from, l.grad_to], angle: l.grad_angle } }
+    if l.custom == .Image && l.image.len() > 0 {
+        return Paint { kind: BG_IMAGE, colors: [0x1C1C1E], angle: 0.0, image: std.path.join(dir, l.image) }
+    }
+    let bg = BACKGROUNDS[std.num.min<u64>(l.background, BACKGROUNDS.len() - 1)]
+    let colors: Vec<u32> = []
+    for col in bg.colors { colors.push(col) }
+    if bg.kind == BG_BLUR {
+        // A still blurs its own image; a movie blurs the frame where the trim starts, so the
+        // background costs nothing per frame.
+        let still = meta.kind == "still"
+        let image = std.path.join(dir, if still { "still.png" } else { "screen.mov" })
+        return Paint { kind: BG_BLUR, colors, angle: 0.0, image, time: if still { 0.0 } else { p.edits.trim_start } }
+    }
+    Paint { kind: bg.kind, colors, angle: bg.angle }
+}
+
 pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
     let (sw, sh) = p.src_size(meta)
     let src_aspect = if sh == 0 { 16.0 / 9.0 } else { sw.to_f64() / sh.to_f64() }
@@ -269,9 +393,7 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
     let w = out_w.to_f64()
     let h = out_h.to_f64()
     let unit = reel.math.min(w, h) / 1080.0
-    let bg = BACKGROUNDS[reel.math.min(p.look.background.to_f64(), (BACKGROUNDS.len() - 1).to_f64()).to_u64()]
-    let colors: Vec<u32> = []
-    for col in bg.colors { colors.push(col) }
+    let bg = paint(p, meta, dir)
     let cursors: Vec<reel.rec.CursorImage> = []
     for ci in meta.cursors { cursors.push(ci.clone()) }
     let content_px_w = c.w * w
@@ -286,8 +408,10 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         shadow: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.shadow }
         bg_kind: bg.kind
         bg_none: p.look.none
-        bg_colors: colors
+        bg_colors: bg.colors
         bg_angle: bg.angle
+        bg_image: bg.image
+        bg_time: bg.time
         src_w: sw
         src_h: sh
         crop: [p.crop.x, p.crop.y, p.crop.w, p.crop.h]
@@ -349,4 +473,61 @@ test "no background makes the canvas the recording" {
     assert w == 1728 && h == 1080
     let c = content(l, 1.6)
     assert c.x == 0.0 && c.y == 0.0 && c.w == 1.0 && c.h == 1.0
+}
+
+test "a fixed size is the canvas, whatever the height or aspect" {
+    let l = Look { size: 4, aspect: .Tall }
+    assert canvas_size(l, 3024, 1964, 2160) == (1200, 630)
+    assert canvas_size(l, 800, 1200, 0) == (1200, 630)
+    for i in 1..SIZES.len() {
+        let (w, h) = canvas_size(Look { size: i }, 1920, 1080, 1080)
+        assert w == SIZES[i].w && h == SIZES[i].h && w % 2 == 0 && h % 2 == 0
+    }
+    // The content keeps its shape inside the padding of a fixed canvas.
+    let c = content(Look { size: 6, padding: 0.1 }, 16.0 / 9.0)
+    let ratio = 1080.0 / 1920.0
+    assert reel.math.abs(c.w * ratio / c.h - 16.0 / 9.0) < 1e-9
+    assert reel.math.abs(c.x - 0.1) < 1e-9
+    // No background ignores the size: the canvas is the recording.
+    assert canvas_size(Look { size: 4, none: true }, 1600, 1000, 0) == (1600, 1000)
+    // A size out of range is no size.
+    assert canvas_size(Look { size: 99, aspect: .Square }, 1600, 1000, 1080) == (1080, 1080)
+}
+
+test "hex colors print and parse" {
+    assert hex(0x8C5CFF) == "#8C5CFF"
+    assert hex(0x00000A) == "#00000A"
+    assert parse_hex("#8c5cff") == .Some(0x8C5CFF)
+    assert parse_hex(" 0A84FF ") == .Some(0x0A84FF)
+    assert parse_hex("#fff") == .Some(0xFFFFFF)
+    assert parse_hex("#12345") == .None
+    assert parse_hex("#12345G") == .None
+    assert parse_hex("") == .None
+}
+
+test "the background paint: presets, blur, custom colors and images" {
+    let m = reel.rec.Meta {}
+    let p = Project {}
+    assert paint(p, m, "/r").kind == BG_MESH
+    // Blur: a movie blurs the frame at the trim start; a still blurs its own image.
+    p.look.background = 12
+    p.edits.trim_start = 2.5
+    let b = paint(p, m, "/r")
+    assert b.kind == BG_BLUR && b.image == "/r/screen.mov" && b.time == 2.5
+    m.kind = "still"
+    let bs = paint(p, m, "/r")
+    assert bs.image == "/r/still.png" && bs.time == 0.0
+    // An image that is not set falls back to the preset.
+    p.look.custom = .Image
+    assert paint(p, m, "/r").kind == BG_BLUR
+    p.look.image = "background-1.png"
+    let im = paint(p, m, "/r")
+    assert im.kind == BG_IMAGE && im.image == "/r/background-1.png"
+    p.look.custom = .Solid
+    p.look.color = 0x123456
+    let so = paint(p, m, "/r")
+    assert so.kind == BG_SOLID && so.colors[0] == 0x123456
+    // The shown presets are distinct, valid and fill two rows with "none" and Custom….
+    for i in SHOWN_BACKGROUNDS { assert i < BACKGROUNDS.len() }
+    assert (SHOWN_BACKGROUNDS.len() + 2) % 7 == 0
 }

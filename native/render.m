@@ -78,6 +78,87 @@ static CIColor *rgb(uint32_t c, double a) {
 @implementation ReelStyle
 @end
 
+// A decoded background source (a wallpaper, a still, or one movie frame), at most `max_px` on
+// its long side. Cached by path, time, size and file date: sliders rebuild the style often.
+static CIImage *bg_source(NSString *path, double t, double max_px) {
+    static NSCache<NSString *, CIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; cache.countLimit = 6; });
+    if (!path.length) return nil;
+    NSDictionary *attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
+    if (!attrs) return nil;
+    NSString *key = [NSString stringWithFormat:@"%@|%.3f|%.0f|%@|%llu", path, t, max_px, attrs.fileModificationDate, attrs.fileSize];
+    CIImage *hit = [cache objectForKey:key];
+    if (hit) return hit;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageRef cg = NULL;
+    NSString *ext = path.pathExtension.lowercaseString;
+    if ([ext isEqualToString:@"mov"] || [ext isEqualToString:@"mp4"]) {
+        AVAssetImageGenerator *gen = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset URLAssetWithURL:url options:nil]];
+        gen.appliesPreferredTrackTransform = YES;
+        gen.maximumSize = CGSizeMake(max_px, max_px);
+        // Any nearby frame will do under a heavy blur; a keyframe is quick to decode.
+        gen.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(1, 600);
+        gen.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(1, 600);
+        cg = [gen copyCGImageAtTime:CMTimeMakeWithSeconds(MAX(t, 0), 600) actualTime:NULL error:nil];
+        if (!cg && t > 0) cg = [gen copyCGImageAtTime:kCMTimeZero actualTime:NULL error:nil];
+    } else {
+        CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+        if (src) {
+            NSDictionary *opts = @{(id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+                (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+                (id)kCGImageSourceThumbnailMaxPixelSize: @(max_px)};
+            cg = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)opts);
+            CFRelease(src);
+        }
+    }
+    if (!cg) return nil;
+    CIImage *img = [CIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    [cache setObject:img forKey:key];
+    return img;
+}
+
+// `img` scaled to cover a W × H canvas, centered, cropped to it.
+static CIImage *aspect_fill(CIImage *img, double W, double H) {
+    CGRect e = img.extent;
+    double k = MAX(W / MAX(e.size.width, 1), H / MAX(e.size.height, 1));
+    double ox = (W - e.size.width * k) / 2, oy = (H - e.size.height * k) / 2;
+    CIImage *out = [img imageByApplyingTransform:CGAffineTransformConcat(
+        CGAffineTransformMakeTranslation(-e.origin.x, -e.origin.y),
+        CGAffineTransformConcat(CGAffineTransformMakeScale(k, k), CGAffineTransformMakeTranslation(ox, oy)))];
+    return [out imageByCroppingToRect:CGRectMake(0, 0, W, H)];
+}
+
+// The content as a backdrop: cover the canvas, blur heavily, a little richer and darker.
+static CIImage *blurred_backdrop(CIImage *img, CGRect crop, double W, double H) {
+    // The style's crop (fractions from the top left) applies to the backdrop too.
+    CGRect e = img.extent;
+    if (crop.size.width > 0 && crop.size.height > 0 && (crop.size.width < 0.9995 || crop.size.height < 0.9995)) {
+        CGRect r = CGRectMake(e.origin.x + crop.origin.x * e.size.width, e.origin.y + (1 - crop.origin.y - crop.size.height) * e.size.height,
+            crop.size.width * e.size.width, crop.size.height * e.size.height);
+        img = [img imageByCroppingToRect:CGRectIntegral(r)];
+    }
+    // Work small: the blur removes the detail anyway, and style changes stay quick.
+    double k = MIN(1.0, 400.0 / MAX(W, H));
+    double w = MAX(round(W * k), 2), h = MAX(round(H * k), 2);
+    CGRect small = CGRectMake(0, 0, w, h);
+    CIImage *b = [[aspect_fill(img, w, h) imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:MAX(w, h) * 0.05];
+    CIFilter *cc = [CIFilter filterWithName:@"CIColorControls"];
+    [cc setValue:b forKey:kCIInputImageKey];
+    [cc setValue:@1.35 forKey:kCIInputSaturationKey];
+    [cc setValue:@0.0 forKey:kCIInputBrightnessKey];
+    [cc setValue:@1.0 forKey:kCIInputContrastKey];
+    CIFilter *dim = [CIFilter filterWithName:@"CIColorMatrix"];
+    [dim setValue:cc.outputImage forKey:kCIInputImageKey];
+    [dim setValue:[CIVector vectorWithX:0.8 Y:0 Z:0 W:0] forKey:@"inputRVector"];
+    [dim setValue:[CIVector vectorWithX:0 Y:0.8 Z:0 W:0] forKey:@"inputGVector"];
+    [dim setValue:[CIVector vectorWithX:0 Y:0 Z:0.8 W:0] forKey:@"inputBVector"];
+    b = [dim.outputImage imageByCroppingToRect:small];
+    return [[[b imageByClampingToExtent] imageByApplyingTransform:CGAffineTransformMakeScale(W / w, H / h)]
+        imageByCroppingToRect:CGRectMake(0, 0, W, H)];
+}
+
 static CIImage *background(NSDictionary *j, double W, double H) {
     NSArray *cols = j[@"bg_colors"];
     uint32_t c[4] = {0};
@@ -86,6 +167,18 @@ static CIImage *background(NSDictionary *j, double W, double H) {
     // No background: transparent, so window shots keep their own shape in a PNG.
     if ([j[@"bg_none"] boolValue]) return [[CIImage imageWithColor:[CIColor clearColor]] imageByCroppingToRect:canvas];
     int kind = [j[@"bg_kind"] intValue];
+    if (kind == 3 || kind == 4) {
+        NSString *path = [j[@"bg_image"] isKindOfClass:[NSString class]] ? j[@"bg_image"] : @"";
+        CIImage *img = bg_source(path, [j[@"bg_time"] doubleValue], kind == 3 ? 1024 : 4096);
+        if (img && kind == 4) return aspect_fill(img, W, H);
+        if (img) {
+            NSArray *crop = j[@"crop"];
+            CGRect k = crop.count == 4 ? CGRectMake([crop[0] doubleValue], [crop[1] doubleValue], [crop[2] doubleValue], [crop[3] doubleValue]) : CGRectMake(0, 0, 1, 1);
+            return blurred_backdrop(img, k, W, H);
+        }
+        // The source is missing: a quiet dark fill.
+        return [[CIImage imageWithColor:rgb(0x1C1C1E, 1)] imageByCroppingToRect:canvas];
+    }
     if (kind == 2) {
         return [[CIImage imageWithColor:rgb(c[0], 1)] imageByCroppingToRect:canvas];
     }

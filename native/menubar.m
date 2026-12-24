@@ -135,6 +135,7 @@ void reel_menubar_recording(uint64_t on) {
 // ---------------------------------------------------------------------------------------------
 
 #import <ServiceManagement/ServiceManagement.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 // Asks for a folder with the standard panel. Posts "folder PATH", or nothing on Cancel.
 void reel_choose_folder(const uint8_t *start, size_t start_len) {
@@ -150,6 +151,23 @@ void reel_choose_folder(const uint8_t *start, size_t start_len) {
     [NSApp activateIgnoringOtherApps:YES];
     [p beginWithCompletionHandler:^(NSModalResponse r) {
         if (r == NSModalResponseOK && p.URL.path) reel_post([@"folder " stringByAppendingString:p.URL.path]);
+    }];
+}
+
+// Opens a panel to choose a PNG or JPEG wallpaper. Posts "bg-image PATH" when one is chosen.
+void reel_choose_image(const uint8_t *start, size_t start_len) {
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.canChooseFiles = YES;
+    p.canChooseDirectories = NO;
+    p.allowsMultipleSelection = NO;
+    p.allowedContentTypes = @[UTTypePNG, UTTypeJPEG];
+    p.prompt = @"Use Image";
+    p.message = @"Choose a background image. Bloodshot copies it into the project.";
+    NSString *dir = reel_str(start, start_len);
+    if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
+    [NSApp activateIgnoringOtherApps:YES];
+    [p beginWithCompletionHandler:^(NSModalResponse r) {
+        if (r == NSModalResponseOK && p.URL.path) reel_post([@"bg-image " stringByAppendingString:p.URL.path]);
     }];
 }
 

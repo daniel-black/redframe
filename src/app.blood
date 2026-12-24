@@ -166,6 +166,20 @@ pub enum Msg {
     Radius { v: f64 }
     Shadow { v: f64 }
     Aspect { i: u64 }
+    /// A fixed output size (an index into `reel.project.SIZES`; picking the current one clears it).
+    CanvasSize { i: u64 }
+    /// Shows or hides the custom background panel.
+    CustomOpen
+    /// The custom panel's tab: 0 color, 1 gradient, 2 image.
+    CustomMode { i: u64 }
+    CustomColor { c: u32 }
+    /// The hex field changed.
+    CustomHex { value: str }
+    GradFrom { c: u32 }
+    GradTo { c: u32 }
+    GradAngle { v: f64 }
+    /// Opens a panel to choose a wallpaper image.
+    ChooseBgImage
     CursorShow
     CursorSize { v: f64 }
     Smoothing { v: f64 }
@@ -347,6 +361,12 @@ pub struct State {
     /// Optional file name for the next export, without the extension. Empty uses the recording's name.
     pub export_name: str = ""
     pub export_error: str = ""
+    // The custom background panel
+    pub custom_open: bool = false
+    /// 0 color, 1 gradient, 2 image.
+    pub custom_tab: u64 = 0
+    /// The hex field's text.
+    pub hex_text: str = ""
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -520,8 +540,9 @@ priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The editor's text fields; while one has focus, plain keys go to it.
-pub fn editor_field_ids() -> [ui.Id; 1] {
-    [ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f")]
+pub fn editor_field_ids() -> [ui.Id; 2] {
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
+    [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex")]
 }
 
 pub fn is_editor_field(id: ui.Id) -> bool {
@@ -929,6 +950,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.dirty = true
     s.save_at = 0.0
     s.export_name = ""
+    s.custom_open = false
     s.cropping = false
     s.tl_zoom = 1.0
     s.tl_start = 0.0
@@ -981,6 +1003,44 @@ priv fn begin_edit(mut s: State, kind: u64) needs { reel.native.Native } {
     }
     s.edit_kind = kind
     s.edit_at = t
+}
+
+/// Switches the background to a custom kind (the caller starts the undo step for a value change).
+priv fn set_custom(mut s: State, kind: reel.project.Custom) needs { reel.native.Native } {
+    let l = s.doc.project.look
+    if l.custom != kind || l.none {
+        begin_edit(mut s, 0)
+        s.doc.project.look.custom = kind
+        s.doc.project.look.none = false
+    }
+    changed(mut s)
+}
+
+/// Copies the chosen wallpaper into the project folder (so the project stays whole) and uses it.
+priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, reel.native.Native } {
+    if !s.has_doc || path.len() == 0 { return }
+    let low = path.replace(".PNG", ".png")
+    let ext = if low.ends_with(".png") { "png" } else { "jpg" }
+    let dir = s.doc.dir.clone()
+    // A new name each time: undo can still go back to an earlier image.
+    let n: u64 = 1
+    while file_exists(std.path.join(dir, "background-$n.png")) || file_exists(std.path.join(dir, "background-$n.jpg")) { n += 1 }
+    let name = "background-$n.$ext"
+    let ok = try {
+        let data = std.sys.Fs.read(path)?
+        std.sys.Fs.write(std.path.join(dir, name), data)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !ok {
+        say(mut s, "Bloodshot could not copy that image.")
+        return
+    }
+    begin_edit(mut s, 0)
+    s.doc.project.look.image = name
+    s.doc.project.look.custom = .Image
+    s.doc.project.look.none = false
+    s.custom_tab = 2
+    changed(mut s)
 }
 
 /// Applies the edited project: rebuilds the caches and keeps the playhead on its source moment.
@@ -1415,6 +1475,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "shot-dragged" {
         // The screenshot went into another app: the panel's job is done.
         s.shot_dir = ""
+    } else if name == "bg-image" {
+        use_bg_image(mut s, arg)
     } else if name == "folder" {
         if arg.len() > 0 {
             s.settings.export_dir = arg.clone()
@@ -2157,12 +2219,69 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             }
         }
         .Tab { i } => s.tab = i
-        .Background { i } => { begin_edit(mut s, 0); s.doc.project.look.background = i; s.doc.project.look.none = false; changed(mut s) }
+        .Background { i } => {
+            begin_edit(mut s, 0)
+            s.doc.project.look.background = i
+            s.doc.project.look.none = false
+            s.doc.project.look.custom = .Off
+            s.custom_open = false
+            changed(mut s)
+        }
+        .CanvasSize { i } => {
+            begin_edit(mut s, 0)
+            let l = s.doc.project.look
+            s.doc.project.look.size = if i == l.size || i >= reel.project.SIZES.len() { 0 } else { i }
+            changed(mut s)
+        }
+        .CustomOpen => {
+            s.custom_open = !s.custom_open
+            if s.custom_open {
+                let l = s.doc.project.look
+                s.custom_tab = match l.custom {
+                    .Gradient => 1
+                    .Image => 2
+                    _ => 0
+                }
+                s.hex_text = reel.project.hex(l.color)
+            }
+        }
+        .CustomMode { i } => {
+            s.custom_tab = std.num.min<u64>(i, 2)
+            // Color and gradient show at once; an image waits until one is chosen.
+            let has_image = s.doc.project.look.image.len() > 0
+            if i < 2 || has_image { set_custom(mut s, if i == 0 { .Solid } else if i == 1 { .Gradient } else { .Image }) }
+        }
+        .CustomColor { c } => {
+            begin_edit(mut s, 0)
+            s.doc.project.look.color = c
+            s.hex_text = reel.project.hex(c)
+            set_custom(mut s, .Solid)
+        }
+        .CustomHex { value } => {
+            s.hex_text = value.clone()
+            if reel.project.parse_hex(value) is .Some(c) {
+                begin_edit(mut s, 19)
+                s.doc.project.look.color = c
+                set_custom(mut s, .Solid)
+            }
+        }
+        .GradFrom { c } => { begin_edit(mut s, 0); s.doc.project.look.grad_from = c; set_custom(mut s, .Gradient) }
+        .GradTo { c } => { begin_edit(mut s, 0); s.doc.project.look.grad_to = c; set_custom(mut s, .Gradient) }
+        .GradAngle { v } => { begin_edit(mut s, 20); s.doc.project.look.grad_angle = v; set_custom(mut s, .Gradient) }
+        .ChooseBgImage => {
+            if s.has_doc { reel.native.Native.choose_image(bytes(std.path.join(s.home_dir(), "Pictures"))) }
+        }
         .NoBackground => { begin_edit(mut s, 0); s.doc.project.look.none = true; changed(mut s) }
         .Padding { v } => { begin_edit(mut s, 10); s.doc.project.look.padding = v; changed(mut s) }
         .Radius { v } => { begin_edit(mut s, 11); s.doc.project.look.radius = v; changed(mut s) }
         .Shadow { v } => { begin_edit(mut s, 12); s.doc.project.look.shadow = v; changed(mut s) }
-        .Aspect { i } => { begin_edit(mut s, 0); s.doc.project.look.aspect = reel.project.Aspect.from_index(i); changed(mut s) }
+        .Aspect { i } => {
+            begin_edit(mut s, 0)
+            s.doc.project.look.aspect = reel.project.Aspect.from_index(i)
+            // A ratio replaces a fixed size.
+            s.doc.project.look.size = 0
+            changed(mut s)
+        }
         .CursorShow => { begin_edit(mut s, 0); s.doc.project.cursor.show = !s.doc.project.cursor.show; changed(mut s) }
         .CursorSize { v } => { begin_edit(mut s, 13); s.doc.project.cursor.size = v; changed(mut s) }
         .Smoothing { v } => { begin_edit(mut s, 14); s.doc.project.cursor.smoothing = v; changed(mut s) }

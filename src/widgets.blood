@@ -181,44 +181,68 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], choice: u64, 
     }
 }
 
-/// A round color swatch for a gradient background; `on` rings it.
-pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, move msg: Msg) {
-    let size: f32 = 40.0
-    let ring = v.style(ui.Style {
+/// The side of a background swatch, in points: seven fit across the inspector.
+pub const SWATCH: f32 = 36.0
+
+priv fn swatch_ring<Msg>(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
+    v.style(ui.Style {
         radius: 10.0, border_w: 2.0, pad: ui.Insets.all(3.0)
         border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.PANEL }))
         hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
     })
+}
+
+/// A color swatch for a gradient background; `on` rings it.
+pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, move msg: Msg) {
+    let ring = swatch_ring(mut v, on)
     let face = v.style(ui.Style {
         radius: 7.0
         gradient: .Some(ui.Gradient { from: reel.theme.c(from), to: reel.theme.c(to), vertical: true })
         bg: .Some(reel.theme.c(from))
     })
-    let cg3 = v.open_col(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: ring })
+    let cg3 = v.open_col(key, ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: ring })
         v.on_click(move msg)
         v.rect("f", ui.Box { w: .Fill, h: .Fill, style: face })
     v.end(move cg3)
 }
 
-/// A swatch for "no background": an empty tile with a slash.
-pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
-    let ring = v.style(ui.Style {
-        radius: 10.0, border_w: 2.0, pad: ui.Insets.all(3.0)
-        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.PANEL }))
-        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
-    })
+/// A swatch with an SF Symbol on it: "no background" (`from` 0 draws an empty tile), Blur or
+/// Custom.
+pub fn icon_swatch<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, from: u32, to: u32, on: bool, move msg: Msg) {
+    let ring = swatch_ring(mut v, on)
+    let plain = from == 0 && to == 0
     let face = v.style(ui.Style {
-        radius: 7.0, border_w: 1.0
-        bg: .Some(reel.theme.c(reel.theme.RAISED))
+        radius: 7.0, border_w: if plain { 1.0 } else { 0.0 }
+        bg: .Some(reel.theme.c(if plain { reel.theme.RAISED } else { from }))
+        gradient: if plain { .None } else { .Some(ui.Gradient { from: reel.theme.c(from), to: reel.theme.c(to), vertical: true }) }
         border: .Some(reel.theme.c(reel.theme.LINE))
-        color: .Some(reel.theme.c(reel.theme.TEXT3))
+        color: .Some(if plain { reel.theme.c(reel.theme.TEXT3) } else { reel.theme.ca(0xFFFFFF, 0.92) })
     })
-    let cg = v.open_col(key, ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: ring })
+    let cg = v.open_col(key, ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: ring })
         v.on_click(move msg)
         v.col("f", ui.Box { w: .Fill, h: .Fill, style: face, align: .Center, justify: .Center }) { mut v =>
-            v.system_symbol("i", "slash.circle", 18.0, 14.0, 1, .StyleInk)
+            v.system_symbol("i", symbol, 16.0, 13.0, 1, .StyleInk)
         }
     v.end(move cg)
+}
+
+/// A swatch for "no background": an empty tile with a slash.
+pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
+    icon_swatch(mut v, key, "slash.circle", 0, 0, on, move msg)
+}
+
+/// A small round color dot that picks `c`; `on` rings it.
+pub fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, move msg: Msg) {
+    let ring = v.style(ui.Style {
+        radius: 11.0, border_w: 2.0, pad: ui.Insets.all(2.0)
+        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.RAISED }))
+        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+    })
+    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(c)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.12)) })
+    let g = v.open_col(key, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring })
+        v.on_click(move msg)
+        v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
+    v.end(move g)
 }
 
 /// A small keycap that shows a keyboard shortcut, such as "⌥⇧3". `on_color` is for keycaps on a

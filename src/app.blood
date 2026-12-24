@@ -186,6 +186,8 @@ pub enum Msg {
     ExportCancel
     RevealExport
     CopyExport
+    /// Recognizes the text in the screenshot (inside its crop) and copies it.
+    CopyText
     OpenExport
     DismissExport
     Undo
@@ -1348,6 +1350,11 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         } else if arg == "quit" {
             c.quit()
         }
+    } else if name == "ocr-done" {
+        let n = std.num.parse_u64(arg) ?? 0
+        say(mut s, if n == 0 { "No text found in this screenshot." } else { "Copied the text ($n characters)." })
+    } else if name == "ocr-error" {
+        say(mut s, "Reel could not read the text: $arg")
     } else if name == "shot-click" {
         if s.shot_dir.len() > 0 {
             let dir = s.shot_dir.clone()
@@ -2101,6 +2108,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .ExportCancel => reel.native.Native.export_cancel()
         .RevealExport => {
             if s.export_path.len() > 0 { reel.native.Native.reveal(bytes(s.export_path)) }
+        }
+        .CopyText => {
+            if !s.is_still() { return }
+            let c = s.doc.project.crop
+            reel.native.Native.copy_text(bytes(still_png(s.doc.dir)), c.x, c.y, c.w, c.h)
+            say(mut s, "Reading the text…")
         }
         .CopyExport => {
             if s.export_path.len() == 0 { return }

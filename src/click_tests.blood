@@ -247,6 +247,14 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     assert has(w, tabs.child("t0")) && has(w, tabs.child("t4")) && !has(w, tabs.child("t1"))
     assert has(w, main.child("bar").child("copy")) && !has(w, main.child("bar").child("frame"))
     assert has(w, main.child("bar").child("home")) && has(w, main.child("bar").child("trash"))
+    // The still toolbar fits at the smallest editor width.
+    let w2 = ui.Scene.open<reel.app.Msg>(2048u64, 1040.0, 700.0)
+    let s2 = still_state()
+    s2.ed_w = 1040.0
+    let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_editor)
+    let ex = rect_of(w2, main.child("bar").child("export"))
+    let ocr = rect_of(w2, main.child("bar").child("ocr"))
+    assert ex.x + ex.w <= 1040.0 && ocr.w > 0.0
     // The preview takes the room the timeline left.
     let (_, rh) = s.preview_room()
     assert rh > 600.0

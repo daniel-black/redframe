@@ -77,6 +77,7 @@ pub extern service NativeSys {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) = "reel_shot_drag"
     fn pin(path: [u8]) -> u64 = "reel_pin"
     fn copy_file(path: [u8]) -> u64 = "reel_copy_file"
+    fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) = "reel_copy_text"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -138,6 +139,7 @@ pub service Native {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8])
     fn pin(path: [u8]) -> u64
     fn copy_file(path: [u8]) -> u64
+    fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64)
 }
 
 /// Forwards every call to the native code.
@@ -199,6 +201,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) { NativeSys.shot_drag(title, x, y, w, h, path) }
     fn pin(path: [u8]) -> u64 { NativeSys.pin(path) }
     fn copy_file(path: [u8]) -> u64 { NativeSys.copy_file(path) }
+    fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) { NativeSys.copy_text(path, x, y, w, h) }
 }
 
 /// Reads one pending native event line, or none.

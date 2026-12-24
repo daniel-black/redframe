@@ -245,6 +245,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("shot_drag ${std.text.from_utf8_lossy(path)}") })
     }
+    fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_text ${std.text.from_utf8_lossy(path)} $w") })
+    }
     fn copy_file(path: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_file ${std.text.from_utf8_lossy(path)}") })
         1
@@ -614,5 +617,20 @@ test "Copy on the finished export puts the file on the clipboard and closes the 
         s.export_path = "/lib/Exports/a.mp4"
         send(mut s, .CopyExport)
         assert called("copy_file /lib/Exports/a.mp4") && s.export == .Idle
+    }
+}
+
+test "Copy Text reads the screenshot inside its crop and reports the result" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        s.doc.project.crop = reel.crop.Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }
+        send(mut s, .CopyText)
+        assert called("copy_text /lib/s/still.png 0.5")
+        event(mut s, "ocr-done 42")
+        assert s.notice.contains("42 characters")
+        event(mut s, "ocr-done 0")
+        assert s.notice.contains("No text")
     }
 }

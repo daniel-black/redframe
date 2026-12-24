@@ -28,6 +28,7 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             if s.is_still() {
                 reel.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
                 reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+                reel.widgets.tool_button(mut v, "ocr", "text.viewfinder", "Copy Text", false, .CopyText)
             } else {
                 reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
             }

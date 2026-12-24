@@ -14,7 +14,7 @@ Package {
             c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m"]
             include_dirs: ["native"]
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "ServiceManagement", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers"]
+            frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "ServiceManagement", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "Vision"]
         }
     }
 }

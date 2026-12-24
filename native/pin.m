@@ -182,3 +182,61 @@ uint64_t reel_copy_file(const uint8_t *p, size_t n) {
     [pb clearContents];
     return [pb writeObjects:@[url]] ? 1 : 0;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Copy Text (OCR)
+// ---------------------------------------------------------------------------------------------
+
+#import <Vision/Vision.h>
+
+// The text in the image at `url`, in reading order, inside the crop (x, y, w, h: fractions from
+// the top left; w = 0 for the whole image). Sets `*err` on failure.
+static NSString *ocr_text(NSURL *url, double cx, double cy, double cw, double ch, NSError **err) {
+    VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+    req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+    req.usesLanguageCorrection = YES;
+    req.automaticallyDetectsLanguage = YES;
+    if (cw > 0 && ch > 0 && (cx > 0.0005 || cy > 0.0005 || cw < 0.9995 || ch < 0.9995)) {
+        // Vision's region of interest has its origin at the bottom left.
+        req.regionOfInterest = CGRectMake(cx, 1 - cy - ch, cw, ch);
+    }
+    VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithURL:url options:@{}];
+    if (![h performRequests:@[req] error:err]) return nil;
+    // Lines in reading order: top to bottom (Vision's y grows upward), then left to right.
+    NSArray<VNRecognizedTextObservation *> *obs = [req.results sortedArrayUsingComparator:^NSComparisonResult(VNRecognizedTextObservation *a, VNRecognizedTextObservation *b) {
+        CGFloat ya = CGRectGetMidY(a.boundingBox), yb = CGRectGetMidY(b.boundingBox);
+        if (fabs(ya - yb) > 0.01) return ya > yb ? NSOrderedAscending : NSOrderedDescending;
+        return a.boundingBox.origin.x < b.boundingBox.origin.x ? NSOrderedAscending : NSOrderedDescending;
+    }];
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (VNRecognizedTextObservation *o in obs) {
+        NSString *t = [o topCandidates:1].firstObject.string;
+        if (t.length) [lines addObject:t];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
+// Recognizes the text in the image at `path` (inside the crop x, y, w, h, fractions from the top
+// left) and puts it on the clipboard. Runs when the user clicks Copy Text. Posts
+// "ocr-done CHARS" (0 when the image has no text) or "ocr-error MESSAGE".
+void reel_copy_text(const uint8_t *p, size_t n, double cx, double cy, double cw, double ch) {
+    NSString *path = reel_str(p, n);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+        NSError *err = nil;
+        NSString *text = ocr_text([NSURL fileURLWithPath:path], cx, cy, cw, ch, &err);
+        if (!text) {
+            reel_post([@"ocr-error " stringByAppendingString:err.localizedDescription ?: @"text recognition failed"]);
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (text.length) {
+                NSPasteboard *pb = [NSPasteboard generalPasteboard];
+                [pb clearContents];
+                [pb setString:text forType:NSPasteboardTypeString];
+            }
+            reel_post([NSString stringWithFormat:@"ocr-done %lu", (unsigned long)text.length]);
+        });
+        }
+    });
+}

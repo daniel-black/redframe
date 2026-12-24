@@ -17,7 +17,8 @@ thin Objective-C layer for the macOS media APIs.
   A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Drag its thumbnail into any
   app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
   on screen; add framing in the editor if you want it. Crop in the editor (drag the box's
-  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. "Save Frame" in
+  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. **Copy Text** copies the text in the screenshot
+  (inside the crop). "Save Frame" in
   the video editor saves the frame under the playhead the same way.
 - Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
   closes it.

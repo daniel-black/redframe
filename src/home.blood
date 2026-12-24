@@ -203,7 +203,7 @@ priv fn shot_button(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.end(move g)
 }
 
-const SHORTCUT_W: f32 = 40.0
+const SHORTCUT_W: f32 = 56.0
 
 priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     if s.error.len() == 0 && s.screen_ok { return }

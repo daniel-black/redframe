@@ -33,7 +33,8 @@ static CIContext *ctx(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-        NSDictionary *opts = @{kCIContextCacheIntermediates: @YES, kCIContextName: @"reel"};
+        // No intermediate cache: every frame is new, so cached intermediates only pile up.
+        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel"};
         c = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
     });
     return c;
@@ -400,6 +401,7 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
 // Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
 // the number of audio tracks.
 uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
+    @autoreleasepool {
     NSString *path = reel_str(p, n);
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
     AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
@@ -413,6 +415,7 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
         info[3] = [asset tracksWithMediaType:AVMediaTypeAudio].count;
     }
     return 1;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -455,6 +458,7 @@ static void seek_now(double t) {
 // Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and seeks to `at`
 // (output seconds).
 uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
+    @autoreleasepool {
     if (!g_asset) return 0;
     Built b = build_composition(g_asset, pieces, n, sys_vol, mic_vol);
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:b.comp];
@@ -481,6 +485,7 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
     if (wasPlaying) [g_player play];
     if (g_pending_rate > 0) { g_player.rate = g_pending_rate; g_pending_rate = 0; }
     return 1;
+    }
 }
 
 void reel_player_play(double rate) {
@@ -495,6 +500,7 @@ uint64_t reel_player_playing(void) { return g_player && g_player.rate != 0 ? 1 :
 // Seeks the preview to `t` output seconds. Seeks requested while one runs collapse into the
 // latest, so scrubbing stays responsive.
 void reel_player_seek(double t) {
+    @autoreleasepool {
     if (!g_player) return;
     if (g_seeking) {
         g_seek_pending = t;
@@ -502,23 +508,28 @@ void reel_player_seek(double t) {
         return;
     }
     seek_now(t);
+    }
 }
 
 // The output time on screen now.
 double reel_player_time(void) {
+    @autoreleasepool {
     if (!g_player || !g_player.currentItem) return 0;
     if (g_seeking) return g_seek_target;
     if (g_player.rate == 0) return CMTimeGetSeconds(g_player.currentTime);
     CMTime t = [g_output itemTimeForHostTime:CACurrentMediaTime()];
     return CMTIME_IS_NUMERIC(t) ? CMTimeGetSeconds(t) : CMTimeGetSeconds(g_player.currentTime);
+    }
 }
 
 // Sets the preview look (Blood's RenderStyle JSON at the preview's pixel size).
 uint64_t reel_preview_style(const uint8_t *p, size_t n) {
+    @autoreleasepool {
     ReelStyle *s = parse_style(reel_str(p, n));
     if (!s) return 0;
     g_preview_style = s;
     return 1;
+    }
 }
 
 static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
@@ -541,6 +552,7 @@ static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
 // Blood to show (Reel keeps it alive until a later call), or 0 when there is nothing yet.
 uint64_t reel_preview_render(double t, const double *spec, size_t n) {
+    @autoreleasepool {
     static CVPixelBufferRef shown[3];
     static int next;
     ReelStyle *st = g_preview_style;
@@ -564,6 +576,7 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     shown[next] = out;
     next = (next + 1) % 3;
     return (uint64_t)(uintptr_t)out;
+    }
 }
 
 // 1 when the preview has a source frame (the first decode after opening can take a moment).
@@ -820,6 +833,7 @@ static NSMutableDictionary<NSString *, id> *g_thumbs;
 // A BGRA CVPixelBufferRef of the image at `path`, filled to `w` x `h` pixels (cropped to keep
 // its shape). Cached per path; Reel keeps it alive. 0 when the file cannot be read.
 uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
+    @autoreleasepool {
     NSString *path = reel_str(p, n);
     NSString *key = [NSString stringWithFormat:@"%@|%llux%llu", path, w, h];
     if (!g_thumbs) g_thumbs = [NSMutableDictionary dictionary];
@@ -840,4 +854,5 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     id obj = (__bridge_transfer id)pb;
     g_thumbs[key] = obj;
     return (uint64_t)(uintptr_t)(__bridge void *)obj;
+    }
 }

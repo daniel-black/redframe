@@ -86,6 +86,7 @@ static NSSet<NSString *> *ignored_apps(void) {
 // Starts fetching displays and windows. Posts `sources` when `reel_sources_json` is ready, or
 // `sources-error MESSAGE`.
 void reel_sources_refresh(void) {
+    @autoreleasepool {
     // Screen names come from AppKit on this (main) thread.
     NSMutableDictionary *names = [NSMutableDictionary dictionary];
     for (NSScreen *s in [NSScreen screens]) names[@(screen_id(s))] = s.localizedName ?: @"Display";
@@ -128,6 +129,7 @@ void reel_sources_refresh(void) {
             reel_post(@"sources");
         });
     }];
+    }
 }
 
 // The latest source list as JSON. Returns the full length (call again with a bigger buffer if
@@ -567,6 +569,7 @@ static ReelRecorder *g_rec;
 // Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
 // `rec-error MESSAGE`.
 uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
+    @autoreleasepool {
     if (g_rec) return 0;
     NSData *data = [reel_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -658,6 +661,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
         });
     }];
     return 1;
+    }
 }
 
 // Stops the recording. With `discard`, deletes it (posts `rec-discarded`).
@@ -874,6 +878,7 @@ uint64_t reel_library_dir(uint8_t *buf, size_t cap) { return reel_copy_out(libra
 
 // Creates a new, empty recording folder named after the local time and returns its path.
 uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
+    @autoreleasepool {
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
     f.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
     NSString *base = [library_dir() stringByAppendingPathComponent:[f stringFromDate:[NSDate date]]];
@@ -881,4 +886,5 @@ uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
     for (int i = 2; [[NSFileManager defaultManager] fileExistsAtPath:dir]; i++) dir = [NSString stringWithFormat:@"%@ %d", base, i];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     return reel_copy_out(dir, buf, cap);
+    }
 }

@@ -1368,7 +1368,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     } else if s.tab == TAB_FACE && !d.rec.meta.has_camera {
         s.tab = TAB_LOOK
     } else {
-        let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+        // Duration, width, height, audio tracks, then whether camera.mov opened and its shape.
+        let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
             s.error = "Bloodshot could not open this recording's video."
             s.home_hidden = false
@@ -1377,6 +1378,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         // Trust the movie's own length over the recorder's estimate.
         if info[0] > 0.0 { d.rec.meta.duration = info[0] }
         s.audio_tracks = info[3].to_u64()
+        // The camera only counts when its movie opened (it may be missing or broken).
+        if d.rec.meta.has_camera && info[4] < 0.5 { d.rec.meta.has_camera = false }
         reel.audio.load_wave(mut s, dir)
         reel.audio.open_voice(mut s, dir, d.rec.meta.has_mic)
         s.export_after_voice = false

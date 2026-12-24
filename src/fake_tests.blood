@@ -242,6 +242,8 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn media_open(path: [u8], mut info: [f64]) -> u64 {
         let d = std.sync.Shared.with_mutex<FakeState, f64>(state, |mut st: FakeState| -> f64 { st.duration })
         if info.len() > 0 { info[0] = d }
+        // A camera movie opens whenever there is one to open.
+        if info.len() > 5 { info[4] = 1.0; info[5] = 16.0 / 9.0 }
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 {
             st.calls.push("media_open")
             if st.fail_open { return 0 }

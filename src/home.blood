@@ -182,7 +182,8 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 .Saving => "Saving…"
                 _ => "Record"
             }
-            let rec_keys = if s.mode == 1 && s.settings.shot_shortcuts { "⌥⇧2" } else { "" }
+            // ⌥⇧2 records a window you click, from any app; the tooltip says so.
+            let rec_keys = if s.settings.shot_shortcuts { "⌥⇧2" } else { "" }
             action_tile(s, mut v, "record", "record.circle.fill", reel.theme.RECORD, rec_label, rec_keys, .Record)
             let shot_label = if s.phase == .PickingShot { "Choose…" } else { "Screenshot" }
             let shot_keys = if s.settings.shot_shortcuts { shot_shortcut(s.mode) } else { "" }

@@ -64,7 +64,29 @@ priv fn dims(w: f64, h: f64) -> str {
     out
 }
 
+/// Shown in place of the source list until Reel may see the screen.
+priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
+    let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.35)) })
+    v.col("perm", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
+        let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.WARN)) })
+        v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: ink }) { mut v =>
+            v.system_symbol("i", "lock.shield", 18.0, 14.0, 1, .StyleInk)
+            text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+        }
+        let body = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+        v.text_box("b", "Reel needs Screen Recording permission to record and take screenshots. Turn Reel on in System Settings, then quit and reopen Reel.", .Fill, .Hug, body)
+        v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            reel.widgets.button_sized(mut v, "open", "Open System Settings", .Primary, .Fill, 30.0, 12.5, .OpenPrivacy { i: 0 })
+            reel.widgets.button_sized(mut v, "check", "Check Again", .Plain, .Fixed(104.0), 30.0, 12.5, .RefreshSources)
+        }
+    }
+}
+
 priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if !s.screen_ok {
+        permission_card(mut v)
+        return
+    }
     if s.mode == 0 {
         if s.sources.displays.len() == 0 {
             text(mut v, "none", "Looking for displays…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
@@ -207,15 +229,15 @@ priv fn shot_button(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 const SHORTCUT_W: f32 = 56.0
 
 priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    if s.error.len() == 0 && s.screen_ok { return }
+    // Missing permission has its own card in the sidebar; the banner is for errors.
+    if s.error.len() == 0 { return }
     let st = v.style(ui.Style { bg: .Some(reel.theme.ca(reel.theme.WARN, 0.12)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.35)), color: .Some(reel.theme.c(reel.theme.WARN)) })
     v.row("banner", ui.Box { w: .Fill, style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
         v.system_symbol("i", "exclamationmark.triangle.fill", 18.0, 14.0, 1, .StyleInk)
-        let msg = if s.error.len() > 0 { s.error.clone() } else { "Reel needs Screen Recording permission to see your screen." }
+        let msg = s.error.clone()
         let t = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
         v.text_box("t", msg, .Fill, .Hug, t)
-        if !s.screen_ok { reel.widgets.button(mut v, "open", "Open Settings", .Plain, .OpenPrivacy { i: 0 }) }
-        if s.error.len() > 0 { reel.widgets.icon_button(mut v, "x", "xmark", 24.0, false, false, .DismissError) }
+        reel.widgets.icon_button(mut v, "x", "xmark", 24.0, false, false, .DismissError)
     }
 }
 

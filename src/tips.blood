@@ -47,6 +47,7 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
     let what = match s.sel {
         .Zoom { .. } => "Delete this zoom"
         .Speed { .. } => "Delete this speed-up"
+        .Cut { .. } => "Restore this stretch"
         _ => "Delete"
     }
     out.push(tip(sel, what))

@@ -346,6 +346,13 @@ priv fn say(mut s: State, text: str) needs { reel.native.Native } {
     s.notice_until = now() + 3.5
 }
 
+/// The editor window's title: the item's name, so the Window menu and Mission Control show it.
+pub fn State.editor_title(s: State) -> str {
+    let m = s.doc.rec.meta
+    let name = if m.source_name.len() > 0 { m.source_name.clone() } else if s.is_still() { "Screenshot" } else { "Recording" }
+    "$name — Reel Editor"
+}
+
 /// A screen's visible frame: display id 0 is the screen under the pointer.
 priv fn screen_frame(display_id: u64) -> Vec<f64> needs { reel.native.Native } {
     let out: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
@@ -797,6 +804,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.save_at = 0.0
     s.export_name = ""
     s.cropping = false
+    // The window title changes with the document: send the tooltips again.
+    s.tips_editor = ""
     if d_damaged(s) {
         say_long(mut s, "Reel could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
     }

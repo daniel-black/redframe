@@ -16,7 +16,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         sh.on_change({ info => .HomeResized { w: info.w } })
     }
     if s.has_doc && !recording {
-        sh.window_with(.Editor, "Reel Editor", ui.app.WindowSpec {
+        sh.window_with(.Editor, s.editor_title(), ui.app.WindowSpec {
             kind: .Standard { initial_size: ui.app.Size { w: s.ed_w, h: s.ed_h }, min: .Some(ui.app.Size { w: 1040.0, h: 700.0 }) }
         })
         sh.on_close(.EditorClosed)
@@ -142,7 +142,7 @@ pub fn main() -> u8 {
                     let spec = reel.tips.spec(lw.session.scene, reel.tips.editor(s))
                     r.restore_slot(ix, move lw)
                     if spec != s.tips_editor {
-                        reel.native.Native.set_tooltips(reel.app.bytes("Reel Editor"), reel.app.bytes(spec))
+                        reel.native.Native.set_tooltips(reel.app.bytes(s.editor_title()), reel.app.bytes(spec))
                         s.tips_editor = spec
                     }
                 }

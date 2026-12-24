@@ -254,4 +254,11 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     if s.export == .Idle {
         v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, .Export)
     }
+    // The export sheet: Esc closes it (or cancels a running export), Return opens the file.
+    if s.export == .Running { v.key(.Escape, ui.Mods {}, .ExportCancel) }
+    if s.export == .Done {
+        v.key(.Escape, ui.Mods {}, .DismissExport)
+        v.key(.Enter, ui.Mods {}, .OpenExport)
+    }
+    if s.export == .Failed { v.key(.Escape, ui.Mods {}, .DismissExport) }
 }

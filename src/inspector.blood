@@ -127,6 +127,7 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                     text(mut v, "t", "Cut", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
                     v.spacer("s", .Fill, .Fixed(1.0))
+                    reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
                 }
                 text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
                 text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)

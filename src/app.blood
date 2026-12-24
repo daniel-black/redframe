@@ -64,8 +64,10 @@ pub struct Drag {
     pub moved: bool = false
 }
 
-@derive(Copy, Show)
+@derive(Show)
 pub enum Msg {
+    /// The export file name field changed.
+    ExportName { value: str }
     Wake
     Tick
     // Home
@@ -191,6 +193,8 @@ pub struct State {
     pub notice_until: f64 = 0.0
     /// The preview look or edit changed since it was last sent to the native player.
     pub preview_dirty: bool = true
+    /// Dev: print handled messages to stderr.
+    pub trace: bool = false
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -221,6 +225,8 @@ pub struct State {
     pub export: ExportState = .Idle
     pub export_progress: f64 = 0.0
     pub export_path: str = ""
+    /// Optional file name for the next export, without the extension. Empty uses the recording's name.
+    pub export_name: str = ""
     pub export_error: str = ""
 }
 
@@ -269,6 +275,42 @@ pub fn State.needs_tick(s: State) -> bool {
     s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording || s.phase == .Saving
         || s.playing || s.hot > 0 || s.export == .Running || (s.dirty && s.save_at > 0.0)
         || s.notice.len() > 0 || s.drag.is_some()
+}
+
+/// The recording folder's name, used when no export name is set.
+pub fn State.default_export_stem(s: State) -> str {
+    s.doc.dir.split("/").get_cloned(s.doc.dir.split("/").len() - 1) ?? "Reel"
+}
+
+/// The export file name without the extension: the typed name if it has any usable text.
+pub fn State.export_file_stem(s: State) -> str {
+    let typed = clean_file_name(s.export_name)
+    if typed.len() > 0 { typed } else { s.default_export_stem() }
+}
+
+/// Makes typed text safe as a file name: no slashes or colons, no leading dots, no extension.
+pub fn clean_file_name(raw: str) -> str {
+    let t = raw.replace("/", "-").replace(":", "-").replace("\n", " ").trim()
+    for ext in [".mp4", ".MP4", ".gif", ".GIF", ".mov", ".MOV"] {
+        if t.ends_with(ext) { t = t[0..t.len() - ext.len()].trim() }
+    }
+    while t.starts_with(".") { t = t[1..t.len()].trim() }
+    t
+}
+
+/// A path in `folder` for `stem.ext` that does not replace an earlier export: adds " 2", " 3"…
+priv fn export_path_for(folder: str, stem: str, ext: str) -> str needs { std.sys.Fs } {
+    let first = std.path.join(folder, "$stem.$ext")
+    if !file_exists(first) { return first }
+    for n in 2..1000u64 {
+        let p = std.path.join(folder, "$stem $n.$ext")
+        if !file_exists(p) { return p }
+    }
+    first
+}
+
+priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
 }
 
 pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }
@@ -455,6 +497,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.home_hidden = true
     s.dirty = true
     s.save_at = 0.0
+    s.export_name = ""
 }
 
 priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
@@ -839,8 +882,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         s.export_error = "Reel could not create the folder $folder."
         return
     }
-    let base = std.path.join(folder, s.doc.dir.split("/").get_cloned(s.doc.dir.split("/").len() - 1) ?? "Reel")
-    let path = if gif { "$base.gif" } else { "$base.mp4" }
+    let path = export_path_for(folder, s.export_file_stem(), if gif { "gif" } else { "mp4" })
     let pieces = reel.timeline.flat(s.model.pieces)
     let ok = reel.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, if gif { 1 } else { 0 },
         pieces, p.system_volume, p.mic_volume)
@@ -924,6 +966,11 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
             i += 1
         } else if a == "--export" {
             s.auto_export = true
+        } else if a == "--home" {
+            s.home_hidden = false
+        } else if a == "--trace" {
+            s.trace = true
+            reel.native.Native.selftest()
         } else if a == "--play" {
             if s.has_doc {
                 reel.native.Native.player_play(1.0)
@@ -977,7 +1024,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             if s.export == .Running { s.export_progress = reel.native.Native.export_progress() }
             if s.notice.len() > 0 && t >= s.notice_until { s.notice = "" }
         }
+        .ExportName { value } => s.export_name = value
         .SetMode { i } => {
+            if s.trace { reel.native.Native.log(bytes("msg: SetMode $i")) }
             s.mode = i
             if i == 2 { s.area = [] }
             if i != 2 { reel.native.Native.sources_refresh() }

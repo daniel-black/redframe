@@ -27,6 +27,8 @@ pub extern service Native {
     fn open_file(path: [u8]) = "reel_open_file"
     fn trash(path: [u8]) -> u64 = "reel_trash"
     fn activate() = "reel_activate"
+    fn selftest() = "reel_selftest"
+    fn log(line: [u8]) = "reel_log"
     fn host_now() -> f64 = "reel_host_now"
     fn main_screen(mut out: [f64]) = "reel_main_screen"
     fn set_accessory(on: u64) = "reel_set_accessory"

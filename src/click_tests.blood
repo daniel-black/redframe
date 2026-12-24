@@ -1,0 +1,135 @@
+/// Headless click tests: the home window's controls must take a press-and-release anywhere on
+/// them, also when the view redraws between the press and the release.
+namespace reel.click_tests
+
+priv fn home_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .SetMode { i } => s.mode = i
+        .ToggleMic => s.mic = !s.mic
+        .ToggleSystem => s.system_audio = !s.system_audio
+        .SetCountdown { i } => s.countdown = i
+        _ => {}
+    }
+    c
+}
+
+priv fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.home.draw(s, mut v) }
+
+priv fn rect_of(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> ui.Rect {
+    let .Some(ix) = w.slab.shown.find(id) else {
+        assert false
+        return ui.Rect.zero()
+    }
+    w.slab.shown.presented[ix]
+}
+
+priv fn click(mut w: ui.Scene<reel.app.Msg>, mut s: reel.app.State, mut sh: ui.FakeShell, x: f32, y: f32) {
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Down { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn mode_id(i: u64) -> ui.Id { ui.key("root").child("side").child("modes").child("m$i") }
+
+test "mode cards switch on a click at the center and on the icon" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    for round in 0..3u64 {
+        for i in [1u64, 2u64, 0u64, 2u64, 1u64] {
+            let r = rect_of(w, mode_id(i))
+            // Alternate between the middle of the card and its icon near the top.
+            let y = if round % 2 == 0 { r.y + r.h * 0.5 } else { r.y + 20.0 }
+            click(mut w, mut s, mut sh, r.x + r.w * 0.5, y)
+            assert s.mode == i
+        }
+    }
+}
+
+test "a redraw between press and release keeps the click" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let r = rect_of(w, mode_id(1))
+    let x = r.x + r.w * 0.5
+    let y = r.y + r.h * 0.5
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Down { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // A native event lands mid-click: new sources arrive and the view rebuilds.
+    s.sources.displays.push(reel.store.Display { id: 9, name: "Second" })
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.mode == 1
+}
+
+test "a quick click (press and release in one turn) between cards" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let misses: u64 = 0
+    for i in [1u64, 2u64, 0u64, 1u64, 0u64, 2u64, 1u64, 2u64] {
+        let r = rect_of(w, mode_id(i))
+        let x = r.x + r.w * 0.5
+        let y = r.y + r.h * 0.7
+        w.input_with(mut s, ui.Input.Move { x, y }, draw, home_on)
+        w.input_with(mut s, ui.Input.Down { x, y }, draw, home_on)
+        w.input_with(mut s, ui.Input.Up { x, y }, draw, home_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        if s.mode != i { misses += 1 }
+    }
+    assert misses == 0
+}
+
+
+test "export names are cleaned" {
+    assert reel.app.clean_file_name("  Demo take 2  ") == "Demo take 2"
+    assert reel.app.clean_file_name("demo.mp4") == "demo"
+    assert reel.app.clean_file_name("a/b:c") == "a-b-c"
+    assert reel.app.clean_file_name("..hidden") == "hidden"
+    assert reel.app.clean_file_name("   ") == ""
+    assert reel.app.clean_file_name(".gif") == ""
+}
+
+priv fn draw_editor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.editor.draw(s, mut v) }
+
+test "export finished: title and file name share a left edge, right of the icon" {
+    let s = reel.app.State {}
+    s.export = .Done
+    s.export_path = "/x/Exports/My demo.gif"
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let h = ui.key("root").child("sheet").child("card").child("h")
+    let icon = rect_of(w, h.child("i"))
+    let title = rect_of(w, h.child("txt").child("t"))
+    let name = rect_of(w, h.child("txt").child("p"))
+    let card = rect_of(w, ui.key("root").child("sheet").child("card"))
+    dbg("card ${card.x} ${card.w} icon ${icon.x} title ${title.x} ${title.w} name ${name.x}")
+    assert title.x == name.x
+    assert icon.x + icon.w < title.x
+    assert icon.x - card.x < 30.0
+}
+
+test "export tab shows the file name field" {
+    let s = reel.app.State {}
+    s.tab = reel.app.TAB_EXPORT
+    s.export_name = "Launch demo"
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
+    assert f.w > 200.0 && f.h == 32.0
+}

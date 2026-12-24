@@ -888,3 +888,51 @@ uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
     return reel_copy_out(dir, buf, cap);
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Dev self-test: posts mouse events into Reel's own event queue (never system-wide).
+// REEL_CLICKS="x,y;x,y;..." in window points from the top left; REEL_CLICK_MS spaces them out.
+// ---------------------------------------------------------------------------------------------
+
+static void post_mouse(NSWindow *w, NSEventType type, NSPoint top_left) {
+    NSRect cr = [w contentRectForFrameRect:w.frame];
+    NSPoint p = NSMakePoint(top_left.x, cr.size.height - top_left.y);
+    NSEvent *e = [NSEvent mouseEventWithType:type location:p modifierFlags:0
+        timestamp:[NSProcessInfo processInfo].systemUptime windowNumber:w.windowNumber context:nil
+        eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
+    [NSApp postEvent:e atStart:NO];
+}
+
+void reel_selftest(void) {
+    const char *spec = getenv("REEL_CLICKS");
+    if (!spec) return;
+    const char *ms = getenv("REEL_CLICK_MS");
+    double gap = (ms ? atof(ms) : 400.0) / 1000.0;
+    NSArray *pts = [[NSString stringWithUTF8String:spec] componentsSeparatedByString:@";"];
+    double t = getenv("REEL_CLICK_START") ? atof(getenv("REEL_CLICK_START")) : 2.0;
+    for (NSString *ps in pts) {
+        NSArray *xy = [ps componentsSeparatedByString:@","];
+        if (xy.count != 2) continue;
+        NSPoint p = NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue]);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSWindow *w = nil;
+            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Reel"]) w = c;
+            if (!w) { fprintf(stderr, "selftest: no window\n"); return; }
+            fprintf(stderr, "selftest: click %.0f,%.0f\n", p.x, p.y);
+            post_mouse(w, NSEventTypeMouseMoved, p);
+            post_mouse(w, NSEventTypeLeftMouseDown, p);
+            const char *jit = getenv("REEL_CLICK_JITTER");
+            double j = jit ? atof(jit) : 0.0;
+            double hold = getenv("REEL_CLICK_HOLD") ? atof(getenv("REEL_CLICK_HOLD")) / 1000.0 : 0.0;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (j > 0) post_mouse(w, NSEventTypeLeftMouseDragged, NSMakePoint(p.x + j, p.y + j));
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    post_mouse(w, NSEventTypeLeftMouseUp, NSMakePoint(p.x + j, p.y + j));
+                });
+            });
+        });
+        t += gap;
+    }
+}
+
+void reel_log(const uint8_t *p, size_t n) { fprintf(stderr, "%.*s\n", (int)n, (const char *)p); }

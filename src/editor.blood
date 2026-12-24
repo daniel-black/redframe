@@ -96,13 +96,20 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     }
                 }
                 .Done => {
-                    v.row("h", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    // Icon on the left; title and file name share one left edge beside it.
+                    v.row("h", ui.Box { w: .Fill, align: .Start, gap: 12.0 }) { mut v =>
                         let ok = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.GOOD)) })
-                        v.col("i", ui.Box { style: ok }) { mut v => v.system_symbol("i", "checkmark.circle.fill", 22.0, 18.0, 1, .StyleInk) }
-                        text(mut v, "t", "Export finished", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                        v.col("i", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: ok, align: .Center, justify: .Center }) { mut v =>
+                            v.system_symbol("i", "checkmark.circle.fill", 24.0, 20.0, 1, .StyleInk)
+                        }
+                        v.col("txt", ui.Box { w: .Fill, gap: 4.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                            let tt = v.style(ui.Style { font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Left), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+                            v.text_box("t", "Export finished", .Fill, .Fixed(24.0), tt)
+                            let name = s.export_path.split("/").get_cloned(s.export_path.split("/").len() - 1) ?? ""
+                            let nt = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Left), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+                            v.text_box("p", name, .Fill, .Hug, nt)
+                        }
                     }
-                    let name = s.export_path.split("/").get_cloned(s.export_path.split("/").len() - 1) ?? ""
-                    text(mut v, "p", name, 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>
                         reel.widgets.button(mut v, "close", "Done", .Ghost, .DismissExport)
                         reel.widgets.button(mut v, "reveal", "Show in Finder", .Plain, .RevealExport)

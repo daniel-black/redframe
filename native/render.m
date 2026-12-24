@@ -149,15 +149,19 @@ static ReelStyle *parse_style(NSString *json) {
     CGRect canvas = CGRectMake(0, 0, s.W, s.H);
     CIImage *base = background(j, s.W, s.H);
     if (s.shadow > 0.001) {
-        double unit = MIN(s.W, s.H) / 1080.0;
+        // Sized from the picture, not the canvas: with heavy padding a small picture keeps a
+        // shadow in proportion to itself.
+        double unit = MIN(s.content.size.width, s.content.size.height) / 900.0;
         // A wide soft shadow below the recording...
         CIImage *wide = rounded(CGRectOffset(s.content, 0, -14 * unit * s.shadow), s.radius,
             [CIColor colorWithRed:0 green:0 blue:0 alpha:0.55 * s.shadow colorSpace:srgb()]);
-        wide = [[[wide imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:(18 + 34 * s.shadow) * unit] imageByCroppingToRect:canvas];
+        // No clamping before the blur: the shape is a solid rect, and clamping would smear its
+        // edge pixels out to the canvas edges as hard bands. Outside the shape is transparent.
+        wide = [[wide imageByApplyingGaussianBlurWithSigma:(18 + 34 * s.shadow) * unit] imageByCroppingToRect:canvas];
         // ...and a tight contact shadow that keeps the edge crisp.
         CIImage *contact = rounded(CGRectOffset(s.content, 0, -2 * unit), s.radius,
             [CIColor colorWithRed:0 green:0 blue:0 alpha:0.25 * s.shadow colorSpace:srgb()]);
-        contact = [[[contact imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:3 * unit] imageByCroppingToRect:canvas];
+        contact = [[contact imageByApplyingGaussianBlurWithSigma:3 * unit] imageByCroppingToRect:canvas];
         base = [contact imageByCompositingOverImage:[wide imageByCompositingOverImage:base]];
     }
     // Render the static layers once; every frame then reuses the pixels.

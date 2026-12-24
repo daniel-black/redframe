@@ -222,7 +222,7 @@ priv fn captions(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.row("acts", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
             reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", s.model.cues.len() == 0, .CopyTranscript)
             v.spacer("s", .Fill, .Fixed(1.0))
-            reel.widgets.tool_button(mut v, "lang", "globe", short_lang(s), false, .CaptionLangMenu)
+            reel.widgets.icon_button(mut v, "lang", "globe", 30.0, false, false, .CaptionLangMenu)
             reel.widgets.tool_button(mut v, "redo", "arrow.clockwise", "Redo", false, .MakeCaptions)
         }
         if s.captions == reel.captions.FAILED && s.caption_note.len() > 0 {
@@ -258,7 +258,9 @@ priv fn cue_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, playing
     let picked = reel.math.abs(s.cap_sel - q.start) < 0.001
     let bg: Option<ui.Color> = if picked { .Some(reel.theme.c(reel.theme.RAISED)) } else if playing { .Some(reel.theme.ca(reel.theme.ACCENT, 0.16)) } else { .None }
     let st = v.style(ui.Style { radius: 7.0, bg, hover_bg: .Some(reel.theme.c(if picked { reel.theme.RAISED } else { reel.theme.CONTROL })) })
-    let g = v.open_col("q$i", ui.Box { w: .Fill, style: st, gap: 6.0, pad: ui.Insets.xy(8.0, 6.0) })
+    // The picked line has a fixed key, so its field is known as a text field (see
+    // reel.app.editor_field_ids): its keys type instead of working as editor shortcuts.
+    let g = v.open_col(if picked { "qsel" } else { "q$i" }, ui.Box { w: .Fill, style: st, gap: 6.0, pad: ui.Insets.xy(8.0, 6.0) })
         if !picked { v.on_click(.CaptionPick { start: q.start }) }
         v.row("r", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             v.col("tm", ui.Box { w: .Fixed(36.0) }) { mut v =>
@@ -762,7 +764,7 @@ priv fn tab_button(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: s
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 12.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
     v.col("inspector", ui.Box { w: .Fixed(reel.app.INSPECTOR_W), h: .Fill, style: panel }) { mut v =>
-        v.row("tabs", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.all(4.0) }) { mut v =>
+        v.row("tabs", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.all(4.0) }) { mut v =>
             tab_button(mut v, "t0", "paintpalette", "Look", s.tab == reel.app.TAB_LOOK, reel.app.TAB_LOOK)
             // A still has no cursor track, camera or audio.
             if !s.is_still() {

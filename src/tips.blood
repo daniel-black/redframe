@@ -67,6 +67,13 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
         }
     }
     out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
+    if s.tab == reel.app.TAB_CAPTIONS {
+        let acts = main.child("mid").child("inspector").child("body").child("tr").child("acts")
+        let lang = reel.app.caption_lang(s)
+        let name = reel.captions.lang_name(s.caption_langs, lang)
+        out.push(tip(acts.child("lang"), if name.len() > 0 { "Spoken language: $name" } else { "Spoken language" }))
+        out.push(tip(acts.child("redo"), "Make the captions again (your fixes are cleared)"))
+    }
     let tr = main.child("bottom").child("transport")
     out.push(tip(tr.child("start"), "Go to the start"))
     out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))

@@ -161,6 +161,7 @@ test "no background hides the frame and canvas settings" {
 priv fn editor_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
     match msg {
         .ExportName { value } => s.export_name = value
+        .CaptionText { value } => s.cap_text = value
         .TogglePlay => s.playing = !s.playing
         .DeleteSel => s.notice = "deleted"
         _ => {}
@@ -1181,4 +1182,37 @@ priv fn corner_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
         _ => {}
     }
     c
+}
+
+test "Backspace and Space edit a transcript line instead of running editor shortcuts" {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.rec.meta.duration = 10.0
+    s.doc.rec.words = [reel.captions.Word { t: 1.0, d: 0.3, w: "Helo" }, reel.captions.Word { t: 1.4, d: 0.3, w: "wrld." }]
+    s.model.update(s.doc.project, s.doc.rec)
+    s.captions = reel.captions.READY
+    s.tab = reel.app.TAB_CAPTIONS
+    s.cap_sel = 1.0
+    s.cap_text = "Helo wrld."
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let id = reel.app.editor_field_ids()[3]
+    assert has(w, id)
+    let r = rect_of(w, id)
+    let x = r.x + r.w - 4.0
+    let y = r.y + r.h * 0.5
+    w.input_with(mut s, ui.Input.Down { x, y }, draw_editor, editor_on)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert reel.app.is_editor_field(w.focused())
+    s.typing = true
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    w.input_with(mut s, ui.Input.Key { key: .Backspace, mods: ui.Mods {} }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert s.cap_text == "Helo wrld" && s.notice == ""
+    w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !s.playing && s.cap_text == "Helo wrld "
 }

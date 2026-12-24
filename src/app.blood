@@ -297,7 +297,7 @@ pub const SPEED_CHOICES: [f64; 5] = [1.5, 2.0, 3.0, 4.0, 8.0]
 /// Layout of the editor window (points).
 pub const PAD: f32 = 14.0
 pub const TOOLBAR_H: f32 = 50.0
-pub const INSPECTOR_W: f32 = 324.0
+pub const INSPECTOR_W: f32 = 352.0
 pub const TRANSPORT_H: f32 = 46.0
 pub const TIMELINE_H: f32 = 180.0
 /// The Camera track and its gap, added below the others for recordings with a camera.
@@ -724,9 +724,9 @@ priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The editor's text fields; while one has focus, plain keys go to it.
-pub fn editor_field_ids() -> [ui.Id; 3] {
+pub fn editor_field_ids() -> [ui.Id; 4] {
     let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
-    [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex"), body.child("mk").child("txt")]
+    [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex"), body.child("mk").child("txt"), body.child("tr").child("qsel").child("r").child("f")]
 }
 
 /// No mark is selected.

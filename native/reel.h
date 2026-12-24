@@ -17,7 +17,7 @@ uint64_t reel_copy_out(NSString *s, uint8_t *buf, size_t cap);
 
 // Field indexes of one frame spec (must match src/plan.blood).
 enum {
-    SPEC_LEN = 24,
+    SPEC_LEN = 28,
     F_SRC_T = 0,
     F_ZOOM = 1,
     F_CAM_X = 2,
@@ -31,6 +31,13 @@ enum {
     F_CUR_VY = 10,
     F_RIPPLES = 11,
     MAX_RIPPLES = 4,
+    // The facecam: how shown it is (0 hidden .. 1 shown), how far it has grown to fill the
+    // canvas (0 bubble .. 1 full canvas), and the bubble's center in canvas fractions from the
+    // top left.
+    F_FACE_SHOW = 23,
+    F_FACE_FULL = 24,
+    F_FACE_X = 25,
+    F_FACE_Y = 26,
 };
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.

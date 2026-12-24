@@ -16,6 +16,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <mach/mach_time.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 
 // ---------------------------------------------------------------------------------------------
 // Permissions
@@ -81,6 +82,16 @@ static NSSet<NSString *> *ignored_apps(void) {
             @"com.apple.wallpaper.agent", @"com.apple.screencaptureui", @"com.apple.TextInputMenuAgent"]];
     });
     return set;
+}
+
+// Finder's desktop icon windows sit below normal windows. The wallpaper window (desktop level)
+// and normal Finder windows stay in the capture.
+static BOOL is_desktop_icon_window(SCWindow *w) {
+    SCRunningApplication *app = w.owningApplication;
+    if (![app.bundleIdentifier isEqualToString:@"com.apple.finder"]) return NO;
+    NSInteger layer = w.windowLayer;
+    if (layer == kCGDesktopWindowLevel) return NO;
+    return layer < kCGNormalWindowLevel || layer == kCGDesktopIconWindowLevel;
 }
 
 // Starts fetching displays and windows. Posts `sources` when `reel_sources_json` is ready, or
@@ -223,6 +234,32 @@ static NSString *cursor_key(NSCursor *c) {
 
 static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
 
+// A retained copy of `sb` with every timing entry shifted back by `offset` seconds.
+static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset) CF_RETURNS_RETAINED {
+    CMItemCount count = 0;
+    OSStatus st = CMSampleBufferGetSampleTimingInfoArray(sb, 0, NULL, &count);
+    if (st != noErr || count <= 0) return NULL;
+    CMSampleTimingInfo *timings = calloc((size_t)count, sizeof *timings);
+    if (!timings) return NULL;
+    CMItemCount got = count;
+    st = CMSampleBufferGetSampleTimingInfoArray(sb, count, timings, &got);
+    if (st != noErr || got <= 0) { free(timings); return NULL; }
+    for (CMItemCount i = 0; i < got; i++) {
+        if (CMTIME_IS_VALID(timings[i].presentationTimeStamp)) {
+            CMTime t = timings[i].presentationTimeStamp;
+            timings[i].presentationTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, t.timescale);
+        }
+        if (CMTIME_IS_VALID(timings[i].decodeTimeStamp)) {
+            CMTime t = timings[i].decodeTimeStamp;
+            timings[i].decodeTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, t.timescale);
+        }
+    }
+    CMSampleBufferRef out = NULL;
+    st = CMSampleBufferCreateCopyWithNewTiming(kCFAllocatorDefault, sb, got, timings, &out);
+    free(timings);
+    return st == noErr ? out : NULL;
+}
+
 @interface ReelRecorder : NSObject <SCStreamOutput, SCStreamDelegate>
 @property(nonatomic, copy) NSString *dir;
 @property(nonatomic, copy) NSString *mode;
@@ -244,6 +281,7 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 
 @interface ReelRecorder ()
 - (void)stopRecordingWithFailure:(NSString *)failure discard:(BOOL)discard;
+- (void)setPaused:(BOOL)on;
 - (void)performStop:(BOOL)discard end:(double)end stream:(SCStream *)stream failure:(BOOL)failed;
 - (void)closeWriterAt:(double)end;
 - (BOOL)hasStarted;
@@ -256,8 +294,13 @@ static ReelRecorder *g_rec;
     _Atomic(bool) _started;
     _Atomic(bool) _stopping;
     _Atomic(bool) _footage;
+    // Pause state. `_pausedTotal` holds completed pauses, `_pauseStart` the host time the
+    // current pause began. All three are atomics read on capture and sample queues.
+    _Atomic(bool) _paused;
+    _Atomic(double) _pausedTotal;
+    _Atomic(double) _pauseStart;
     double _t0;
-    double _lastVideo;
+    double _lastVideo;      // Retimed presentation time of the last appended video frame.
     _Atomic(uint32_t) _cursorID;
     // Sampler state (sample queue only).
     double _lastX, _lastY, _lastBeat, _lastKeyAgo;
@@ -433,9 +476,34 @@ static ReelRecorder *g_rec;
     CFRelease(info);
 }
 
+- (void)setPaused:(BOOL)on {
+    NSString *event = nil;
+    @synchronized(self) {
+        if (atomic_load(&_stopping) || !atomic_load(&_started)) return;
+        if (on) {
+            if (atomic_load(&_paused)) return;
+            atomic_store(&_pauseStart, host_seconds());
+            atomic_store(&_paused, true);
+            event = @"rec-paused";
+        } else {
+            if (!atomic_load(&_paused)) return;
+            double now = host_seconds();
+            double total = atomic_load(&_pausedTotal) + (now - atomic_load(&_pauseStart));
+            atomic_store(&_pausedTotal, total);
+            atomic_store(&_paused, false);
+            event = @"rec-resumed";
+        }
+    }
+    reel_post(event);
+}
+
 - (void)sample {
     if (!_events || atomic_load(&_stopping)) return;
+    if (atomic_load(&_paused)) return;
     double now = host_seconds();
+    double total = atomic_load(&_pausedTotal);
+    if (atomic_load(&_paused)) return;
+    double t = now - total;
     [self followWindow:now];
     CGEventRef ev = CGEventCreate(NULL);
     CGPoint p = ev ? CGEventGetLocation(ev) : CGPointZero;
@@ -446,7 +514,7 @@ static ReelRecorder *g_rec;
     uint32_t cid = atomic_load(&_cursorID);
     bool moved = fabs(x - _lastX) > 1e-5 || fabs(y - _lastY) > 1e-5;
     if (moved || cid != _lastCursor || now - _lastBeat > 0.5) {
-        fprintf(_events, "m %.6f %.6f %.6f %u\n", now, x, y, cid);
+        fprintf(_events, "m %.6f %.6f %.6f %u\n", t, x, y, cid);
         _lastX = x;
         _lastY = y;
         _lastCursor = cid;
@@ -461,17 +529,17 @@ static ReelRecorder *g_rec;
         _downCount[b] = count;
         if (newPress && !_down[b] && !isDown) {
             // A click shorter than one sample: log both edges.
-            fprintf(_events, "d %.6f %d %.6f %.6f\nu %.6f %d %.6f %.6f\n", now, b, x, y, now + 0.05, b, x, y);
+            fprintf(_events, "d %.6f %d %.6f %.6f\nu %.6f %d %.6f %.6f\n", t, b, x, y, t + 0.05, b, x, y);
         } else if (isDown && (!_down[b] || newPress)) {
-            if (_down[b]) fprintf(_events, "u %.6f %d %.6f %.6f\n", now, b, x, y);
-            fprintf(_events, "d %.6f %d %.6f %.6f\n", now, b, x, y);
+            if (_down[b]) fprintf(_events, "u %.6f %d %.6f %.6f\n", t, b, x, y);
+            fprintf(_events, "d %.6f %d %.6f %.6f\n", t, b, x, y);
         } else if (!isDown && _down[b]) {
-            fprintf(_events, "u %.6f %d %.6f %.6f\n", now, b, x, y);
+            fprintf(_events, "u %.6f %d %.6f %.6f\n", t, b, x, y);
         }
         _down[b] = isDown;
     }
     double ago = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGEventKeyDown);
-    if (ago < _lastKeyAgo - 1e-4 && ago < 0.05) fprintf(_events, "k %.6f\n", now - ago);
+    if (ago < _lastKeyAgo - 1e-4 && ago < 0.05) fprintf(_events, "k %.6f\n", t - ago);
     _lastKeyAgo = ago;
 }
 
@@ -479,6 +547,7 @@ static ReelRecorder *g_rec;
 
 - (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sb ofType:(SCStreamOutputType)type {
     if (atomic_load(&_stopping) || !CMSampleBufferIsValid(sb)) return;
+    if (atomic_load(&_paused)) return;
     if (type == SCStreamOutputTypeScreen) {
         CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sb, false);
         if (!att || CFArrayGetCount(att) == 0) return;
@@ -497,16 +566,32 @@ static ReelRecorder *g_rec;
             reel_post(@"rec-started");
         }
         if (self.videoIn.readyForMoreMediaData) {
-            if (![self.videoIn appendSampleBuffer:sb] || self.writer.status == AVAssetWriterStatusFailed) {
+            if (atomic_load(&_paused)) return;
+            double offset = atomic_load(&_pausedTotal);
+            CMSampleBufferRef copy = NULL;
+            CMSampleBufferRef send = sb;
+            if (offset > 0) {
+                copy = copy_retimed_sample(sb, offset);
+                if (!copy) {
+                    [self fail:@"Reel could not retime the recording."];
+                    return;
+                }
+                send = copy;
+            }
+            BOOL ok = [self.videoIn appendSampleBuffer:send];
+            if (copy) CFRelease(copy);
+            if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
                 [self fail:@"Reel could not write the recording (is the disk full?)"];
                 return;
             }
             atomic_store(&_footage, true);
-            _lastVideo = CMTimeGetSeconds(pts);
+            _lastVideo = CMTimeGetSeconds(pts) - offset;
         }
         return;
     }
     if (!atomic_load(&_started)) return;
+    if (atomic_load(&_paused)) return;
+    double offset = atomic_load(&_pausedTotal);
     if (CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) < _t0) return;
     AVAssetWriterInput *input = nil;
     if (type == SCStreamOutputTypeAudio) { input = self.systemIn; _gotSystem = YES; }
@@ -514,7 +599,20 @@ static ReelRecorder *g_rec;
         if (type == SCStreamOutputTypeMicrophone) { input = self.micIn; _gotMic = YES; }
     }
     if (input && input.readyForMoreMediaData) {
-        if (![input appendSampleBuffer:sb] || self.writer.status == AVAssetWriterStatusFailed) {
+        if (atomic_load(&_paused)) return;
+        CMSampleBufferRef copy = NULL;
+        CMSampleBufferRef send = sb;
+        if (offset > 0) {
+            copy = copy_retimed_sample(sb, offset);
+            if (!copy) {
+                [self fail:@"Reel could not retime the recording."];
+                return;
+            }
+            send = copy;
+        }
+        BOOL ok = [input appendSampleBuffer:send];
+        if (copy) CFRelease(copy);
+        if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
             [self fail:@"Reel could not write the recording (is the disk full?)"];
             return;
         }
@@ -530,14 +628,31 @@ static ReelRecorder *g_rec;
 
 // MARK: Stopping
 
-- (double)elapsed { return atomic_load(&_started) ? host_seconds() - _t0 : 0; }
+- (double)elapsed {
+    if (!atomic_load(&_started)) return 0;
+    double t0 = _t0;
+    for (;;) {
+        bool paused = atomic_load(&_paused);
+        double total = atomic_load(&_pausedTotal);
+        if (paused) {
+            double start = atomic_load(&_pauseStart);
+            if (atomic_load(&_paused) && atomic_load(&_pausedTotal) == total) return start - total - t0;
+        } else {
+            double now = host_seconds();
+            if (!atomic_load(&_paused) && atomic_load(&_pausedTotal) == total) return now - total - t0;
+        }
+    }
+}
 - (BOOL)hasStarted { return atomic_load(&_started); }
 
 // One internal path for stopping, discarding and failures. `failure` is nil for a user stop.
 // Runs from any queue; the stop itself runs on the main thread.
 - (void)stopRecordingWithFailure:(NSString *)failure discard:(BOOL)discard {
-    if (atomic_exchange(&_stopping, true)) return;
-    double end = host_seconds();
+    double end = 0;
+    @synchronized(self) {
+        if (atomic_exchange(&_stopping, true)) return;
+        end = host_seconds();
+    }
     SCStream *stream = self.stream;
     self.stream = nil;
     NSString *message = [failure copy];
@@ -588,7 +703,13 @@ static ReelRecorder *g_rec;
     [self.videoIn markAsFinished];
     [self.systemIn markAsFinished];
     [self.micIn markAsFinished];
-    double stop = MAX(end, self->_lastVideo + 1.0 / self.fps);
+    // Retime the stop: subtract every completed pause and the current pause up to `end`.
+    double paused = atomic_load(&_pausedTotal);
+    if (atomic_load(&_paused)) {
+        double start = atomic_load(&_pauseStart);
+        if (end > start) paused += end - start;
+    }
+    double stop = MAX(end - paused, self->_lastVideo + 1.0 / self.fps);
     [self.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
     [self.writer finishWritingWithCompletionHandler:^{
         if (self.writer.status != AVAssetWriterStatusCompleted) {
@@ -637,7 +758,7 @@ static uint64_t g_start_token;
 // Starts recording. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
 //    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
-//    "mic": bool, "system_audio": bool, "source_name": "..."}
+//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "..."}
 // Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
 // `rec-error MESSAGE`.
 uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
@@ -653,6 +774,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.fps = [cfg[@"fps"] intValue] ?: 60;
     rec.wantMic = [cfg[@"mic"] boolValue];
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
+    BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
     [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
     g_rec = rec;
     uint64_t start_token = ++g_start_token;
@@ -704,7 +826,15 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                 }
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
-                filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
+                if (hideDesktop) {
+                    NSMutableArray<SCWindow *> *excluded = [NSMutableArray array];
+                    for (SCWindow *w in content.windows) {
+                        if (w.owningApplication.processID == me || is_desktop_icon_window(w)) [excluded addObject:w];
+                    }
+                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingWindows:excluded];
+                } else {
+                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
+                }
                 region = disp.frame;
                 if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {
                     CGRect a = CGRectMake([rect[0] doubleValue], [rect[1] doubleValue], [rect[2] doubleValue], [rect[3] doubleValue]);
@@ -743,6 +873,13 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     }];
     return 1;
     }
+}
+
+// Pauses (`on` != 0) or resumes the recording. No-op when none is running, it has not started,
+// or it is stopping. Posts `rec-paused` / `rec-resumed` when the state changes.
+void reel_record_pause(uint64_t on) {
+    ReelRecorder *rec = g_rec;
+    if (rec) [rec setPaused:on != 0];
 }
 
 // Stops the recording. With `discard`, deletes it (posts `rec-discarded`).

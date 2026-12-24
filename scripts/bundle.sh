@@ -12,13 +12,16 @@ export PATH="$HOME/.blood/bin:$PATH"
 
 blood build -o build/reel
 
+# The build number counts commits, so each build of a new commit is newer to macOS.
+build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+
 app="build/Reel.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/reel "$app/Contents/MacOS/reel"
 cp assets/Reel.icns "$app/Contents/Resources/Reel.icns"
 
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -30,9 +33,13 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>local.reel.recorder</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>$build_number</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Reel</string>
     <key>CFBundleIconFile</key>
     <string>Reel</string>
     <key>CFBundleExecutable</key>
@@ -46,7 +53,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>NSMicrophoneUsageDescription</key>
     <string>Reel records your microphone with the screen when you turn the microphone on.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>Reel records your screen.</string>
+    <string>Reel records your screen and takes screenshots of the displays, windows and areas you choose.</string>
 </dict>
 </plist>
 PLIST

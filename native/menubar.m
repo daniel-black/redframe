@@ -1,6 +1,6 @@
 // The menu bar item: Bloodshot's home while no window is open. Menu choices post events to Blood:
 //   "menu record", "menu stop", "menu home", "menu settings", "menu quit",
-//   and "shot display|area|window" (the same events the screenshot shortcuts post).
+//   and "shot display|area|window|previous" (the same events the screenshot shortcuts post).
 #import <Cocoa/Cocoa.h>
 #import "reel.h"
 
@@ -14,6 +14,8 @@
 static NSStatusItem *g_status;
 static ReelMenuTarget *g_target;
 static NSMenuItem *g_record_item;
+static NSMenuItem *g_previous_item;
+static BOOL g_previous_on;
 static int g_recording = -1;
 
 static NSMenuItem *add_item(NSMenu *menu, NSString *title, NSString *event, NSString *key, NSEventModifierFlags mods) {
@@ -45,6 +47,7 @@ void reel_menubar(uint64_t on) {
     if (!on) {
         if (g_status) [[NSStatusBar systemStatusBar] removeStatusItem:g_status];
         g_status = nil;
+        g_previous_item = nil;
         g_recording = -1;
         return;
     }
@@ -60,6 +63,8 @@ void reel_menubar(uint64_t on) {
     [menu addItem:[NSMenuItem separatorItem]];
     add_item(menu, @"Capture Screen", @"shot display", @"3", NSEventModifierFlagOption | NSEventModifierFlagShift);
     add_item(menu, @"Capture Area", @"shot area", @"4", NSEventModifierFlagOption | NSEventModifierFlagShift);
+    g_previous_item = add_item(menu, @"Capture Previous Area", @"shot previous", @"6", NSEventModifierFlagOption | NSEventModifierFlagShift);
+    g_previous_item.enabled = g_previous_on;
     add_item(menu, @"Capture Window", @"shot window", @"5", NSEventModifierFlagOption | NSEventModifierFlagShift);
     [menu addItem:[NSMenuItem separatorItem]];
     add_item(menu, @"Open Bloodshot", @"menu home", nil, 0);
@@ -128,6 +133,13 @@ void reel_menubar_recording(uint64_t on) {
     g_record_item.representedObject = on ? @"menu stop" : @"menu record";
     g_record_item.keyEquivalent = on ? @"2" : @"";
     g_record_item.keyEquivalentModifierMask = on ? (NSEventModifierFlagCommand | NSEventModifierFlagShift) : 0;
+}
+
+// Enables (on = 1) or greys out (on = 0) Capture Previous Area: it is off until the first area
+// screenshot. Kept for a menu built later.
+void reel_menubar_previous(uint64_t on) {
+    g_previous_on = on != 0;
+    g_previous_item.enabled = g_previous_on;
 }
 
 // ---------------------------------------------------------------------------------------------

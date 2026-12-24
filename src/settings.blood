@@ -1,0 +1,110 @@
+/// App settings: what happens after a screenshot, the shortcuts, where exports go, and launch at
+/// login. Saved as `.settings.json` in the library folder.
+namespace reel.settings
+
+@derive(Eq, Show, std.Json)
+pub struct Settings {
+    /// Copy each new screenshot to the clipboard right away.
+    pub auto_copy: bool = false
+    /// Show the quick-actions panel after a screenshot.
+    pub show_panel: bool = true
+    /// The screenshot shortcuts (⌥⇧3, ⌥⇧4, ⌥⇧5) work in every app.
+    pub shot_shortcuts: bool = true
+    /// Where exports go. Empty means the library's Exports folder.
+    pub export_dir: str = ""
+}
+
+pub fn path(library_root: str) -> str { std.path.join(library_root, ".settings.json") }
+
+/// Reads the settings, or the defaults when there are none or they cannot be read.
+pub fn load(library_root: str) -> Settings needs { std.sys.Fs } {
+    let text: str = try { std.sys.Fs.read_text(path(library_root))? } catch {
+        std.sys.IoError { .. } => return Settings {}
+        std.Malformed { .. } => return Settings {}
+    }
+    try { std.json.decode(text)? } catch { std.json.Bad { .. } => Settings {} }
+}
+
+/// Writes the settings. Returns false when the write failed.
+pub fn save(library_root: str, st: Settings) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.write_text(path(library_root), std.json.encode(st))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// A path for display: the home folder shows as "~".
+pub fn short_path(p: str, home: str) -> str {
+    if home.len() > 1 && p.starts_with(home) { return "~${p[home.len()..p.len()]}" }
+    p.clone()
+}
+
+pub const W: f32 = 520.0
+pub const H: f32 = 470.0
+
+priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
+    v.text(key, value, st)
+}
+
+/// One switch with a title and a line of explanation.
+priv fn switch_row(mut v: ui.View<reel.app.Msg>, key: str, title: str, note: str, on: bool, move msg: reel.app.Msg) {
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0, min_h: 40.0 }) { mut v =>
+        v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            text(mut v, "a", title, 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
+            if note.len() > 0 { text(mut v, "b", note, 11.5, ui.FACE_REGULAR, reel.theme.TEXT3) }
+        }
+        reel.widgets.toggle(mut v, "sw", on, move msg)
+    }
+}
+
+/// One shortcut: what it does, and its keys.
+priv fn shortcut_row(mut v: ui.View<reel.app.Msg>, key: str, what: str, keys: str) {
+    v.row(key, ui.Box { w: .Fill, align: .Center, min_h: 24.0 }) { mut v =>
+        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+        v.spacer("s", .Fill, .Fixed(1.0))
+        reel.widgets.keycap(mut v, "k", keys, false)
+    }
+}
+
+pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+    v.scroll("set", ui.Box { w: .Fill, h: .Fill, style: root, gap: 16.0, pad: ui.Insets { left: 24.0, top: 44.0, right: 24.0, bottom: 24.0 } }) { mut v =>
+        let g1 = reel.widgets.card_open(mut v, "general")
+            reel.widgets.heading(mut v, "h", "GENERAL")
+            let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Reel starts in the menu bar when you log in." }
+            switch_row(mut v, "login", "Open at login", login_note, s.login != 0, .SetLogin { on: s.login == 0 })
+            if s.settings_note.len() > 0 { text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, reel.theme.WARN) }
+        v.end(move g1)
+        let g2 = reel.widgets.card_open(mut v, "shots")
+            reel.widgets.heading(mut v, "h", "AFTER A SCREENSHOT")
+            switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
+            reel.widgets.divider(mut v, "d")
+            switch_row(mut v, "copy", "Copy to the clipboard", "Each new screenshot goes to the clipboard right away.", s.settings.auto_copy, .SetAutoCopy { on: !s.settings.auto_copy })
+        v.end(move g2)
+        let g3 = reel.widgets.card_open(mut v, "files")
+            reel.widgets.heading(mut v, "h", "EXPORTS")
+            v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, min_h: 32.0 }) { mut v =>
+                v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
+                    text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                }
+                if s.settings.export_dir.len() > 0 {
+                    reel.widgets.button_sized(mut v, "reset", "Default", .Plain, .Fixed(76.0), 28.0, 12.5, .ResetExportDir)
+                }
+                reel.widgets.button_sized(mut v, "choose", "Choose…", .Plain, .Fixed(86.0), 28.0, 12.5, .ChooseExportDir)
+            }
+        v.end(move g3)
+        let g4 = reel.widgets.card_open(mut v, "keys")
+            reel.widgets.heading(mut v, "h", "SHORTCUTS")
+            switch_row(mut v, "on", "Screenshot shortcuts in every app", "Turn off if another app uses these keys.", s.settings.shot_shortcuts, .SetShotShortcuts { on: !s.settings.shot_shortcuts })
+            shortcut_row(mut v, "k3", "Capture the screen under the pointer", "⌥⇧3")
+            shortcut_row(mut v, "k4", "Capture an area you drag", "⌥⇧4")
+            shortcut_row(mut v, "k5", "Capture the front window", "⌥⇧5")
+            reel.widgets.divider(mut v, "d")
+            shortcut_row(mut v, "k2", "Stop a recording, or cancel the countdown", "⇧⌘2")
+        v.end(move g4)
+    }
+}

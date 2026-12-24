@@ -1,0 +1,143 @@
+// The menu bar item: Reel's home while no window is open. Menu choices post events to Blood:
+//   "menu record", "menu stop", "menu home", "menu settings", "menu quit",
+//   and "shot display|area|window" (the same events the screenshot shortcuts post).
+#import <Cocoa/Cocoa.h>
+#import "reel.h"
+
+@interface ReelMenuTarget : NSObject
+@end
+
+@implementation ReelMenuTarget
+- (void)choose:(NSMenuItem *)item { reel_post(item.representedObject); }
+@end
+
+static NSStatusItem *g_status;
+static ReelMenuTarget *g_target;
+static NSMenuItem *g_record_item;
+static int g_recording = -1;
+
+static NSMenuItem *add_item(NSMenu *menu, NSString *title, NSString *event, NSString *key, NSEventModifierFlags mods) {
+    NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:title action:@selector(choose:) keyEquivalent:key ?: @""];
+    it.keyEquivalentModifierMask = mods;
+    it.target = g_target;
+    it.representedObject = event;
+    [menu addItem:it];
+    return it;
+}
+
+static NSImage *status_image(BOOL recording) {
+    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
+    NSImage *img = [[NSImage imageWithSystemSymbolName:recording ? @"record.circle.fill" : @"record.circle"
+        accessibilityDescription:@"Reel"] imageWithSymbolConfiguration:cfg];
+    if (recording) {
+        // A red dot while recording, like the system's own indicator.
+        NSImageSymbolConfiguration *red = [NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor whiteColor], [NSColor systemRedColor]]];
+        img = [img imageWithSymbolConfiguration:red];
+        img.template = NO;
+    } else {
+        img.template = YES;
+    }
+    return img;
+}
+
+// Shows (on = 1) or removes (on = 0) the menu bar item.
+void reel_menubar(uint64_t on) {
+    if (!on) {
+        if (g_status) [[NSStatusBar systemStatusBar] removeStatusItem:g_status];
+        g_status = nil;
+        g_recording = -1;
+        return;
+    }
+    if (g_status) return;
+    g_target = [ReelMenuTarget new];
+    g_status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
+    g_status.button.image = status_image(NO);
+    g_status.button.toolTip = @"Reel";
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Reel"];
+    menu.autoenablesItems = NO;
+    g_record_item = add_item(menu, @"Record Screen…", @"menu record", nil, 0);
+    [menu addItem:[NSMenuItem separatorItem]];
+    add_item(menu, @"Capture Screen", @"shot display", @"3", NSEventModifierFlagOption | NSEventModifierFlagShift);
+    add_item(menu, @"Capture Area", @"shot area", @"4", NSEventModifierFlagOption | NSEventModifierFlagShift);
+    add_item(menu, @"Capture Window", @"shot window", @"5", NSEventModifierFlagOption | NSEventModifierFlagShift);
+    [menu addItem:[NSMenuItem separatorItem]];
+    add_item(menu, @"Open Reel", @"menu home", nil, 0);
+    add_item(menu, @"Settings…", @"menu settings", @",", NSEventModifierFlagCommand);
+    [menu addItem:[NSMenuItem separatorItem]];
+    add_item(menu, @"Quit Reel", @"menu quit", @"q", NSEventModifierFlagCommand);
+    g_status.menu = menu;
+    g_recording = 0;
+}
+
+// Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it.
+static BOOL g_app_menu_done;
+static void add_app_menu_settings(void) {
+    if (g_app_menu_done) return;
+    NSMenu *main = NSApp.mainMenu;
+    if (main.numberOfItems == 0) return;
+    NSMenu *app = [main itemAtIndex:0].submenu;
+    if (!app) return;
+    g_app_menu_done = YES;
+    for (NSMenuItem *it in app.itemArray) {
+        if ([it.keyEquivalent isEqualToString:@","]) return;
+    }
+    if (!g_target) g_target = [ReelMenuTarget new];
+    NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
+    it.target = g_target;
+    it.representedObject = @"menu settings";
+    NSInteger at = app.numberOfItems > 0 ? 1 : 0;
+    [app insertItem:[NSMenuItem separatorItem] atIndex:at];
+    [app insertItem:it atIndex:at + 1];
+}
+
+// Switches the item between idle and recording (a red icon and a Stop command).
+void reel_menubar_recording(uint64_t on) {
+    add_app_menu_settings();
+    if (!g_status || g_recording == (int)on) return;
+    g_recording = (int)on;
+    g_status.button.image = status_image(on != 0);
+    g_record_item.title = on ? @"Stop Recording" : @"Record Screen…";
+    g_record_item.representedObject = on ? @"menu stop" : @"menu record";
+    g_record_item.keyEquivalent = on ? @"2" : @"";
+    g_record_item.keyEquivalentModifierMask = on ? (NSEventModifierFlagCommand | NSEventModifierFlagShift) : 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings helpers
+// ---------------------------------------------------------------------------------------------
+
+#import <ServiceManagement/ServiceManagement.h>
+
+// Asks for a folder with the standard panel. Posts "folder PATH", or nothing on Cancel.
+void reel_choose_folder(const uint8_t *start, size_t start_len) {
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.canChooseFiles = NO;
+    p.canChooseDirectories = YES;
+    p.canCreateDirectories = YES;
+    p.allowsMultipleSelection = NO;
+    p.prompt = @"Choose";
+    p.message = @"Choose where Reel saves exports.";
+    NSString *dir = reel_str(start, start_len);
+    if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
+    [NSApp activateIgnoringOtherApps:YES];
+    [p beginWithCompletionHandler:^(NSModalResponse r) {
+        if (r == NSModalResponseOK && p.URL.path) reel_post([@"folder " stringByAppendingString:p.URL.path]);
+    }];
+}
+
+// Launch at login. `set`: 0 turns it off, 1 on, anything else only reads it.
+// Returns 1 when on, 2 when it waits for approval in System Settings, else 0.
+// A failure posts "login-error MESSAGE".
+uint64_t reel_login_item(uint64_t set) {
+    SMAppService *svc = [SMAppService mainAppService];
+    if (set == 0 || set == 1) {
+        NSError *err = nil;
+        BOOL ok = set ? [svc registerAndReturnError:&err] : [svc unregisterAndReturnError:&err];
+        if (!ok) reel_post([@"login-error " stringByAppendingString:err.localizedDescription ?: @"unknown error"]);
+    }
+    switch (svc.status) {
+        case SMAppServiceStatusEnabled: return 1;
+        case SMAppServiceStatusRequiresApproval: return 2;
+        default: return 0;
+    }
+}

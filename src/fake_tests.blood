@@ -218,6 +218,19 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("image_rgba ${std.text.from_utf8_lossy(path)}") })
         1
     }
+    fn menubar(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar ${on}") })
+    }
+    fn menubar_recording(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar_recording ${on}") })
+    }
+    fn choose_folder(start: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("choose_folder") })
+    }
+    fn login_item(set: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("login_item ${set}") })
+        if set == 1 { 1 } else { 0 }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -432,5 +445,47 @@ test "a taken shortcut says which keys" {
         let s = reel.app.State {}
         event(mut s, "hotkey-error 4")
         assert s.error.contains("⌥⇧4")
+    }
+}
+
+test "settings: the panel and auto-copy follow the switches, and a chosen folder is saved" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        send(mut s, .SetShowPanel { on: false })
+        send(mut s, .SetAutoCopy { on: true })
+        FakeCtrl.clear_calls()
+        event(mut s, "still-done /lib/s")
+        assert s.shot_dir.len() == 0 && called("still_export")
+        event(mut s, "folder /Users/me/Desktop")
+        assert s.exports_dir() == "/Users/me/Desktop"
+        let back = reel.settings.load("/lib")
+        assert back.export_dir == "/Users/me/Desktop" && back.auto_copy && !back.show_panel
+        send(mut s, .ResetExportDir)
+        assert s.exports_dir() == "/lib/Exports"
+    }
+}
+
+test "closing Home keeps Reel running; the menu bar opens it again" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        send(mut s, .HomeClosed)
+        assert s.home_hidden
+        event(mut s, "menu home")
+        assert !s.home_hidden && called("activate")
+        event(mut s, "menu settings")
+        assert s.settings_open
+        send(mut s, .SettingsClosed)
+        assert !s.settings_open
+    }
+}
+
+test "the screenshot shortcuts switch off and on" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        send(mut s, .SetShotShortcuts { on: false })
+        assert called("shot_hotkeys 0") && !s.settings.shot_shortcuts
     }
 }

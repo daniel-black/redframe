@@ -268,7 +268,7 @@ priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
-        text(mut v, "b", "Full resolution  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        text(mut v, "b", "Full resolution  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
     reel.widgets.button_sized(mut v, "go", "Export PNG", .Primary, .Fill, 38.0, 13.5, .Export)
     reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
@@ -340,7 +340,7 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     file_name_section(s, mut v, if gif { "gif" } else { "mp4" })
     let g21 = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
-        text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g21)
     reel.widgets.button_sized(mut v, "go", if gif { "Export GIF" } else { "Export MP4" }, .Primary, .Fill, 38.0, 13.5, .Export)
 }

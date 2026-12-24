@@ -6,7 +6,7 @@
 namespace reel.app
 
 @derive(Copy, Eq, Show)
-pub enum Win { Home, Editor, Hud, Countdown, Shot }
+pub enum Win { Home, Editor, Hud, Countdown, Shot, Settings }
 
 /// What the recorder is doing.
 @derive(Copy, Eq, Show)
@@ -89,6 +89,15 @@ pub enum Msg {
     TrashDoc
     OpenPrivacy { i: u64 }
     HomeClosed
+    // Settings
+    OpenSettings
+    SettingsClosed
+    SetLogin { on: bool }
+    SetShowPanel { on: bool }
+    SetAutoCopy { on: bool }
+    SetShotShortcuts { on: bool }
+    ChooseExportDir
+    ResetExportDir
     ShowHome
     DismissError
     // Screenshots
@@ -239,6 +248,15 @@ pub struct State {
     /// A recording error to show once its saved part opens (the recorder posts rec-error, then
     /// rec-done for the footage written before the failure).
     pub rec_error: str = ""
+    /// App settings, and whether their window is open.
+    pub settings: reel.settings.Settings = reel.settings.Settings {}
+    pub settings_open: bool = false
+    /// Launch at login: 0 off, 1 on, 2 waiting for approval.
+    pub login: u64 = 0
+    /// A problem to show in the Settings window.
+    pub settings_note: str = ""
+    /// True while Reel has no Dock icon (no Reel window is open; the menu bar item remains).
+    pub accessory: bool = false
     /// Discarding a recording takes a second click before this time.
     pub discard_armed_until: f64 = 0.0
     /// The still editor shows the whole image with the crop box.
@@ -323,6 +341,22 @@ priv fn sort_spans(mut v: Vec<reel.timeline.Span>) {
 priv fn say(mut s: State, text: str) needs { reel.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 3.5
+}
+
+/// Saves the settings; a failure shows in the Settings window.
+priv fn save_settings(mut s: State) needs { std.sys.Fs } {
+    if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Reel could not save the settings." }
+}
+
+/// Where exports go.
+pub fn State.exports_dir(s: State) -> str {
+    if s.settings.export_dir.len() > 0 { s.settings.export_dir.clone() } else { std.path.join(s.library_root, "Exports") }
+}
+
+/// The user's home folder (the library is ~/Movies/Reel).
+pub fn State.home_dir(s: State) -> str {
+    let movies = std.path.parent(s.library_root) ?? ""
+    std.path.parent(movies) ?? ""
 }
 
 /// The keys of a global shortcut, by its native id.
@@ -493,7 +527,7 @@ priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec
 /// Saves the frame under the playhead, with the full look, as a PNG in the Exports folder.
 priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc || s.is_still() { return }
-    let folder = std.path.join(s.library_root, "Exports")
+    let folder = s.exports_dir()
     let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
     if !made {
         say(mut s, "Reel could not create the folder $folder.")
@@ -1115,10 +1149,15 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         take_shot(mut s, arg)
     } else if name == "still-done" {
         s.refresh_library()
-        s.shot_dir = arg.clone()
-        s.shot_until = now() + SHOT_SECS
-        s.shot_thumb_dirty = true
-        s.shot_thumb = false
+        if s.settings.auto_copy {
+            if !copy_still_dir(s, arg) { s.error = "Reel could not copy the screenshot." }
+        }
+        if s.settings.show_panel {
+            s.shot_dir = arg.clone()
+            s.shot_until = now() + SHOT_SECS
+            s.shot_thumb_dirty = true
+            s.shot_thumb = false
+        }
     } else if name == "still-error" {
         s.error = "The screenshot failed: $arg"
         if s.has_doc { say_long(mut s, "The screenshot failed: $arg") }
@@ -1165,6 +1204,28 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.rec_error = arg.clone()
         if s.home_hidden && s.has_doc { say_long(mut s, "Recording failed: $arg") }
         reel.native.Native.activate()
+    } else if name == "menu" {
+        if arg == "record" || arg == "home" {
+            if !s.recording() { s.home_hidden = false }
+            reel.native.Native.sources_refresh()
+            reel.native.Native.activate()
+        } else if arg == "stop" {
+            stop_record(mut s, false)
+        } else if arg == "settings" {
+            s.settings_open = true
+            s.login = reel.native.Native.login_item(9)
+            s.settings_note = ""
+            reel.native.Native.activate()
+        } else if arg == "quit" {
+            c.quit()
+        }
+    } else if name == "folder" {
+        if arg.len() > 0 {
+            s.settings.export_dir = arg.clone()
+            save_settings(mut s)
+        }
+    } else if name == "login-error" {
+        s.settings_note = "Reel could not change this: $arg"
     } else if name == "hotkey-error" {
         let keys = hotkey_label(std.num.parse_u64(arg) ?? 0)
         s.error = "Another app already uses $keys, so that Reel shortcut does not work. Quit the other app or change its shortcut."
@@ -1204,7 +1265,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
 
 /// Saves the still, with its look, as a PNG in the Exports folder.
 priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
-    let folder = std.path.join(s.library_root, "Exports")
+    let folder = s.exports_dir()
     let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
     if !made {
         s.export = .Failed
@@ -1247,7 +1308,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         s.export_error = "There is nothing to export. The edit removes the whole recording."
         return
     }
-    let folder = std.path.join(s.library_root, "Exports")
+    let folder = s.exports_dir()
     let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
     if !made {
         s.export = .Failed
@@ -1317,9 +1378,11 @@ pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { ree
 
 pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.screen_ok = reel.native.Native.screen_access(0) == 1
-    reel.native.Native.shot_hotkeys(1)
     reel.native.Native.sources_refresh()
     s.refresh_library()
+    s.settings = reel.settings.load(s.library_root)
+    reel.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
+    reel.native.Native.menubar(1)
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
     reel.native.Native.main_screen(mut scr)
     if scr[2] > 0.0 { s.screen = scr }
@@ -1570,7 +1633,37 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         }
         .OpenPrivacy { i } => reel.native.Native.open_privacy(i)
         .HomeClosed => {
-            if s.has_doc { s.home_hidden = true } else { c.quit() }
+            // Reel keeps running in the menu bar, so the screenshot shortcuts still work.
+            s.home_hidden = true
+        }
+        .OpenSettings => {
+            s.settings_open = true
+            s.login = reel.native.Native.login_item(9)
+            s.settings_note = ""
+            reel.native.Native.activate()
+        }
+        .SettingsClosed => s.settings_open = false
+        .SetLogin { on } => {
+            s.settings_note = ""
+            s.login = reel.native.Native.login_item(if on { 1 } else { 0 })
+        }
+        .SetShowPanel { on } => {
+            s.settings.show_panel = on
+            save_settings(mut s)
+        }
+        .SetAutoCopy { on } => {
+            s.settings.auto_copy = on
+            save_settings(mut s)
+        }
+        .SetShotShortcuts { on } => {
+            s.settings.shot_shortcuts = on
+            reel.native.Native.shot_hotkeys(if on { 1 } else { 0 })
+            save_settings(mut s)
+        }
+        .ChooseExportDir => reel.native.Native.choose_folder(bytes(s.exports_dir()))
+        .ResetExportDir => {
+            s.settings.export_dir = ""
+            save_settings(mut s)
         }
         .ShowHome => {
             s.home_hidden = false

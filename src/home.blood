@@ -123,6 +123,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             text(mut v, "name", "Reel", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
             reel.widgets.icon_button(mut v, "refresh", "arrow.clockwise", 28.0, false, false, .RefreshSources)
+            reel.widgets.icon_button(mut v, "settings", "gearshape", 28.0, false, false, .OpenSettings)
         }
         reel.widgets.heading(mut v, "h1", "CAPTURE")
         v.row("modes", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>

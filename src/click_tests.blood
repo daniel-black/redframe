@@ -393,3 +393,24 @@ test "the crop view draws the box and a corner drag resizes it" {
     let (sw, sh2) = s.doc.project.src_size(s.doc.rec.meta)
     assert sw == 1470 && sh2 == 738
 }
+
+priv fn draw_settings(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.settings.draw(s, mut v) }
+
+test "the Settings window fits its controls" {
+    let s = reel.app.State {}
+    s.library_root = "/Users/me/Movies/Reel"
+    s.settings.export_dir = "/Users/me/Desktop/A long folder name for exports"
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    let set = ui.key("set")
+    for k in ["login", "panel", "copy"] {
+        let card = if k == "login" { "general" } else { "shots" }
+        let r = rect_of(w, set.child(card).child(k).child("sw"))
+        assert r.x + r.w <= reel.settings.W - 24.0
+    }
+    let ch = rect_of(w, set.child("files").child("dir").child("choose"))
+    assert ch.x + ch.w <= reel.settings.W - 24.0
+    assert has(w, set.child("files").child("dir").child("reset"))
+    assert reel.settings.short_path(s.exports_dir(), s.home_dir()) == "~/Desktop/A long folder name for exports"
+}

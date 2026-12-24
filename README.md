@@ -11,11 +11,21 @@ thin Objective-C layer for the macOS media APIs.
 - Trim, cut, and speed up slow stretches (or let Reel find the quiet parts).
 - Frame the video on a gradient background with padding, rounded corners and a shadow.
 - Export MP4 (H.264 + AAC) or GIF.
-- Take screenshots of a display, a window or an area, from Home or from anywhere with
-  ⌥⇧3 (screen under the mouse), ⌥⇧4 (area) and ⌥⇧5 (front window). A small panel offers
-  Copy, Edit and Show in Finder. A new still has no background, so Copy gives exactly what was
-  on screen; add framing in the editor if you want it. Crop in the editor (drag the box's corners or
-  edges, or drag a new box). Export as PNG or copy to the clipboard. "Save Frame" in the video editor saves the frame under the playhead the same way.
+- Pause and resume a recording; the movie has no gap.
+- Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
+  anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).
+  A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Drag its thumbnail into any
+  app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
+  on screen; add framing in the editor if you want it. Crop in the editor (drag the box's
+  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. "Save Frame" in
+  the video editor saves the frame under the playhead the same way.
+- Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
+  closes it.
+- Reel lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
+  Reel window open it has no Dock icon. The menu records, captures, opens Reel and Settings.
+- Settings (⌘,): open at login, the screenshot panel, auto-copy, hide desktop icons, the
+  pointer in screenshots, the screenshot shortcuts, and where exports go.
+- Deleting moves items to the Trash, with Undo on Home for a few seconds.
 
 ## Build and run
 
@@ -45,19 +55,25 @@ Permissions then belong to the terminal app that starts it.
 
 1. Pick **Display**, **Window** or **Area**, set the audio and the countdown, and press
    **Start Recording**.
-2. Press **⇧⌘2** (or **Stop** in the floating controls) to stop. The editor opens.
+2. Press **⇧⌘2** (or **Stop** in the floating controls) to stop. The editor opens. ⇧⌘2 also
+   cancels the countdown. The floating controls can pause and resume; discarding takes a
+   second click.
 3. In the editor:
    - **Timeline:** drag the white handles to trim. Drag on the clip to cut a stretch. Drag on the
      zoom or speed track to add a region. Drag a region to move it, or its edges to resize it.
-     Click a region to select it.
+     Click a region to select it. ⌘+ and ⌘− zoom the timeline (or ⌘-scroll on it), ⌘0 shows
+     all of it, and a sideways scroll pans.
    - **Keys:** Space plays and pauses. ← and → step one frame (with ⇧, one second). Delete
-     removes the selection. ⌘Z and ⇧⌘Z undo and redo. ⌘E exports.
+     removes the selection. ⌘Z and ⇧⌘Z undo and redo. ⌘E exports. In the export sheet,
+     Return opens the file and Esc closes the sheet.
    - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Camera
      (zoom scale and pace, automatic zoom), Audio, Export.
-4. Exports go to `~/Movies/Reel/Exports`.
+4. Exports go to `~/Movies/Reel/Exports`, or the folder chosen in Settings. The finished sheet
+   can open, show or copy the file.
 
 Recordings live in `~/Movies/Reel/<date and time>/`. Edits are saved beside each recording in
-`project.json` and never change the recording.
+`project.json` and never change the recording. If `project.json` cannot be read, Reel keeps it
+as `project.json.bak` and starts fresh. Settings are in `~/Movies/Reel/.settings.json`.
 
 ### Command-line flags
 
@@ -84,8 +100,14 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `src/home.blood`, `src/editor.blood`, `src/inspector.blood`, `src/tracks.blood`, `src/hud.blood` | Views. |
 | `src/rec.blood`, `src/timeline.blood`, `src/cursor.blood`, `src/camera.blood`, `src/project.blood`, `src/plan.blood` | Core algorithms (unit tested). |
 | `src/store.blood` | Library, recording and project files. |
-| `native/capture.m` | Permissions, sources, recording, input sampling, area picker, hotkey. |
+| `src/settings.blood` | Settings and the Settings window. |
+| `src/native.blood` | The native calls: `Native` (a service; `Native.Live` forwards to the extern `NativeSys`). |
+| `src/fake_tests.blood` | A fake `Native` and state-flow tests that drive `reel.app.on` end to end. |
+| `native/capture.m` | Permissions, sources, recording (pause, failure handling), input sampling, area picker, hotkeys. |
+| `native/still.m` | Screenshots. |
 | `native/render.m` | Compositor, preview player, export, thumbnails. |
+| `native/menubar.m` | Menu bar item, Settings helpers (folder picker, login item), Trash with undo, screen frames. |
+| `native/pin.m` | Dragging out of the screenshot panel, pinned screenshots, copying files. |
 
 A recording folder holds `screen.mov` (HEVC, captured without the cursor), `events.tsv` (pointer,
 click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `project.json` and

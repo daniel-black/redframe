@@ -15,6 +15,11 @@ pub extern service NativeSys {
     fn camera_access(request: u64) -> u64 = "reel_camera_access"
     fn cameras_json(mut buf: [u8]) -> u64 = "reel_cameras_json"
     fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) = "reel_camera_bubble"
+    fn speech_access(request: u64) -> u64 = "reel_speech_access"
+    fn speech_langs_json(mut buf: [u8]) -> u64 = "reel_speech_langs_json"
+    fn transcribe(src: [u8], out: [u8], lang: [u8]) -> u64 = "reel_transcribe"
+    fn transcribe_cancel() = "reel_transcribe_cancel"
+    fn copy_string(text: [u8]) -> u64 = "reel_copy_string"
     fn open_privacy(which: u64) = "reel_open_privacy"
     fn sources_refresh() = "reel_sources_refresh"
     fn sources_json(mut buf: [u8]) -> u64 = "reel_sources_json"
@@ -119,6 +124,19 @@ pub service Native {
     /// Shows (`on` 1) or hides the live camera bubble: a floating self-view in a corner of the
     /// main screen. Dragging it to another corner posts `camera-corner N`.
     fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64)
+    /// Speech recognition for captions: 0 not asked, 1 denied, 2 allowed, 3 this build cannot
+    /// ask. `request` 1 asks when not asked yet and posts `speech-access 0|1`.
+    fn speech_access(request: u64) -> u64
+    /// The languages this Mac can transcribe on device: `{"default", "langs": [{"id", "name"}]}`.
+    fn speech_langs_json(mut buf: [u8]) -> u64
+    /// Transcribes the sound in `src` into the words file `out`, in the background. Posts
+    /// `captions-progress P`, then `captions-done OUT` or `captions-failed OUT<TAB>MESSAGE`.
+    /// 0: it cannot start.
+    fn transcribe(src: [u8], out: [u8], lang: [u8]) -> u64
+    /// Stops the running transcription; it posts nothing.
+    fn transcribe_cancel()
+    /// Puts plain text on the clipboard.
+    fn copy_string(text: [u8]) -> u64
     fn open_privacy(which: u64)
     fn sources_refresh()
     fn sources_json(mut buf: [u8]) -> u64
@@ -217,6 +235,11 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn camera_access(request: u64) -> u64 { NativeSys.camera_access(request) }
     fn cameras_json(mut buf: [u8]) -> u64 { NativeSys.cameras_json(mut buf) }
     fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) { NativeSys.camera_bubble(id, on, shape, corner, size) }
+    fn speech_access(request: u64) -> u64 { NativeSys.speech_access(request) }
+    fn speech_langs_json(mut buf: [u8]) -> u64 { NativeSys.speech_langs_json(mut buf) }
+    fn transcribe(src: [u8], out: [u8], lang: [u8]) -> u64 { NativeSys.transcribe(src, out, lang) }
+    fn transcribe_cancel() { NativeSys.transcribe_cancel() }
+    fn copy_string(text: [u8]) -> u64 { NativeSys.copy_string(text) }
     fn open_privacy(which: u64) { NativeSys.open_privacy(which) }
     fn sources_refresh() { NativeSys.sources_refresh() }
     fn sources_json(mut buf: [u8]) -> u64 { NativeSys.sources_json(mut buf) }
@@ -328,6 +351,17 @@ pub fn cameras_json() -> str needs { Native } {
     if n > buf.len() {
         buf = Vec.filled(n, 0u8)
         let _ = Native.cameras_json(mut buf)
+    }
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// The languages for captions (JSON).
+pub fn speech_langs_json() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(16384, 0u8)
+    let n = Native.speech_langs_json(mut buf)
+    if n > buf.len() {
+        buf = Vec.filled(n, 0u8)
+        let _ = Native.speech_langs_json(mut buf)
     }
     std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
 }

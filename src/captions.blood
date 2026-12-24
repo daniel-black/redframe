@@ -1,0 +1,438 @@
+/// Captions from speech: the words a recording's sound holds (made on this Mac, saved in
+/// `captions.json` beside the movie), grouped into short cues that show over the video, the
+/// user's fixes to them, and the subtitle file that goes with an export.
+namespace reel.captions
+
+/// The words file beside the movie.
+pub const FILE: str = "captions.json"
+
+/// What the open recording's captions are doing.
+pub const NONE: u8 = 0     // no sound to make captions from
+pub const TODO: u8 = 1     // not made yet
+pub const BUSY: u8 = 2     // being made
+pub const READY: u8 = 3
+pub const FAILED: u8 = 4
+
+/// A cue holds at most this many characters (about two short lines).
+pub const MAX_CHARS: u64 = 52
+/// A cue lasts at most this long.
+pub const MAX_LEN: f64 = 5.0
+/// A pause this long starts a new cue.
+pub const PAUSE: f64 = 0.75
+/// A cue stays this much after its last word, unless the next one starts.
+pub const LINGER: f64 = 0.6
+/// Fades in and out over this long, when there is a gap to fade in.
+pub const FADE: f64 = 0.12
+
+/// One spoken word: when it starts, how long it lasts, and its text with punctuation.
+@derive(Eq, Show, std.Json)
+pub struct Word {
+    pub t: f64
+    pub d: f64 = 0.0
+    pub w: str
+}
+
+/// The words file.
+@derive(Show, std.Json)
+pub struct Transcript {
+    pub version: u64 = 1
+    pub lang: str = ""
+    pub words: Vec<Word> = []
+}
+
+/// A fix the user typed: the cue that starts at `start` shows `text` ("" hides it).
+@derive(Eq, Show, std.Json)
+pub struct Fix {
+    pub start: f64
+    pub text: str
+}
+
+/// The captions' look, saved with the project.
+@derive(Eq, Show, std.Json)
+pub struct Look {
+    pub show: bool = true
+    /// The text's size as a part of the canvas's shorter side.
+    pub size: f64 = 0.042
+    /// 0 bottom, 1 top.
+    pub pos: u64 = 0
+    /// 0 on a dark box, 1 text only (with a shadow).
+    pub style: u64 = 0
+    /// Color the word being spoken.
+    pub highlight: bool = true
+    /// Save an .srt subtitle file beside each video export.
+    pub srt: bool = true
+    /// The spoken language ("" for the Mac's own).
+    pub lang: str = ""
+    pub fixes: Vec<Fix> = []
+}
+
+/// A cue: words that show together. `times` holds each word's start; a fixed cue's words are
+/// the user's, with no timing of their own (no word is colored).
+@derive(Eq, Show, std.Json)
+pub struct Cue {
+    pub start: f64
+    pub end: f64
+    pub words: Vec<str> = []
+    pub times: Vec<f64> = []
+    pub fixed: bool = false
+}
+
+pub fn Cue.text(c: Cue) -> str { join(c.words) }
+
+priv fn join(words: [str]) -> str {
+    let out = ""
+    for i in 0..words.len() {
+        if i > 0 { out.push(" ") }
+        out.push(words[i])
+    }
+    out
+}
+
+/// The words of `text`, split on spaces.
+pub fn split_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in text.split(" ") {
+        let w = p.trim()
+        if w.len() > 0 { out.push(w) }
+    }
+    out
+}
+
+/// Reads a words file ("" or damaged: no words).
+pub fn parse(text: str) -> Vec<Word> {
+    let t: Transcript = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return [] }
+    let out: Vec<Word> = []
+    for w in t.words { if w.w.trim().len() > 0 { out.push(Word { t: w.t, d: w.d, w: w.w.trim() }) } }
+    out
+}
+
+priv fn ends_sentence(w: str) -> bool { w.ends_with(".") || w.ends_with("?") || w.ends_with("!") }
+priv fn ends_clause(w: str) -> bool { w.ends_with(",") || w.ends_with(";") || w.ends_with(":") }
+
+/// Groups the words into cues: a new cue after a pause, at the end of a sentence, after a comma
+/// in a long cue, or when the next word would make the cue too long. Fixes replace a cue's words.
+pub fn build(words: [Word], fixes: [Fix]) -> Vec<Cue> {
+    let raw: Vec<Cue> = []
+    let cur = Cue { start: 0.0, end: 0.0 }
+    let chars: u64 = 0
+    for i in 0..words.len() {
+        let w = words[i]
+        let n = std.text.char_count(w.w)
+        if cur.words.len() > 0 {
+            let prev = cur.words[cur.words.len() - 1].clone()
+            let pause = w.t - cur.end > PAUSE
+            // A word that ends a sentence or clause may go a little over, so it does not start
+            // the next cue alone.
+            let ends = ends_sentence(w.w) || ends_clause(w.w)
+            let limit = if ends { MAX_CHARS + 10 } else { MAX_CHARS }
+            let full = chars + 1 + n > limit || w.t + w.d - cur.start > MAX_LEN
+            let sentence = ends_sentence(prev) && chars >= 16
+            let clause = ends_clause(prev) && chars >= 30
+            if pause || full || sentence || clause {
+                raw.push(cur)
+                cur = Cue { start: 0.0, end: 0.0 }
+                chars = 0
+            }
+        }
+        if cur.words.len() == 0 { cur.start = w.t }
+        cur.words.push(w.w.clone())
+        cur.times.push(w.t)
+        cur.end = w.t + reel.math.max(w.d, 0.05)
+        chars += if cur.words.len() > 1 { n + 1 } else { n }
+    }
+    if cur.words.len() > 0 { raw.push(cur) }
+    // Each cue stays a little after its last word, and at least 0.8 s, but never into the next.
+    for i in 0..raw.len() {
+        let next = if i + 1 < raw.len() { raw[i + 1].start } else { f64.MAX }
+        let want = reel.math.max(raw[i].end + LINGER, raw[i].start + 0.8)
+        raw[i].end = reel.math.min(reel.math.max(raw[i].end, want), next)
+    }
+    // The user's fixes.
+    let out: Vec<Cue> = []
+    for c in raw {
+        let c = c.clone()
+        let fixed = fix_for(fixes, c.start)
+        match fixed {
+            .Some(text) => {
+                let ws = split_words(text)
+                if ws.len() == 0 { continue }
+                out.push(Cue { start: c.start, end: c.end, words: ws, times: [], fixed: true })
+            }
+            .None => out.push(c)
+        }
+    }
+    out
+}
+
+/// The fixed text for the cue that starts at `start`, if the user changed it.
+pub fn fix_for(fixes: [Fix], start: f64) -> Option<str> {
+    for f in fixes { if reel.math.abs(f.start - start) < 0.01 { return .Some(f.text.clone()) } }
+    .None
+}
+
+/// Sets (or replaces) the fix for the cue at `start`.
+pub fn set_fix(mut fixes: Vec<Fix>, start: f64, text: str) {
+    for i in 0..fixes.len() {
+        if reel.math.abs(fixes[i].start - start) < 0.01 {
+            fixes[i].text = text.clone()
+            return
+        }
+    }
+    fixes.push(Fix { start, text: text.clone() })
+}
+
+/// The cue showing at source time `t`, if any.
+pub fn at(cues: [Cue], t: f64) -> Option<u64> {
+    // Cues are sorted and do not overlap: find the last one that starts at or before `t`.
+    let lo: u64 = 0
+    let hi: u64 = cues.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if cues[mid].start <= t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return .None }
+    let i = lo - 1
+    if t < cues[i].end { .Some(i) } else { .None }
+}
+
+/// The captions' spec fields at source time `t`: the cue (-1 for none), its fade, and the word
+/// being spoken (-1 for none).
+pub fn spec_at(cues: [Cue], t: f64) -> (f64, f64, f64) {
+    let .Some(i) = at(cues, t) else { return (-1.0, 0.0, -1.0) }
+    let c = cues[i]
+    // Back-to-back cues swap at once; a cue after a gap fades in, and one before a gap fades out.
+    let gap_before = i == 0 || c.start - cues[i - 1].end > 0.25
+    let gap_after = i + 1 >= cues.len() || cues[i + 1].start - c.end > 0.25
+    let fin = if gap_before { reel.math.clamp01((t - c.start) / FADE) } else { 1.0 }
+    let fout = if gap_after { reel.math.clamp01((c.end - t) / FADE) } else { 1.0 }
+    let word: f64 = -1.0
+    for k in 0..c.times.len() { if c.times[k] <= t { word = k.to_f64() } }
+    (i.to_f64(), reel.math.min(fin, fout), word)
+}
+
+/// One cue as the renderer takes it.
+@derive(Show, std.Json)
+pub struct CueStyle {
+    pub words: Vec<str>
+    pub hl: bool
+}
+
+/// The captions as the renderer takes them (the style's "captions"), in canvas pixels.
+@derive(Show, std.Json)
+pub struct Style {
+    pub cues: Vec<CueStyle>
+    pub size: f64
+    pub pos: u64
+    pub margin: f64
+    pub max_w: f64
+    pub style: u64
+    pub color: u32
+    pub highlight: u32
+    pub hl_on: bool
+}
+
+/// The renderer's captions for a `w` × `h` canvas, or none when hidden or empty.
+pub fn style(l: Look, cues: [Cue], w: u64, h: u64) -> Option<Style> {
+    if !l.show || cues.len() == 0 { return .None }
+    let fw = w.to_f64()
+    let fh = h.to_f64()
+    let out: Vec<CueStyle> = []
+    for c in cues { out.push(CueStyle { words: c.words.clone(), hl: !c.fixed }) }
+    .Some(Style {
+        cues: out
+        size: std.f64.round(reel.math.clamp(l.size, 0.02, 0.09) * reel.math.min(fw, fh))
+        pos: std.num.min<u64>(l.pos, 1)
+        margin: std.f64.round(fh * 0.06)
+        max_w: std.f64.round(fw * 0.8)
+        style: std.num.min<u64>(l.style, 1)
+        color: 0xFFFFFF
+        // A lighter violet than the accent, to read well on the dark box.
+        highlight: 0xB79CFF
+        hl_on: l.highlight
+    })
+}
+
+priv fn pad(n: u64, width: u64) -> str {
+    let s = "$n"
+    let out = ""
+    let k = s.len()
+    while k < width {
+        out.push("0")
+        k += 1
+    }
+    out.push(s)
+    out
+}
+
+/// `t` seconds as an SRT time: HH:MM:SS,mmm.
+pub fn srt_time(t: f64) -> str {
+    let ms = std.f64.round(reel.math.max(t, 0.0) * 1000.0).to_u64()
+    "${pad(ms / 3600000, 2)}:${pad(ms / 60000 % 60, 2)}:${pad(ms / 1000 % 60, 2)},${pad(ms % 1000, 3)}"
+}
+
+/// The cues as an SRT subtitle file, timed for the edited video (`pieces`): cues in cut parts
+/// drop out, and sped-up parts shorten them.
+pub fn srt(cues: [Cue], pieces: [reel.timeline.Piece]) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in cues {
+        // Only the part of the cue that is in the edited video counts.
+        let a = first_kept(pieces, c.start, c.end)
+        let b = last_kept(pieces, c.start, c.end)
+        let (.Some(oa), .Some(ob)) = (a, b) else { continue }
+        if ob - oa < 0.05 { continue }
+        n += 1
+        out.push("$n\n${srt_time(oa)} --> ${srt_time(ob)}\n${c.text()}\n\n")
+    }
+    out
+}
+
+/// The output time where the source stretch [a, b) first shows, if any of it is kept.
+priv fn first_kept(pieces: [reel.timeline.Piece], a: f64, b: f64) -> Option<f64> {
+    for p in pieces {
+        if p.src_end <= a || p.src_start >= b { continue }
+        let s = reel.math.max(a, p.src_start)
+        return .Some(p.out_start + (s - p.src_start) / p.speed)
+    }
+    .None
+}
+
+/// The output time where the source stretch [a, b) last shows, if any of it is kept.
+priv fn last_kept(pieces: [reel.timeline.Piece], a: f64, b: f64) -> Option<f64> {
+    let out: Option<f64> = .None
+    for p in pieces {
+        if p.src_end <= a || p.src_start >= b { continue }
+        let e = reel.math.min(b, p.src_end)
+        out = .Some(p.out_start + (e - p.src_start) / p.speed)
+    }
+    out
+}
+
+/// The cues as plain text: one paragraph per stretch of speech.
+pub fn plain(cues: [Cue]) -> str {
+    let out = ""
+    for i in 0..cues.len() {
+        if i > 0 { out.push(if cues[i].start - cues[i - 1].end > 2.0 { "\n\n" } else { " " }) }
+        out.push(cues[i].text())
+    }
+    out
+}
+
+/// `path` with its extension replaced by `.srt`.
+pub fn srt_path(path: str) -> str {
+    // The last "." after the last "/".
+    let dot: u64 = path.len()
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == 47u8 { dot = path.len() } else if b == 46u8 { dot = i }
+    }
+    let out = path[0..dot].clone()
+    out.push(".srt")
+    out
+}
+
+/// A language speech can be recognized in on this Mac.
+@derive(Eq, Show, std.Json)
+pub struct Lang {
+    pub id: str
+    pub name: str
+}
+
+@derive(Show, std.Json)
+pub struct Langs {
+    pub default: str = ""
+    pub langs: Vec<Lang> = []
+}
+
+pub fn parse_langs(text: str) -> Langs {
+    try { std.json.decode(text)? } catch { std.json.Bad { .. } => Langs {} }
+}
+
+/// The name of language `id` ("" when unknown).
+pub fn lang_name(langs: [Lang], id: str) -> str {
+    for l in langs { if l.id == id { return l.name.clone() } }
+    ""
+}
+
+/// The language menu (see reel_popup_menu for the format). Each choice posts `caption-lang ID`.
+pub fn lang_menu(langs: [Lang], cur: str) -> str {
+    let out = "#Spoken Language\n"
+    for l in langs { out.push("caption-lang ${l.id}\t${l.name}\t${if l.id == cur { "c" } else { "" }}\n") }
+    if langs.len() == 0 { out.push("caption-lang -\tNo languages on this Mac\td\n") }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+
+priv fn wd(t: f64, w: str) -> Word { Word { t, d: 0.3, w: w.clone() } }
+
+test "words group into cues at pauses, sentence ends and the length limit" {
+    let words: Vec<Word> = [wd(0.0, "Hello"), wd(0.4, "there."), wd(0.8, "This"), wd(1.2, "is"), wd(1.6, "a"), wd(2.0, "demo."), wd(5.0, "After"), wd(5.4, "a"), wd(5.8, "pause.")]
+    let c = build(words, [])
+    // "Hello there." is a sentence but too short to stand alone, so it joins the next.
+    assert c.len() == 2
+    assert c[0].text() == "Hello there. This is a demo." && c[1].text() == "After a pause."
+    assert c[0].start == 0.0 && reel.math.abs(c[0].end - 2.9) < 1e-9
+    // A long run splits under the limit.
+    let long: Vec<Word> = []
+    for i in 0..30u64 { long.push(wd(i.to_f64() * 0.15, "word")) }
+    let lc = build(long, [])
+    assert lc.len() > 2
+    for q in lc { assert std.text.char_count(q.text()) <= MAX_CHARS + 10 && q.end - q.start <= MAX_LEN + LINGER + 0.01 }
+    // Cues never overlap.
+    for i in 1..lc.len() { assert lc[i].start >= lc[i - 1].end }
+}
+
+test "a sentence's last word stays with it" {
+    let words: Vec<Word> = []
+    let t: f64 = 0.0
+    for w in "Hi, I'm going to show you how the new dashboard works. First, open it.".split(" ") {
+        words.push(wd(t, w))
+        t += 0.3
+    }
+    let c = build(words, [])
+    assert c[0].text() == "Hi, I'm going to show you how the new dashboard works."
+}
+
+test "fixes replace a cue's words, and an empty fix hides it" {
+    let words: Vec<Word> = [wd(0.0, "Helo"), wd(0.4, "wrld."), wd(3.0, "Second"), wd(3.4, "one.")]
+    let fixes: Vec<Fix> = []
+    set_fix(mut fixes, 0.0, "Hello  world.")
+    let c = build(words, fixes)
+    assert c[0].text() == "Hello world." && c[0].fixed && c[0].times.len() == 0
+    set_fix(mut fixes, 3.0, "")
+    assert build(words, fixes).len() == 1 && fixes.len() == 2
+}
+
+test "the spec shows the cue, fades it after a gap, and follows the spoken word" {
+    let words: Vec<Word> = [wd(1.0, "One"), wd(1.5, "two."), wd(4.0, "Three"), wd(4.4, "four.")]
+    let c = build(words, [])
+    assert spec_at(c, 0.5).0 == -1.0
+    let (cue, show, word) = spec_at(c, 1.06)
+    assert cue == 0.0 && show > 0.4 && show < 0.6 && word == 0.0
+    let (_, show2, word2) = spec_at(c, 1.7)
+    assert show2 == 1.0 && word2 == 1.0
+    assert spec_at(c, 4.5).0 == 1.0
+    assert spec_at(c, 9.0).0 == -1.0
+    let st = style(Look {}, c, 1920, 1080) ?? Style { cues: [], size: 0.0, pos: 0, margin: 0.0, max_w: 0.0, style: 0, color: 0, highlight: 0, hl_on: false }
+    assert st.cues.len() == 2 && st.size == 45.0 && st.max_w == 1536.0
+    assert style(Look { show: false }, c, 1920, 1080) is .None
+}
+
+test "srt follows cuts and speed-ups" {
+    let words: Vec<Word> = [wd(1.0, "Kept."), wd(4.0, "Gone."), wd(7.0, "Fast.")]
+    let c = build(words, [])
+    let cuts: Vec<reel.timeline.Span> = [reel.timeline.Span { start: 3.5, end: 5.5 }]
+    let speeds: Vec<reel.timeline.SpeedSpan> = [reel.timeline.SpeedSpan { start: 6.0, end: 10.0, speed: 2.0 }]
+    let pieces = reel.timeline.build(10.0, 0.0, 10.0, cuts, speeds)
+    let text = srt(c, pieces)
+    assert text.starts_with("1\n00:00:01,000 --> 00:00:01,900\nKept.\n\n2\n")
+    assert !text.contains("Gone.") && text.contains("Fast.")
+    // 7.0 s in the source is 3.5 + (6 - 5.5) + 1 / 2 = 4.5 s out.
+    assert text.contains("00:00:04,500 --> ")
+    assert srt_time(3725.25) == "01:02:05,250"
+    assert srt_path("/a/b.c/clip.mp4") == "/a/b.c/clip.srt" && srt_path("/a/b.c/clip") == "/a/b.c/clip.srt"
+    assert plain(c) == "Kept.\n\nGone.\n\nFast."
+    assert parse("{\"words\":[{\"t\":1.0,\"d\":0.2,\"w\":\" Hi \"},{\"t\":2.0,\"w\":\"\"}]}").len() == 1
+    assert parse("junk").len() == 0
+}

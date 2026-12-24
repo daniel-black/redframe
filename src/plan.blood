@@ -6,7 +6,7 @@
 namespace reel.plan
 
 /// Numbers per frame.
-pub const SPEC: u64 = 28
+pub const SPEC: u64 = 30
 pub const F_SRC_T: u64 = 0
 pub const F_ZOOM: u64 = 1
 pub const F_CAM_X: u64 = 2
@@ -25,6 +25,10 @@ pub const F_FACE_SHOW: u64 = 23
 pub const F_FACE_FULL: u64 = 24
 pub const F_FACE_X: u64 = 25
 pub const F_FACE_Y: u64 = 26
+/// Captions: the cue shown (-1 for none), its fade (0..1), and the word being spoken (-1 for none).
+pub const F_CAP_CUE: u64 = 27
+pub const F_CAP_SHOW: u64 = 28
+pub const F_CAP_WORD: u64 = 29
 
 pub struct Model {
     pub duration: f64 = 0.0
@@ -33,10 +37,13 @@ pub struct Model {
     pub camera: reel.camera.Path = reel.camera.Path {}
     pub content: reel.camera.Content = reel.camera.Content {}
     pub face: reel.face.Path = reel.face.Path {}
+    /// The caption cues, in source time.
+    pub cues: Vec<reel.captions.Cue> = []
     /// The settings each cache was built from.
     priv cursor_key: Option<reel.cursor.Params> = .None
     priv camera_key: str = ""
     priv face_key: str = ""
+    priv cues_key: str = ""
 }
 
 pub fn Model.new() -> Model { Model {} }
@@ -72,6 +79,16 @@ pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording
             m.face_key = fkey
         }
     }
+    // The cues follow the words and the user's fixes.
+    let ckey = "${r.words.len()}|"
+    if r.words.len() > 0 {
+        ckey.push("${r.words[0].t}|${r.words[r.words.len() - 1].t}|")
+        ckey.push(std.json.encode(p.captions.fixes))
+    }
+    if !(ckey == m.cues_key) {
+        m.cues = reel.captions.build(r.words, p.captions.fixes)
+        m.cues_key = ckey
+    }
 }
 
 /// The length of the edited video.
@@ -103,6 +120,10 @@ pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src:
     out[at + F_FACE_FULL] = m.face.full.at(src)
     out[at + F_FACE_X] = m.face.x.at(src)
     out[at + F_FACE_Y] = m.face.y.at(src)
+    let (cue, show, word): (f64, f64, f64) = if p.captions.show { reel.captions.spec_at(m.cues, src) } else { (-1.0, 0.0, -1.0) }
+    out[at + F_CAP_CUE] = cue
+    out[at + F_CAP_SHOW] = show
+    out[at + F_CAP_WORD] = word
     let rp: Vec<reel.cursor.Ripple> = if p.cursor.ripples && p.cursor.show { reel.cursor.ripples(r.clicks, src) } else { [] }
     for k in 0..reel.cursor.MAX_RIPPLES {
         let base = at + F_RIPPLES + k * 3

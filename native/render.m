@@ -98,6 +98,16 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic) int faceShape, faceBg;
 @property(nonatomic) double faceSize, faceBlur, faceBorderW, faceZoom, faceFX, faceFY;
 @property(nonatomic) uint32_t faceBorderColor;
+// Burned-in captions ("captions" in the JSON; absent or null draws none). `capWords` holds each
+// cue's words, `capHl` whether the cue can highlight its spoken word. Sizes are canvas pixels.
+@property(nonatomic) BOOL capOn, capHlOn;
+@property(nonatomic, strong) NSArray<NSArray<NSString *> *> *capWords;
+@property(nonatomic, strong) NSArray<NSNumber *> *capHl;
+@property(nonatomic) int capPos, capStyle;
+@property(nonatomic) double capSize, capMargin, capMaxW;
+@property(nonatomic) uint32_t capColor, capHi;
+// The rendered captions, most recently used last (see `caption_for`).
+@property(nonatomic, strong) NSMutableArray *capCache;
 @end
 
 @implementation ReelStyle
@@ -269,6 +279,42 @@ static void parse_face(ReelStyle *s, id f) {
     s.faceFY = clampd(face_num(f, @"frame_y", 0.5), 0, 1);
 }
 
+// Reads the captions. Only an object with cues turns them on. A cue that is not an object keeps
+// its place (cue indexes must stay aligned with Blood's) with no words, so it draws nothing.
+static void parse_captions(ReelStyle *s, id c) {
+    s.capCache = [NSMutableArray array];
+    s.capOn = NO;
+    if (![c isKindOfClass:[NSDictionary class]]) return;
+    NSArray *cues = c[@"cues"];
+    if (![cues isKindOfClass:[NSArray class]] || !cues.count) return;
+    NSMutableArray *words = [NSMutableArray arrayWithCapacity:cues.count];
+    NSMutableArray *hl = [NSMutableArray arrayWithCapacity:cues.count];
+    for (id cue in cues) {
+        NSMutableArray *w = [NSMutableArray array];
+        BOOL h = NO;
+        if ([cue isKindOfClass:[NSDictionary class]]) {
+            NSArray *ws = cue[@"words"];
+            if ([ws isKindOfClass:[NSArray class]]) {
+                for (id x in ws) [w addObject:[x isKindOfClass:[NSString class]] ? x : @""];
+            }
+            h = face_num(cue, @"hl", 0) != 0;
+        }
+        [words addObject:w];
+        [hl addObject:@(h)];
+    }
+    s.capOn = YES;
+    s.capWords = words;
+    s.capHl = hl;
+    s.capSize = clampd(face_num(c, @"size", 0.0426 * s.H), 4, MAX(s.H / 3, 4));
+    s.capPos = (int)clampd(face_num(c, @"pos", 0), 0, 1);
+    s.capMargin = clampd(face_num(c, @"margin", 0.05 * s.H), 0, s.H);
+    s.capMaxW = clampd(face_num(c, @"max_w", 0.7 * s.W), 2 * s.capSize, s.W);
+    s.capStyle = (int)clampd(face_num(c, @"style", 0), 0, 1);
+    s.capColor = (uint32_t)face_num(c, @"color", 0xFFFFFF);
+    s.capHi = (uint32_t)face_num(c, @"highlight", 0x8C5CFF);
+    s.capHlOn = face_num(c, @"hl_on", 1) != 0;
+}
+
 static ReelStyle *parse_style(NSString *json) {
     NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![j isKindOfClass:[NSDictionary class]]) return nil;
@@ -292,6 +338,7 @@ static ReelStyle *parse_style(NSString *json) {
     s.rippleColor = [j[@"ripple_color"] unsignedIntValue];
     s.rippleSize = [j[@"ripple_size"] doubleValue];
     parse_face(s, j[@"face"]);
+    parse_captions(s, j[@"captions"]);
     CGRect canvas = CGRectMake(0, 0, s.W, s.H);
     CIImage *base = background(j, s.W, s.H);
     if (s.shadow > 0.001) {
@@ -811,6 +858,246 @@ static CIImage *face_layer(ReelStyle *st, const double *spec, CIImage *cam, CIIm
     return with_alpha(layer, show);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Captions
+// ---------------------------------------------------------------------------------------------
+
+// One rendered caption: the image (origin at 0, 0) and the caption block inside it (the box, or
+// for the shadow style where the box would be), in Core Image coordinates. `size` is the font
+// size used, after any shrinking.
+@interface ReelCaption : NSObject
+@property(nonatomic, strong) NSString *key;
+@property(nonatomic, strong) CIImage *image;
+@property(nonatomic) double bx, by, bw, bh, size;
+@end
+@implementation ReelCaption
+@end
+
+static const NSUInteger CAP_CACHE_MAX = 8;
+
+static CTFontRef cap_font(double size) {
+    return (CTFontRef)CFBridgingRetain([NSFont systemFontOfSize:size weight:NSFontWeightSemibold]);
+}
+
+// Words [a, b) of a cue as one line, ending in an ellipsis when `dots`. The word at `hi` (an
+// index into the cue) takes `hiColor`.
+static CTLineRef cap_line_dots(NSArray<NSString *> *words, NSUInteger a, NSUInteger b, CTFontRef font, CGColorRef color,
+    CGColorRef hiColor, long hi, BOOL dots) {
+    NSMutableString *text = [NSMutableString string];
+    NSRange hr = NSMakeRange(NSNotFound, 0);
+    for (NSUInteger i = a; i < b; i++) {
+        if (i > a) [text appendString:@" "];
+        if ((long)i == hi) hr = NSMakeRange(text.length, words[i].length);
+        [text appendString:words[i]];
+    }
+    if (dots) [text appendString:@"\u2026"];
+    NSMutableAttributedString *s = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
+        (id)kCTFontAttributeName: (__bridge id)font, (id)kCTForegroundColorAttributeName: (__bridge id)color}];
+    if (hr.location != NSNotFound && hiColor) [s addAttribute:(id)kCTForegroundColorAttributeName value:(__bridge id)hiColor range:hr];
+    return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)s);
+}
+
+static CTLineRef cap_line(NSArray<NSString *> *words, NSUInteger a, NSUInteger b, CTFontRef font, CGColorRef color,
+    CGColorRef hiColor, long hi) {
+    return cap_line_dots(words, a, b, font, color, hiColor, hi, NO);
+}
+
+static double cap_width(NSArray<NSString *> *words, NSUInteger a, NSUInteger b, CTFontRef font, CGColorRef color) {
+    CTLineRef l = cap_line(words, a, b, font, color, NULL, -1);
+    double w = CTLineGetTypographicBounds(l, NULL, NULL, NULL);
+    CFRelease(l);
+    return w;
+}
+
+// `line` cut to `maxW` with an ellipsis in `color` when it is wider (consumes `line`).
+static CTLineRef cap_fit(CTLineRef line, double maxW, CTFontRef font, CGColorRef color) {
+    if (CTLineGetTypographicBounds(line, NULL, NULL, NULL) <= maxW + 0.5) return line;
+    NSAttributedString *dots = [[NSAttributedString alloc] initWithString:@"\u2026" attributes:@{
+        (id)kCTFontAttributeName: (__bridge id)font, (id)kCTForegroundColorAttributeName: (__bridge id)color}];
+    CTLineRef token = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)dots);
+    CTLineRef cut = CTLineCreateTruncatedLine(line, maxW, kCTLineTruncationEnd, token);
+    CFRelease(token);
+    if (!cut) return line;
+    CFRelease(line);
+    return cut;
+}
+
+// Words [a, b) as a line no wider than `maxW`: whole words are dropped from the end for an
+// ellipsis; a single word that is still too wide is cut inside.
+static CTLineRef cap_line_fit(NSArray<NSString *> *words, NSUInteger a, NSUInteger b, CTFontRef font, CGColorRef color,
+    CGColorRef hiColor, long hi, double maxW) {
+    CTLineRef line = cap_line(words, a, b, font, color, hiColor, hi);
+    if (CTLineGetTypographicBounds(line, NULL, NULL, NULL) <= maxW + 0.5) return line;
+    for (NSUInteger m = b - 1; m > a; m--) {
+        CTLineRef cut = cap_line_dots(words, a, m, font, color, hiColor, hi, YES);
+        if (CTLineGetTypographicBounds(cut, NULL, NULL, NULL) <= maxW + 0.5) { CFRelease(line); return cut; }
+        CFRelease(cut);
+    }
+    return cap_fit(line, maxW, font, color);
+}
+
+// Renders cue `cue` with word `hi` highlighted (-1 for none) at exact canvas pixels.
+//
+// Layout: one line when it fits; else two lines split where the longer one is shortest (a
+// balanced pair reads better than a full line over a stub); else the font shrinks down to 70%;
+// else the first line takes what fits and the second ends in an ellipsis.
+static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, long hi) {
+    NSUInteger n = words.count;
+    double base = st.capSize;
+    double padX0 = 0.42, padY0 = 0.22;
+    CGColorRef color = CGColorCreateSRGB(((st.capColor >> 16) & 255) / 255.0, ((st.capColor >> 8) & 255) / 255.0, (st.capColor & 255) / 255.0, 1);
+    CGColorRef hiColor = hi >= 0 ? CGColorCreateSRGB(((st.capHi >> 16) & 255) / 255.0, ((st.capHi >> 8) & 255) / 255.0, (st.capHi & 255) / 255.0, 1) : NULL;
+    double size = base;
+    CTFontRef font = NULL;
+    NSUInteger split = n; // first line is [0, split); split == n means one line
+    for (int pass = 0; pass < 4; pass++) {
+        if (font) CFRelease(font);
+        font = cap_font(size);
+        // One pixel spare: the block's width is the text's rounded up.
+        double maxW = st.capMaxW - 2 * round(padX0 * size) - 1;
+        double full = cap_width(words, 0, n, font, color);
+        double worst = full;
+        split = n;
+        if (full > maxW && n > 1) {
+            for (NSUInteger k = 1; k < n; k++) {
+                double m = MAX(cap_width(words, 0, k, font, color), cap_width(words, k, n, font, color));
+                // The first best split wins: on a tie the first line is the shorter one, and a
+                // caption that widens downward sits better.
+                if (m < worst) { worst = m; split = k; }
+            }
+        }
+        if (worst <= maxW + 0.5) break;
+        double min = 0.7 * base;
+        if (size <= min + 1e-6) {
+            if (n > 1) {
+                // Greedy: the first line takes all the words that fit (at least one).
+                split = 1;
+                while (split + 1 < n && cap_width(words, 0, split + 1, font, color) <= maxW) split++;
+            }
+            break;
+        }
+        // Widths scale with the size (optical sizes shift them a little, hence the loop).
+        size = MAX(min, size * maxW / worst * 0.999);
+    }
+    double padX = round(padX0 * size), padY = round(padY0 * size);
+    double maxW = st.capMaxW - 2 * padX - 1;
+    CTLineRef lines[2] = {NULL, NULL};
+    int nl = split < n ? 2 : 1;
+    lines[0] = cap_line_fit(words, 0, split, font, color, hiColor, hi, maxW);
+    if (nl == 2) lines[1] = cap_line_fit(words, split, n, font, color, hiColor, hi, maxW);
+    double lw[2] = {0, 0}, textW = 0;
+    for (int i = 0; i < nl; i++) {
+        lw[i] = CTLineGetTypographicBounds(lines[i], NULL, NULL, NULL);
+        textW = MAX(textW, lw[i]);
+    }
+    double asc = CTFontGetAscent(font), desc = CTFontGetDescent(font);
+    double lineAdv = round(asc + desc);
+    double bw = ceil(textW) + 2 * padX, bh = nl * lineAdv + 2 * padY;
+    // Room around the block for the shadow style's shadow.
+    double sp = st.capStyle == 1 ? ceil(0.6 * size) : 1;
+    size_t iw = (size_t)(bw + 2 * sp), ih = (size_t)(bh + 2 * sp);
+    CGContextRef g = CGBitmapContextCreate(NULL, iw, ih, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    ReelCaption *cap = nil;
+    if (g) {
+        CGContextSetShouldSmoothFonts(g, false);
+        CGContextSetShouldSubpixelQuantizeFonts(g, false);
+        CGContextSetTextMatrix(g, CGAffineTransformIdentity);
+        if (st.capStyle == 0) {
+            double r = MIN(0.32 * size, bh / 2);
+            CGPathRef p = CGPathCreateWithRoundedRect(CGRectMake(sp, sp, bw, bh), r, r, NULL);
+            CGContextSetRGBFillColor(g, 0, 0, 0, 0.62);
+            CGContextAddPath(g, p);
+            CGContextFillPath(g);
+            CGPathRelease(p);
+        }
+        CGPoint at[2];
+        for (int i = 0; i < nl; i++) at[i] = CGPointMake(sp + round((bw - lw[i]) / 2), sp + bh - padY - round(asc) - i * lineAdv);
+        if (st.capStyle == 1) {
+            // Shadows only: the text goes far off the bitmap and its shadow is offset back, so the
+            // glyphs themselves are drawn once, crisp, afterwards.
+            const double away = 20000;
+            struct { double dy, blur, a; } passes[2] = {{0.05 * size, 0.38 * size, 0.55}, {0.02 * size, 0.09 * size, 0.75}};
+            for (int k = 0; k < 2; k++) {
+                CGColorRef sc = CGColorCreateSRGB(0, 0, 0, passes[k].a);
+                CGContextSetShadowWithColor(g, CGSizeMake(away, -passes[k].dy), passes[k].blur, sc);
+                CGColorRelease(sc);
+                for (int i = 0; i < nl; i++) {
+                    CGContextSetTextPosition(g, at[i].x - away, at[i].y);
+                    CTLineDraw(lines[i], g);
+                }
+            }
+            CGContextSetShadowWithColor(g, CGSizeZero, 0, NULL);
+        }
+        for (int i = 0; i < nl; i++) {
+            CGContextSetTextPosition(g, at[i].x, at[i].y);
+            CTLineDraw(lines[i], g);
+        }
+        CGImageRef img = CGBitmapContextCreateImage(g);
+        CGContextRelease(g);
+        if (img) {
+            cap = [[ReelCaption alloc] init];
+            cap.image = [CIImage imageWithCGImage:img];
+            CGImageRelease(img);
+            cap.bx = sp;
+            cap.by = sp;
+            cap.bw = bw;
+            cap.bh = bh;
+            cap.size = size;
+        }
+    }
+    for (int i = 0; i < nl; i++) CFRelease(lines[i]);
+    CFRelease(font);
+    CGColorRelease(color);
+    if (hiColor) CGColorRelease(hiColor);
+    return cap;
+}
+
+// The rendered caption for cue `cue` with word `hi` highlighted (-1 for none), from the style's
+// small cache when it was drawn lately. Thread safe: the preview and an export can share it.
+static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
+    NSString *key = [NSString stringWithFormat:@"%ld|%ld", cue, hi];
+    NSMutableArray *cache = st.capCache;
+    @synchronized (cache) {
+        for (NSUInteger i = cache.count; i-- > 0;) {
+            ReelCaption *c = cache[i];
+            if ([c.key isEqualToString:key]) {
+                if (i + 1 != cache.count) { [cache removeObjectAtIndex:i]; [cache addObject:c]; }
+                return c;
+            }
+        }
+    }
+    ReelCaption *c = caption_render(st, st.capWords[cue], hi);
+    if (!c) return nil;
+    c.key = key;
+    @synchronized (cache) {
+        [cache addObject:c];
+        while (cache.count > CAP_CACHE_MAX) [cache removeObjectAtIndex:0];
+    }
+    return c;
+}
+
+// The caption layer on the canvas (Core Image coordinates), or nil when no caption shows.
+static CIImage *caption_layer(ReelStyle *st, const double *spec) {
+    if (!st.capOn) return nil;
+    double show = spec[F_CAP_SHOW], fc = spec[F_CAP_CUE];
+    if (!(show >= 0.002) || !(fc >= 0) || fc >= (double)st.capWords.count) return nil;
+    long cue = (long)fc;
+    NSArray<NSString *> *words = st.capWords[cue];
+    BOOL any = NO;
+    for (NSString *w in words) any = any || w.length > 0;
+    if (!any) return nil;
+    show = MIN(show, 1);
+    double fw = spec[F_CAP_WORD];
+    long hi = st.capHlOn && st.capHl[cue].boolValue && fw >= 0 && fw < (double)words.count ? (long)fw : -1;
+    ReelCaption *c = caption_for(st, cue, hi);
+    if (!c) return nil;
+    // Whole pixels keep the text crisp; it rises toward the center as it fades in.
+    double rise = round((1 - show) * 0.25 * c.size);
+    double x = round((st.W - c.bw) / 2) - c.bx;
+    double y = st.capPos == 1 ? round(st.H - st.capMargin) - c.bh + rise - c.by : round(st.capMargin) - rise - c.by;
+    return with_alpha([c.image imageByApplyingTransform:CGAffineTransformMakeTranslation(x, y)], show);
+}
+
 static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage *cam, CIImage *camMask) {
     double W = st.W, H = st.H;
     CGRect canvas = CGRectMake(0, 0, W, H);
@@ -905,6 +1192,16 @@ static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage
     // The facecam goes over the zoomed picture, so it keeps its size while the screen zooms.
     CIImage *face = face_layer(st, spec, cam, camMask);
     if (face) scene = [face imageByCompositingOverImage:scene];
+    // Captions go over everything, in canvas pixels: the zoom does not move them.
+    // They blend in sRGB, as CoreText and designers expect: in Core Image's linear space a 0.62
+    // black box looks washed out over bright pictures and the glyph edges look thin.
+    CIImage *caption = caption_layer(st, spec);
+    if (caption) {
+        CGColorSpaceRef cs = srgb();
+        scene = [[[caption imageByColorMatchingWorkingSpaceToColorSpace:cs]
+            imageByCompositingOverImage:[scene imageByColorMatchingWorkingSpaceToColorSpace:cs]]
+            imageByColorMatchingColorSpaceToWorkingSpace:cs];
+    }
     return [scene imageByCroppingToRect:canvas];
 }
 
@@ -1592,6 +1889,8 @@ static void still_spec(double *spec) {
     for (int i = 0; i < SPEC_LEN; i++) spec[i] = 0;
     spec[F_ZOOM] = 1;
     for (int i = 0; i < MAX_RIPPLES; i++) spec[F_RIPPLES + i * 3 + 2] = -1;
+    spec[F_CAP_CUE] = -1;
+    spec[F_CAP_WORD] = -1;
 }
 
 // Renders the still at `src` with the look in `style` (RenderStyle JSON at full size). Writes a

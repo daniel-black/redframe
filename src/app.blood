@@ -37,6 +37,8 @@ pub const TAB_AUDIO: u64 = 3
 pub const TAB_EXPORT: u64 = 4
 /// The facecam (recordings with a camera).
 pub const TAB_FACE: u64 = 5
+/// Captions (recordings).
+pub const TAB_CAPTIONS: u64 = 6
 
 /// Export status.
 @derive(Copy, Eq, Show)
@@ -253,6 +255,20 @@ pub enum Msg {
     SystemVolume { v: f64 }
     MicVolume { v: f64 }
     VoiceIsolation { on: bool }
+    /// Captions.
+    MakeCaptions
+    CancelCaptions
+    CaptionLangMenu
+    CaptionShow { on: bool }
+    CaptionSize { v: f64 }
+    CaptionPos { i: u64 }
+    CaptionStyle { i: u64 }
+    CaptionHighlight { on: bool }
+    CaptionSrt { on: bool }
+    CaptionPick { start: f64 }
+    CaptionText { value: str }
+    CaptionDelete
+    CopyTranscript
     Format { i: u64 }
     Height { i: u64 }
     Fps { i: u64 }
@@ -281,7 +297,7 @@ pub const SPEED_CHOICES: [f64; 5] = [1.5, 2.0, 3.0, 4.0, 8.0]
 /// Layout of the editor window (points).
 pub const PAD: f32 = 14.0
 pub const TOOLBAR_H: f32 = 50.0
-pub const INSPECTOR_W: f32 = 316.0
+pub const INSPECTOR_W: f32 = 324.0
 pub const TRANSPORT_H: f32 = 46.0
 pub const TIMELINE_H: f32 = 180.0
 /// The Camera track and its gap, added below the others for recordings with a camera.
@@ -369,6 +385,18 @@ pub struct State {
     pub voice: u8 = 0
     /// An export asked for while the voice was being isolated; it starts when that ends.
     pub export_after_voice: bool = false
+    /// The open recording's captions: one of `reel.captions.NONE`..`FAILED`, how far making them
+    /// got, why they failed, and whether they wait for the speech permission's answer.
+    pub captions: u8 = 0
+    pub caption_progress: f64 = 0.0
+    pub caption_note: str = ""
+    pub caption_wait: bool = false
+    /// The languages this Mac transcribes (loaded when first needed) and its own.
+    pub caption_langs: Vec<reel.captions.Lang> = []
+    pub caption_default: str = ""
+    /// The cue being edited (its start in source time; negative for none), and its text field.
+    pub cap_sel: f64 = -1.0
+    pub cap_text: str = ""
     /// Bloodshot is the frontmost app (Home's live preview and window list update only then).
     pub app_active: bool = true
     /// A recording error to show once its saved part opens (the recorder posts rec-error, then
@@ -920,7 +948,9 @@ priv fn full_style(d: reel.store.Doc) -> str {
     let m = d.rec.meta
     let (sw, sh) = d.project.src_size(m)
     let (w, h) = reel.project.canvas_size(d.project.look, sw, sh, 0)
-    std.json.encode(reel.project.render_style(d.project, m, d.dir, w, h))
+    let st = reel.project.render_style(d.project, m, d.dir, w, h)
+    st.captions = reel.captions.style(d.project.captions, reel.captions.build(d.rec.words, d.project.captions.fixes), w, h)
+    std.json.encode(st)
 }
 
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
@@ -1365,8 +1395,6 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         }
         s.audio_tracks = 0
         if !(s.tab == TAB_LOOK || s.tab == TAB_EXPORT) { s.tab = TAB_LOOK }
-    } else if s.tab == TAB_FACE && !d.rec.meta.has_camera {
-        s.tab = TAB_LOOK
     } else {
         // Duration, width, height, audio tracks, then whether camera.mov opened and its shape.
         let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -1380,12 +1408,14 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         s.audio_tracks = info[3].to_u64()
         // The camera only counts when its movie opened (it may be missing or broken).
         if d.rec.meta.has_camera && info[4] < 0.5 { d.rec.meta.has_camera = false }
+        if s.tab == TAB_FACE && !d.rec.meta.has_camera { s.tab = TAB_LOOK }
         reel.audio.load_wave(mut s, dir)
         reel.audio.open_voice(mut s, dir, d.rec.meta.has_mic)
         s.export_after_voice = false
     }
     s.doc = move d
     s.has_doc = true
+    open_captions(mut s)
     s.model = reel.plan.Model.new()
     s.model.update(s.doc.project, s.doc.rec)
     s.t_out = 0.0
@@ -1441,6 +1471,10 @@ pub fn shutdown(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 
 priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc { return }
+    if s.captions == reel.captions.BUSY { reel.native.Native.transcribe_cancel() }
+    s.captions = reel.captions.NONE
+    s.caption_wait = false
+    s.cap_sel = -1.0
     reel.native.Native.player_pause()
     // An export reads this document's files: stop it.
     if s.export == .Running { reel.native.Native.export_cancel() }
@@ -1456,6 +1490,113 @@ priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.playing = false
     s.preview_bound = false
     s.dirty = false
+}
+
+// ---------------------------------------------------------------------------------------------
+// Captions
+// ---------------------------------------------------------------------------------------------
+
+priv fn captions_path(s: State) -> str { std.path.join(s.doc.dir, reel.captions.FILE) }
+
+/// Notes whether the open recording has captions, or sound to make them from.
+priv fn open_captions(mut s: State) needs { std.sys.Fs } {
+    s.caption_progress = 0.0
+    s.caption_note = ""
+    s.caption_wait = false
+    s.cap_sel = -1.0
+    s.cap_text = ""
+    s.captions = if s.is_still() {
+        reel.captions.NONE
+    } else if s.doc.rec.words.len() > 0 || file_exists(captions_path(s)) {
+        reel.captions.READY
+    } else if s.audio_tracks > 0 {
+        reel.captions.TODO
+    } else {
+        reel.captions.NONE
+    }
+}
+
+priv fn load_langs(mut s: State) needs { reel.native.Native } {
+    if s.caption_langs.len() > 0 { return }
+    let l = reel.captions.parse_langs(reel.native.speech_langs_json())
+    s.caption_langs = l.langs
+    s.caption_default = l.default
+}
+
+/// The language captions are made in: the project's, else the Mac's own.
+pub fn caption_lang(s: State) -> str {
+    if s.doc.project.captions.lang.len() > 0 { s.doc.project.captions.lang.clone() } else { s.caption_default.clone() }
+}
+
+/// Make Captions: asks for speech recognition the first time, then starts.
+priv fn make_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    if !s.has_doc || s.is_still() || s.captions == reel.captions.BUSY || s.captions == reel.captions.NONE { return }
+    let a = reel.native.Native.speech_access(1)
+    if a == 3 {
+        s.captions = reel.captions.FAILED
+        s.caption_note = "This copy of Bloodshot cannot use speech recognition. Open the Bloodshot app to make captions."
+    } else if a == 1 {
+        caption_denied(mut s)
+    } else if a == 0 {
+        // The system asks; speech-access brings the answer.
+        s.caption_wait = true
+    } else {
+        start_captions(mut s)
+    }
+}
+
+priv fn caption_denied(mut s: State) {
+    s.captions = reel.captions.FAILED
+    s.caption_note = "Bloodshot cannot use speech recognition. Allow it in System Settings > Privacy & Security > Speech Recognition."
+}
+
+priv fn start_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    if !s.has_doc { return }
+    load_langs(mut s)
+    // The isolated voice is the cleanest sound; else the movie's own (the microphone first).
+    let src = if s.voice == reel.audio.VOICE_READY { std.path.join(s.doc.dir, reel.audio.VOICE_FILE) } else { std.path.join(s.doc.dir, "screen.mov") }
+    if reel.native.Native.transcribe(bytes(src), bytes(captions_path(s)), bytes(s.doc.project.captions.lang)) == 1 {
+        s.captions = reel.captions.BUSY
+        s.caption_progress = 0.0
+        s.caption_note = ""
+    } else {
+        s.captions = reel.captions.FAILED
+        s.caption_note = "This Mac cannot make captions in this language. Choose another language."
+    }
+}
+
+/// Handles `captions-done OUT`: the words are in.
+priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, reel.native.Native } {
+    if !s.has_doc || out != captions_path(s) { return }
+    let text = try { std.sys.Fs.read_text(out)? } catch {
+        std.sys.IoError { .. } => return caption_unreadable(mut s)
+        std.Malformed { .. } => return caption_unreadable(mut s)
+    }
+    s.doc.rec.words = reel.captions.parse(text)
+    s.captions = reel.captions.READY
+    s.caption_progress = 1.0
+    s.cap_sel = -1.0
+    // Fixes belong to the cues they were typed on; new words make new cues.
+    if s.doc.project.captions.fixes.len() > 0 {
+        s.doc.project.captions.fixes = []
+        s.dirty = true
+    }
+    s.model.update(s.doc.project, s.doc.rec)
+    s.style_key = ""
+    say(mut s, if s.doc.rec.words.len() > 0 { "Captions are ready." } else { "No speech was found in this recording." })
+}
+
+priv fn caption_unreadable(mut s: State) {
+    s.captions = reel.captions.FAILED
+    s.caption_note = "Bloodshot could not read the captions it made. Try again."
+}
+
+/// Saves the subtitle file beside a finished video export, when asked for.
+priv fn write_srt(mut s: State) needs { std.sys.Fs } {
+    if !s.has_doc || s.is_still() || !s.doc.project.captions.srt || s.model.cues.len() == 0 { return }
+    if s.doc.project.output.format == .Gif || !s.export_path.ends_with(".mp4") && !s.export_path.ends_with(".mov") { return }
+    let text = reel.captions.srt(s.model.cues, s.model.pieces)
+    let _ = try { std.sys.write_text(reel.captions.srt_path(s.export_path), text)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// Records the project before an edit, for undo. Repeated edits of the same kind (a slider
@@ -2041,6 +2182,28 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.shot_dir.len() > 0 && !s.shot_thumb { s.shot_thumb_dirty = true }
     } else if name == "thumb" {
         s.refresh_library()
+    } else if name == "speech-access" {
+        if s.caption_wait {
+            s.caption_wait = false
+            if arg == "1" { start_captions(mut s) } else { caption_denied(mut s) }
+        }
+    } else if name == "captions-progress" {
+        if s.captions == reel.captions.BUSY { s.caption_progress = reel.math.clamp01(std.num.parse_f64(arg) ?? 0.0) }
+    } else if name == "captions-done" {
+        captions_done(mut s, arg)
+    } else if name == "captions-failed" {
+        let parts = arg.split("\t")
+        if s.has_doc && parts.len() > 0 && parts[0] == captions_path(s) {
+            s.captions = reel.captions.FAILED
+            s.caption_note = parts.get_cloned(1) ?? "Bloodshot could not make captions."
+        }
+    } else if name == "caption-lang" {
+        // The language menu.
+        if s.has_doc && arg != s.doc.project.captions.lang {
+            begin_edit(mut s, 0)
+            s.doc.project.captions.lang = arg
+            changed(mut s)
+        }
     } else if name == "voice-ready" || name == "voice-failed" {
         reel.audio.voice_done(mut s, arg, name == "voice-ready")
         if s.export_after_voice && s.voice != reel.audio.VOICE_BUSY {
@@ -2085,6 +2248,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.export = .Done
         s.export_path = arg
         s.export_progress = 1.0
+        write_srt(mut s)
     } else if name == "export-error" {
         if !(s.export == .Running) { return }
         s.export = .Failed
@@ -2145,6 +2309,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     }
     let fps: u64 = if gif { p.output.gif_fps } else { p.output.fps }
     let style = reel.project.render_style(p, meta, s.doc.dir, w, h)
+    style.captions = reel.captions.style(p.captions, s.model.cues, w, h)
     let frames = s.model.frames(p, s.doc.rec, fps)
     if frames.len() == 0 {
         s.export = .Failed
@@ -2203,7 +2368,9 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     let pp = s.preview_project()
     let marks = std.json.encode(pp.marks)
     pp.marks = []
-    let style = std.json.encode(reel.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h))
+    let pst = reel.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h)
+    pst.captions = reel.captions.style(pp.captions, s.model.cues, w, h)
+    let style = std.json.encode(pst)
     if !(style == s.style_key) {
         if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
         // A new style starts with no marks.
@@ -2261,7 +2428,8 @@ pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 }
 
 /// Development and scripting flags: `--record SECONDS` records the main display without a
-/// countdown, `--open DIR` opens a recording, `--export` exports it right away.
+/// countdown, `--open DIR` opens a recording, `--export` exports it right away, `--tab N` shows
+/// inspector tab N.
 pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Native } {
     let i: u64 = 0
     while i < args.len() {
@@ -2294,6 +2462,10 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
             }
         } else if a == "--mic" {
             s.mic = true
+        } else if a == "--tab" && i + 1 < args.len() {
+            // Opens an inspector tab (for scripted checks).
+            s.tab = std.num.min<u64>(std.text.parse_u64(args[i + 1]) ?? 0, TAB_CAPTIONS)
+            i += 1
         }
         i += 1
     }
@@ -3041,6 +3213,56 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .SystemVolume { v } => { begin_edit(mut s, 17); s.doc.project.system_volume = v; changed(mut s) }
         .MicVolume { v } => { begin_edit(mut s, 18); s.doc.project.mic_volume = v; changed(mut s) }
         .VoiceIsolation { on } => { begin_edit(mut s, 0); s.doc.project.voice_isolation = on; changed(mut s) }
+        .MakeCaptions => make_captions(mut s)
+        .CancelCaptions => {
+            if s.captions == reel.captions.BUSY {
+                reel.native.Native.transcribe_cancel()
+                s.captions = if s.doc.rec.words.len() > 0 || file_exists(captions_path(s)) { reel.captions.READY } else { reel.captions.TODO }
+            }
+            s.caption_wait = false
+        }
+        .CaptionLangMenu => {
+            load_langs(mut s)
+            reel.native.Native.popup_menu(bytes(reel.captions.lang_menu(s.caption_langs, caption_lang(s))))
+        }
+        .CaptionShow { on } => { begin_edit(mut s, 0); s.doc.project.captions.show = on; changed(mut s) }
+        .CaptionSize { v } => { begin_edit(mut s, 24); s.doc.project.captions.size = reel.math.clamp(v, 0.025, 0.08); changed(mut s) }
+        .CaptionPos { i } => { begin_edit(mut s, 0); s.doc.project.captions.pos = std.num.min<u64>(i, 1); changed(mut s) }
+        .CaptionStyle { i } => { begin_edit(mut s, 0); s.doc.project.captions.style = std.num.min<u64>(i, 1); changed(mut s) }
+        .CaptionHighlight { on } => { begin_edit(mut s, 0); s.doc.project.captions.highlight = on; changed(mut s) }
+        .CaptionSrt { on } => { begin_edit(mut s, 0); s.doc.project.captions.srt = on; changed(mut s) }
+        .CaptionPick { start } => {
+            if reel.math.abs(s.cap_sel - start) < 0.001 { return }
+            for q in s.model.cues {
+                if reel.math.abs(q.start - start) < 0.001 {
+                    s.cap_sel = q.start
+                    s.cap_text = q.text()
+                    s.playing = false
+                    reel.native.Native.player_pause()
+                    seek_src(mut s, q.start + 0.01)
+                }
+            }
+        }
+        .CaptionText { value } => {
+            s.cap_text = value.clone()
+            // An emptied field does not hide the cue (that is the trash button's job).
+            if s.cap_sel < 0.0 || value.trim().len() == 0 { return }
+            begin_edit(mut s, 25)
+            reel.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, value.trim())
+            changed(mut s)
+        }
+        .CaptionDelete => {
+            if s.cap_sel < 0.0 { return }
+            begin_edit(mut s, 0)
+            reel.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, "")
+            s.cap_sel = -1.0
+            s.cap_text = ""
+            changed(mut s)
+        }
+        .CopyTranscript => {
+            let text = reel.captions.plain(s.model.cues)
+            if text.len() > 0 && reel.native.Native.copy_string(bytes(text)) == 1 { say(mut s, "Copied the transcript.") }
+        }
         .Format { i } => { begin_edit(mut s, 0); s.doc.project.output.format = if i == 1 { .Gif } else { .Mp4 }; changed(mut s) }
         .Height { i } => { begin_edit(mut s, 0); s.doc.project.output.height = i; changed(mut s) }
         .Fps { i } => { begin_edit(mut s, 0); s.doc.project.output.fps = FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }

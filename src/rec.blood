@@ -80,6 +80,8 @@ pub struct Recording {
     pub moves: Vec<Move> = []
     pub clicks: Vec<Click> = []
     pub keys: Vec<f64> = []
+    /// The spoken words, once captions are made (captions.json).
+    pub words: Vec<reel.captions.Word> = []
 }
 
 /// Width over height of the video.

@@ -135,6 +135,7 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
     let events = if still { "" } else { read_optional(std.path.join(dir, "events.tsv")) ?? "" }
 
     reel.rec.parse_events(mut rec, events, t0)
+    if !still { rec.words = reel.captions.parse(read_optional(std.path.join(dir, reel.captions.FILE)) ?? "") }
     // A new recording has no project yet.
     let ptext = read_optional(std.path.join(dir, "project.json")) ?? ""
 

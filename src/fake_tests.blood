@@ -15,6 +15,9 @@ pub struct FakeState {
     /// What `camera_access` answers, and the cameras.
     pub camera_status: u64 = 2
     pub cameras: str = "[{\"id\":\"cam-a\",\"name\":\"FaceTime HD Camera\"},{\"id\":\"cam-b\",\"name\":\"Studio Display Camera\"}]"
+    /// What `speech_access` answers, and whether `transcribe` starts.
+    pub speech_status: u64 = 2
+    pub transcribe_ok: bool = true
     /// The Home window is covered or minimized.
     pub home_covered: bool = false
     /// What `screens` answers: one 1440×900 screen by default.
@@ -32,6 +35,7 @@ pub service FakeCtrl {
     fn clear_calls()
     fn set_mic(status: u64, level: f64)
     fn set_camera(status: u64, cameras: str)
+    fn set_speech(status: u64, starts: bool)
     fn set_screens(v: Vec<f64>)
 }
 
@@ -76,6 +80,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn set_mic(status: u64, level: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.mic_status = status; st.mic_level = level })
     }
+    fn set_speech(status: u64, starts: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.speech_status = status; st.transcribe_ok = starts })
+    }
     fn set_camera(status: u64, cameras: str) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.camera_status = status; st.cameras = cameras.clone() })
     }
@@ -109,6 +116,25 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("camera_bubble ${std.text.from_utf8_lossy(id)} ${on} ${shape} ${corner}") })
+    }
+    fn speech_access(request: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("speech_access ${request}"); st.speech_status })
+    }
+    fn speech_langs_json(mut buf: [u8]) -> u64 {
+        put(reel.app.bytes("{\"default\":\"en-US\",\"langs\":[{\"id\":\"de-DE\",\"name\":\"German (Germany)\"},{\"id\":\"en-US\",\"name\":\"English (United States)\"}]}"), mut buf)
+    }
+    fn transcribe(src: [u8], out: [u8], lang: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 {
+            st.calls.push("transcribe ${std.text.from_utf8_lossy(src)} ${std.text.from_utf8_lossy(out)} ${std.text.from_utf8_lossy(lang)}")
+            if st.transcribe_ok { 1 } else { 0 }
+        })
+    }
+    fn transcribe_cancel() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("transcribe_cancel") })
+    }
+    fn copy_string(text: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_string ${std.text.from_utf8_lossy(text)}") })
+        1
     }
     fn mic_access(request: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("mic_access ${request}"); st.mic_status })
@@ -244,6 +270,8 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         if info.len() > 0 { info[0] = d }
         // A camera movie opens whenever there is one to open.
         if info.len() > 5 { info[4] = 1.0; info[5] = 16.0 / 9.0 }
+        // One audio track (the microphone).
+        if info.len() > 3 { info[3] = 1.0 }
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 {
             st.calls.push("media_open")
             if st.fail_open { return 0 }
@@ -1806,5 +1834,130 @@ test "camera look: changes are undoable and reach the style; a recording without
         make_rec("/lib/plain")
         s.open_doc("/lib/plain")
         assert !s.has_face() && s.tab == reel.app.TAB_LOOK && s.timeline_h() == reel.app.TIMELINE_H
+    }
+}
+
+priv fn cap_rec(dir: str) needs { std.sys.Fs } {
+    make_rec(dir)
+    write(std.path.join(dir, "screen.mov"), "")
+}
+
+test "captions: Make Captions asks once, transcribes, and the words make cues that reach the spec" {
+    provide { std.sys.MemFs, Native.Fake } {
+        cap_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        assert s.captions == reel.captions.TODO
+        FakeCtrl.set_speech(0, true)
+        send(mut s, .MakeCaptions)
+        assert s.caption_wait && called("speech_access 1") && !called("transcribe ")
+        event(mut s, "speech-access 1")
+        assert s.captions == reel.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json ")
+        event(mut s, "captions-progress 0.5")
+        assert s.caption_progress == 0.5
+        write("/lib/a/captions.json", "{\"version\":1,\"lang\":\"en-US\",\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Hello\"},{\"t\":1.4,\"d\":0.3,\"w\":\"world.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Bye.\"}]}")
+        // Another recording's words are not ours.
+        event(mut s, "captions-done /lib/b/captions.json")
+        assert s.captions == reel.captions.BUSY
+        event(mut s, "captions-done /lib/a/captions.json")
+        assert s.captions == reel.captions.READY && s.model.cues.len() == 2
+        let out: Vec<f64> = []
+        s.model.spec(s.doc.project, s.doc.rec, 1.5, mut out, 0)
+        assert out[reel.plan.F_CAP_CUE] == 0.0 && out[reel.plan.F_CAP_SHOW] == 1.0 && out[reel.plan.F_CAP_WORD] == 1.0
+        s.model.spec(s.doc.project, s.doc.rec, 3.5, mut out, 0)
+        assert out[reel.plan.F_CAP_CUE] == -1.0
+        // Hidden: no cue in the spec, no captions in the style.
+        send(mut s, .CaptionShow { on: false })
+        s.model.spec(s.doc.project, s.doc.rec, 1.5, mut out, 0)
+        assert out[reel.plan.F_CAP_CUE] == -1.0
+        send(mut s, .Undo)
+        assert s.doc.project.captions.show
+        // Reopened later, the words load from the file.
+        send(mut s, .EditorClosed)
+        s.open_doc("/lib/a")
+        assert s.captions == reel.captions.READY && s.model.cues.len() == 2
+    }
+}
+
+test "captions: fixing a cue's words, hiding one, undo, and the copied transcript" {
+    provide { std.sys.MemFs, Native.Fake } {
+        cap_rec("/lib/a")
+        write("/lib/a/captions.json", "{\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Helo\"},{\"t\":1.4,\"d\":0.3,\"w\":\"wrld.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Bye.\"}]}")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        send(mut s, .CaptionPick { start: 1.0 })
+        assert s.cap_text == "Helo wrld." && reel.math.abs(s.t_src - 1.01) < 0.05
+        send(mut s, .CaptionText { value: "Hello world. " })
+        assert s.cap_text == "Hello world. " && s.model.cues[0].text() == "Hello world." && s.model.cues[0].fixed
+        // Clearing the field to retype keeps the cue.
+        send(mut s, .CaptionText { value: "" })
+        assert s.model.cues.len() == 2
+        send(mut s, .CopyTranscript)
+        let copied = false
+        for k in FakeCtrl.calls() { if k.starts_with("copy_string Hello world.\n\nBye.") { copied = true } }
+        assert copied
+        send(mut s, .CaptionPick { start: 5.0 })
+        send(mut s, .CaptionDelete)
+        assert s.model.cues.len() == 1 && s.cap_sel < 0.0
+        send(mut s, .Undo)
+        assert s.model.cues.len() == 2
+    }
+}
+
+test "captions: denied, a build that cannot ask, a language that cannot start, and cancel" {
+    provide { std.sys.MemFs, Native.Fake } {
+        cap_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        FakeCtrl.set_speech(1, true)
+        send(mut s, .MakeCaptions)
+        assert s.captions == reel.captions.FAILED && s.caption_note.contains("Speech Recognition")
+        FakeCtrl.set_speech(3, true)
+        send(mut s, .MakeCaptions)
+        assert s.caption_note.contains("Bloodshot app")
+        FakeCtrl.set_speech(2, false)
+        send(mut s, .MakeCaptions)
+        assert s.captions == reel.captions.FAILED && s.caption_note.contains("language")
+        // The language menu lists this Mac's languages; a choice is saved with the project.
+        send(mut s, .CaptionLangMenu)
+        assert called("popup_menu") && s.caption_langs.len() == 2 && reel.app.caption_lang(s) == "en-US"
+        event(mut s, "caption-lang de-DE")
+        assert s.doc.project.captions.lang == "de-DE"
+        FakeCtrl.set_speech(2, true)
+        send(mut s, .MakeCaptions)
+        assert s.captions == reel.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json de-DE")
+        event(mut s, "captions-failed /lib/a/captions.json\tSpeech recognition stopped.")
+        assert s.captions == reel.captions.FAILED && s.caption_note == "Speech recognition stopped."
+        send(mut s, .MakeCaptions)
+        send(mut s, .CancelCaptions)
+        assert called("transcribe_cancel") && s.captions == reel.captions.TODO
+        // Closing while busy stops it too.
+        send(mut s, .MakeCaptions)
+        FakeCtrl.clear_calls()
+        send(mut s, .EditorClosed)
+        assert called("transcribe_cancel")
+    }
+}
+
+test "captions: an export saves subtitles beside the video, timed for the edit" {
+    provide { std.sys.MemFs, Native.Fake } {
+        cap_rec("/lib/a")
+        write("/lib/a/captions.json", "{\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Kept.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Cut.\"}]}")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/a")
+        s.doc.project.edits.cuts = [reel.timeline.Span { start: 4.0, end: 6.0 }]
+        s.model.update(s.doc.project, s.doc.rec)
+        send(mut s, .Export)
+        assert s.export == .Running
+        mkdir("/lib/Exports")
+        event(mut s, "export-done /lib/Exports/a.mp4")
+        let srt = std.sys.Fs.read_text("/lib/Exports/a.srt")?
+        assert srt.starts_with("1\n00:00:01,000 --> ") && !srt.contains("Cut.")
+        // Turned off: no file.
+        s.doc.project.captions.srt = false
+        send(mut s, .Export)
+        event(mut s, "export-done /lib/Exports/b.mp4")
+        assert !(try { std.sys.Fs.exists("/lib/Exports/b.srt")? } catch { std.sys.IoError { .. } => false })
     }
 }

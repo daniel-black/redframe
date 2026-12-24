@@ -11,10 +11,10 @@ Package {
     ffi: Ffi {
         symbols: ["reel_*"]
         macos: Link {
-            c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m", "native/audio.m", "native/sources.m", "native/facecam.m"]
+            c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m", "native/audio.m", "native/sources.m", "native/facecam.m", "native/speech.m"]
             include_dirs: ["native"]
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
-            frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "ServiceManagement", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers", "Vision"]
+            frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "ServiceManagement", "QuartzCore", "ScreenCaptureKit", "Speech", "UniformTypeIdentifiers", "Vision"]
         }
     }
 }

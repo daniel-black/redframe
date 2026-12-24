@@ -17,7 +17,7 @@ uint64_t reel_copy_out(NSString *s, uint8_t *buf, size_t cap);
 
 // Field indexes of one frame spec (must match src/plan.blood).
 enum {
-    SPEC_LEN = 28,
+    SPEC_LEN = 30,
     F_SRC_T = 0,
     F_ZOOM = 1,
     F_CAM_X = 2,
@@ -38,6 +38,11 @@ enum {
     F_FACE_FULL = 24,
     F_FACE_X = 25,
     F_FACE_Y = 26,
+    // Captions: the cue shown (an index into the style's "captions.cues", -1 for none), how
+    // shown it is (0..1, for the fade), and the word being spoken in it (-1 for none).
+    F_CAP_CUE = 27,
+    F_CAP_SHOW = 28,
+    F_CAP_WORD = 29,
 };
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.

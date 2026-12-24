@@ -183,6 +183,15 @@ uint64_t reel_copy_file(const uint8_t *p, size_t n) {
     return [pb writeObjects:@[url]] ? 1 : 0;
 }
 
+// Puts plain text on the clipboard (the captions' transcript). Returns 1 on success.
+uint64_t reel_copy_string(const uint8_t *p, size_t n) {
+    NSString *text = reel_str(p, n);
+    if (text.length == 0) return 0;
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    return [pb setString:text forType:NSPasteboardTypeString] ? 1 : 0;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Copy Text (OCR)
 // ---------------------------------------------------------------------------------------------

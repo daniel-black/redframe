@@ -56,6 +56,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <string>Bloodshot shows your camera on your recordings when you turn it on.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Bloodshot records your screen and takes screenshots of the displays, windows and areas you choose.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Bloodshot turns what you say in a recording into captions. Your audio stays on this Mac.</string>
 </dict>
 </plist>
 PLIST

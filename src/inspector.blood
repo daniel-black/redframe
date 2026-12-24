@@ -2,7 +2,7 @@
 /// cursor, the camera, audio and export.
 namespace reel.inspector
 
-const INNER_W: f32 = 284.0
+const INNER_W: f32 = reel.app.INSPECTOR_W - 32.0
 const SLIDER_W: f32 = 150.0
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
@@ -152,6 +152,127 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.end(move g5)
         }
     }
+}
+
+/// The Captions tab: make them, then their look and the transcript to fix.
+priv fn captions(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    if s.captions == reel.captions.NONE {
+        let g0 = reel.widgets.section_open(mut v, "cap", "CAPTIONS")
+            text(mut v, "t", "This recording has no sound to make captions from.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+        v.end(move g0)
+        return
+    }
+    if s.captions == reel.captions.BUSY || s.caption_wait {
+        let g1 = reel.widgets.card_open(mut v, "busy")
+            text(mut v, "t", if s.caption_wait { "Waiting for permission…" } else { "Making captions…" }, 13.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+            v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                reel.widgets.progress(mut v, "p", s.caption_progress, INNER_W - 24.0 - 48.0)
+                text(mut v, "pc", "${std.f64.round(s.caption_progress * 100.0).to_u64()}%", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
+            }
+            text(mut v, "n", "Bloodshot is listening to the recording on this Mac. You can keep editing.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            reel.widgets.button(mut v, "cancel", "Cancel", .Plain, .CancelCaptions)
+        v.end(move g1)
+        return
+    }
+    let have = s.doc.rec.words.len() > 0 || s.captions == reel.captions.READY
+    if !have {
+        // Not made yet (or making them failed).
+        let g2 = reel.widgets.card_open(mut v, "intro")
+            v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                let ic = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.ACCENT)) })
+                v.col("i", ui.Box { w: .Fixed(20.0), style: ic, align: .Center }) { mut v =>
+                    v.system_symbol("s", "captions.bubble.fill", 20.0, 16.0, 1, .StyleInk)
+                }
+                text(mut v, "t", "Captions from your voice", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+            }
+            text(mut v, "b", "Bloodshot listens to the recording and writes captions. It all happens on this Mac.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+            lang_row(s, mut v)
+            reel.widgets.button_sized(mut v, "make", "Make Captions", .Primary, .Fill, 32.0, 13.0, .MakeCaptions)
+            if s.captions == reel.captions.FAILED && s.caption_note.len() > 0 {
+                v.row("err", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                    let warn = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                    v.col("i", ui.Box { w: .Fixed(14.0), style: warn }) { mut v =>
+                        v.system_symbol("s", "exclamationmark.triangle", 14.0, 11.0, 1, .StyleInk)
+                    }
+                    text(mut v, "t", s.caption_note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+                }
+            }
+        v.end(move g2)
+        return
+    }
+    let c = p.captions
+    let g3 = reel.widgets.section_open(mut v, "cap", "CAPTIONS")
+        toggle_row(mut v, "show", "Show captions", c.show, .CaptionShow { on: !c.show })
+        if c.show {
+            let g4 = reel.widgets.row_open(mut v, "pos", "Position")
+                let labels: Vec<str> = ["Bottom", "Top"]
+                reel.widgets.segments(mut v, "seg", labels, c.pos, 150.0, { k => .CaptionPos { i: k } })
+            v.end(move g4)
+            let g5 = reel.widgets.row_open(mut v, "style", "Style")
+                let labels: Vec<str> = ["Box", "Text"]
+                reel.widgets.segments(mut v, "seg", labels, c.style, 150.0, { k => .CaptionStyle { i: k } })
+            v.end(move g5)
+            slider_row(mut v, "size", "Size", c.size, 0.025, 0.08, "${std.f64.round(c.size * 1000.0).to_u64()}", { x => .CaptionSize { v: x } })
+            toggle_row(mut v, "hl", "Color the spoken word", c.highlight, .CaptionHighlight { on: !c.highlight })
+        }
+        toggle_row(mut v, "srt", "Save subtitles (.srt) with exports", c.srt, .CaptionSrt { on: !c.srt })
+    v.end(move g3)
+    let g6 = reel.widgets.section_open(mut v, "tr", "TRANSCRIPT")
+        v.row("acts", ui.Box { w: .Fill, align: .Center, gap: 4.0 }) { mut v =>
+            reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", s.model.cues.len() == 0, .CopyTranscript)
+            v.spacer("s", .Fill, .Fixed(1.0))
+            reel.widgets.tool_button(mut v, "lang", "globe", short_lang(s), false, .CaptionLangMenu)
+            reel.widgets.tool_button(mut v, "redo", "arrow.clockwise", "Redo", false, .MakeCaptions)
+        }
+        if s.captions == reel.captions.FAILED && s.caption_note.len() > 0 {
+            text(mut v, "err", s.caption_note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+        }
+        if s.model.cues.len() == 0 {
+            text(mut v, "none", "No speech was found in this recording.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+        }
+        let now = reel.captions.at(s.model.cues, s.t_src)
+        for i in 0..s.model.cues.len() {
+            cue_row(s, mut v, i, now == .Some(i))
+        }
+    v.end(move g6)
+}
+
+/// The spoken language, as a menu button.
+priv fn lang_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let g = reel.widgets.row_open(mut v, "lang", "Language")
+        reel.widgets.tool_button(mut v, "b", "globe", short_lang(s), false, .CaptionLangMenu)
+    v.end(move g)
+}
+
+priv fn short_lang(s: reel.app.State) -> str {
+    let id = reel.app.caption_lang(s)
+    let name = reel.captions.lang_name(s.caption_langs, id)
+    if name.len() > 0 { return reel.home.short_name(name, 22) }
+    if s.doc.project.captions.lang.len() > 0 { s.doc.project.captions.lang.clone() } else { "Language" }
+}
+
+/// One cue of the transcript: its time and words. The picked one becomes a text field.
+priv fn cue_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, playing: bool) {
+    let q = s.model.cues[i]
+    let picked = reel.math.abs(s.cap_sel - q.start) < 0.001
+    let bg: Option<ui.Color> = if picked { .Some(reel.theme.c(reel.theme.RAISED)) } else if playing { .Some(reel.theme.ca(reel.theme.ACCENT, 0.16)) } else { .None }
+    let st = v.style(ui.Style { radius: 7.0, bg, hover_bg: .Some(reel.theme.c(if picked { reel.theme.RAISED } else { reel.theme.CONTROL })) })
+    let g = v.open_col("q$i", ui.Box { w: .Fill, style: st, gap: 6.0, pad: ui.Insets.xy(8.0, 6.0) })
+        if !picked { v.on_click(.CaptionPick { start: q.start }) }
+        v.row("r", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            v.col("tm", ui.Box { w: .Fixed(36.0) }) { mut v =>
+                text(mut v, "t", reel.theme.clock(q.start, false), 11.0, ui.FACE_TABULAR_MONO, if playing { reel.theme.ACCENT_HOVER } else { reel.theme.TEXT3 })
+            }
+            if picked {
+                let fst = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT)), bg: .Some(reel.theme.c(reel.theme.CONTROL)), radius: 5.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.ACCENT)) })
+                v.field("f", "Caption", s.cap_text, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(reel.theme.font(12.5)), style: fst }, { move value => .CaptionText { value } })
+                reel.widgets.icon_button(mut v, "del", "trash", 24.0, false, false, .CaptionDelete)
+            } else {
+                text(mut v, "w", q.text(), 12.5, ui.FACE_REGULAR, if playing { reel.theme.TEXT } else { reel.theme.TEXT2 })
+            }
+        }
+    v.end(move g)
 }
 
 /// Four spots on a small canvas; the camera's corner is filled.
@@ -641,7 +762,7 @@ priv fn tab_button(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: s
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 12.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
     v.col("inspector", ui.Box { w: .Fixed(reel.app.INSPECTOR_W), h: .Fill, style: panel }) { mut v =>
-        v.row("tabs", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.all(6.0) }) { mut v =>
+        v.row("tabs", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.all(4.0) }) { mut v =>
             tab_button(mut v, "t0", "paintpalette", "Look", s.tab == reel.app.TAB_LOOK, reel.app.TAB_LOOK)
             // A still has no cursor track, camera or audio.
             if !s.is_still() {
@@ -649,6 +770,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 tab_button(mut v, "t2", "plus.magnifyingglass", "Zoom", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
                 if s.has_face() { tab_button(mut v, "t5", "person.crop.circle", "Camera", s.tab == reel.app.TAB_FACE, reel.app.TAB_FACE) }
                 tab_button(mut v, "t3", "speaker.wave.2", "Audio", s.tab == reel.app.TAB_AUDIO, reel.app.TAB_AUDIO)
+                tab_button(mut v, "t6", "captions.bubble", "Captions", s.tab == reel.app.TAB_CAPTIONS, reel.app.TAB_CAPTIONS)
             }
             tab_button(mut v, "t4", "square.and.arrow.up", "Export", s.tab == reel.app.TAB_EXPORT, reel.app.TAB_EXPORT)
         }
@@ -661,6 +783,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 2 => camera(s, mut v)
                 3 => audio(s, mut v)
                 5 => face(s, mut v)
+                6 => captions(s, mut v)
                 _ => export_tab(s, mut v)
             }
         }

@@ -15,6 +15,11 @@ thin Objective-C layer for the macOS media APIs.
   shadow, and can blur or remove your background. Drag on the Camera track to hide the camera
   or fill the frame with it for a stretch. While the screen is zoomed in, the bubble moves
   aside so it does not cover the cursor.
+- Captions: the Captions tab makes captions from what you say. Speech recognition runs on this
+  Mac, from the isolated voice when there is one. Captions show over the video (box or text
+  style, bottom or top, with the spoken word colored), and exports save an .srt subtitle file
+  beside the video, timed for your cuts and speed-ups. Click a line in the transcript to fix
+  its words or remove it, choose the spoken language, or copy the whole transcript.
 - Voice isolation: after a recording, Bloodshot takes the background noise out of the
   microphone with Apple's voice isolation model and saves it as `voice.m4a` next to the movie.
   The preview and exports use it; turn off Isolate voice in the Audio tab to hear the
@@ -105,7 +110,7 @@ Permissions then belong to the terminal app that starts it.
      Return opens the file and Esc closes the sheet.
    - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Zoom
      (zoom scale and pace, automatic zoom), Camera (the facecam, for recordings with one),
-     Audio, Export.
+     Audio, Captions, Export.
 4. Exports go to `~/Movies/Bloodshot/Exports`, or the folder chosen in Settings. The finished sheet
    can open, show or copy the file.
 

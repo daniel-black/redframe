@@ -12,6 +12,7 @@ priv fn button_style(kind: Kind, size: f32) -> ui.Style {
         pad: ui.Insets.xy(12.0, 6.0)
         font: reel.theme.centered(size, ui.FACE_MEDIUM)
         color: .Some(reel.theme.c(reel.theme.TEXT))
+        text_trim: .Cap
     }
     match kind {
         .Primary => ui.Style {
@@ -64,14 +65,13 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, o
     if !disabled { v.on_click(move msg) }
 }
 
-/// A label and a control on one row.
-pub fn row_label<Msg>(mut v: ui.View<Msg>, key: str, label: str, body: |mut ui.View<Msg>| -> ()) {
+/// Opens a row with `label` on the left; add the control, then close it with `v.end(g)`.
+pub fn row_open<Msg>(mut v: ui.View<Msg>, key: str, label: str) -> ui.Group {
     let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 10.0, min_h: 28.0 }) { mut v =>
-        v.text("l", label, lab)
-        v.spacer("s", .Fill, .Fixed(1.0))
-        body(mut v)
-    }
+    let g = v.open_row(key, ui.Box { w: .Fill, align: .Center, gap: 10.0, min_h: 28.0 })
+    v.text("l", label, lab)
+    v.spacer("s", .Fill, .Fixed(1.0))
+    g
 }
 
 /// A small heading over a group of controls.
@@ -177,8 +177,45 @@ pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, 
     v.on_click(move msg)
 }
 
-/// A rounded panel section with an optional title.
-pub fn card<Msg>(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+/// Opens a rounded card; close it with `v.end(g)`.
+pub fn card_open<Msg>(mut v: ui.View<Msg>, key: str) -> ui.Group {
     let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
-    v.col(key, ui.Box { w: .Fill, style: st, gap: 8.0, pad: ui.Insets.all(12.0) }) { mut v => body(mut v) }
+    v.open_col(key, ui.Box { w: .Fill, style: st, gap: 8.0, pad: ui.Insets.all(12.0) })
+}
+
+/// Opens a titled group of controls; close it with `v.end(g)`.
+pub fn section_open<Msg>(mut v: ui.View<Msg>, key: str, title: str) -> ui.Group {
+    let g = v.open_col(key, ui.Box { w: .Fill, gap: 6.0 })
+    heading(mut v, "h", title)
+    g
+}
+
+/// A compact button with an SF Symbol and a label.
+pub fn tool_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, disabled: bool, move msg: Msg) {
+    let ink = if disabled { reel.theme.TEXT3 } else { reel.theme.TEXT2 }
+    let st = v.style(ui.Style {
+        radius: 7.0
+        hover_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL)) }
+        pressed_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL_HOVER)) }
+        color: .Some(reel.theme.c(ink))
+        hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
+        font: reel.theme.medium(12.0)
+        inherit_hover: true
+    })
+    v.row(key, ui.Box { h: .Fixed(30.0), w: .Hug, style: st, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+        v.system_symbol("i", symbol, 16.0, 13.0, 1, .StyleInk)
+        v.text("l", label, st)
+    }
+    if !disabled { v.on_click(move msg) }
+}
+
+/// A horizontal progress bar, `ratio` from 0 to 1.
+pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, ratio: f64, width: f32) {
+    let track = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER)), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.ACCENT)), radius: 3.0 })
+    let r = reel.math.clamp01(ratio).to_f32()
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(6.0) }) { mut v =>
+        v.rect("t", ui.Box { w: .Fill, h: .Fill, style: track })
+        v.rect("f", ui.Box { w: .Fixed(width * r + 0.01), h: .Fill, style: fill })
+    }
 }

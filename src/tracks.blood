@@ -1,0 +1,246 @@
+/// The editor's timeline: a ruler, the clip with its trim handles and cuts, the zoom track and
+/// the speed track, all on a source-time axis, with the playhead across them.
+///
+/// Each track sends every pointer gesture to `reel.app` as a `Track` message (one transparent
+/// hit area per track); the app decides what was hit.
+namespace reel.tracks
+
+pub const RULER_H: f32 = 24.0
+pub const CLIP_H: f32 = 48.0
+pub const ZOOM_H: f32 = 34.0
+pub const SPEED_H: f32 = 34.0
+pub const GAP: f32 = 6.0
+
+priv fn x_of(s: reel.app.State, t: f64) -> f32 {
+    let d = s.duration()
+    if d <= 0.0 { return 0.0 }
+    (reel.math.clamp01(t / d) * s.track_width().to_f64()).to_f32()
+}
+
+/// A box at `x` with width `w` on a track `h` points tall.
+priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, w: f32, h: f32, style: ui.StyleId, body: |mut ui.View<reel.app.Msg>| -> ()) {
+    let pass = v.style(ui.Style { blocks_input: false })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), style: pass }) { mut v =>
+        v.spacer("x", .Fixed(if x > 0.0 { x } else { 0.0 } + 0.01), .Fixed(1.0))
+        v.row("b", ui.Box { w: .Fixed(if w > 1.0 { w } else { 1.0 }), h: .Fill, style: style, align: .Center, gap: 4.0, pad: ui.Insets.xy(6.0, 0.0) }) { mut v => body(mut v) }
+    }
+}
+
+priv fn hit(mut v: ui.View<reel.app.Msg>, track: u8) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: st })
+    v.on_drag { ev =>
+        let kind = match ev.kind {
+            .Start => reel.app.DRAG_START
+            .Move => reel.app.DRAG_MOVE
+            .End => reel.app.DRAG_END
+            .Cancel => reel.app.DRAG_CANCEL
+        }
+        .Some(.Track { track, kind, ratio: ev.ratio_x().to_f64(), width: ev.rect.w.to_f64() })
+    }
+}
+
+/// Seconds between ruler labels so they sit at least 70 points apart.
+priv fn tick_step(s: reel.app.State) -> f64 {
+    let d = s.duration()
+    let w = s.track_width().to_f64()
+    let steps: Vec<f64> = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0]
+    for st in steps {
+        if d <= 0.0 || st / d * w >= 70.0 { return st }
+    }
+    1200.0
+}
+
+priv fn ruler(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let bg = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.stack("ruler", ui.Box { w: .Fill, h: .Fixed(RULER_H), style: bg }) { mut v =>
+        let step = tick_step(s)
+        let d = s.duration()
+        let tick = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
+        let minor = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+        let lab = v.style(ui.Style { font: reel.theme.digits(10.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        let n = if d > 0.0 { std.f64.floor(d / step).to_u64() } else { 0 }
+        let pass = v.style(ui.Style { blocks_input: false })
+        for i in 0..n + 1 {
+            let t = i.to_f64() * step
+            let x = x_of(s, t)
+            if x > s.track_width() - 44.0 { continue }
+            v.row("t$i", ui.Box { w: .Fill, h: .Fill, style: pass, align: .End }) { mut v =>
+                v.spacer("x", .Fixed(x + 0.01), .Fixed(1.0))
+                v.col("c", ui.Box { w: .Hug, h: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("l", reel.theme.clock(t, step < 1.0), lab)
+                    v.spacer("f", .Fixed(1.0), .Fill)
+                    v.rect("m", ui.Box { w: .Fixed(1.0), h: .Fixed(6.0), style: tick })
+                }
+            }
+            // A half-way tick.
+            let xm = x_of(s, t + step * 0.5)
+            if t + step * 0.5 < d {
+                v.row("h$i", ui.Box { w: .Fill, h: .Fill, style: pass, align: .End }) { mut v =>
+                    v.spacer("x", .Fixed(xm + 0.01), .Fixed(1.0))
+                    v.rect("m", ui.Box { w: .Fixed(1.0), h: .Fixed(4.0), style: minor })
+                }
+            }
+        }
+        hit(mut v, reel.app.TRACK_RULER)
+    }
+}
+
+priv fn label(mut v: ui.View<reel.app.Msg>, key: str, text: str, style: ui.StyleId) {
+    v.text(key, text, style)
+}
+
+priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    let d = s.duration()
+    let ts = p.edits.trim_start
+    let te = p.trim_end(d)
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    v.stack("clip", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: lane }) { mut v =>
+        let body = v.style(ui.Style {
+            radius: 8.0, border_w: 1.0
+            gradient: .Some(ui.Gradient { from: reel.theme.c(0x3A6AE0), to: reel.theme.c(0x2A52B8), vertical: true })
+            bg: .Some(reel.theme.c(reel.theme.CLIP)), border: .Some(reel.theme.c(reel.theme.CLIP_EDGE))
+        })
+        let x0 = x_of(s, ts)
+        let x1 = x_of(s, te)
+        let lab = v.style(ui.Style { font: reel.theme.medium(11.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.85)) })
+        place(mut v, "body", x0, x1 - x0, CLIP_H, body) { mut v =>
+            v.spacer("l", .Fixed(8.0), .Fixed(1.0))
+            label(mut v, "t", reel.theme.clock(s.out_duration(), true), lab)
+        }
+        // Cut stretches: dark red, struck through.
+        for i in 0..p.edits.cuts.len() {
+            let c = p.edits.cuts[i]
+            let on = s.sel == .Cut { i }
+            let st = v.style(ui.Style {
+                radius: 6.0, border_w: if on { 2.0 } else { 1.0 }
+                bg: .Some(reel.theme.ca(reel.theme.CUT, 0.94)), border: .Some(reel.theme.c(if on { 0xFFFFFF } else { reel.theme.CUT_EDGE }))
+                color: .Some(reel.theme.c(reel.theme.CUT_EDGE))
+            })
+            let a = x_of(s, c.start)
+            let b = x_of(s, c.end)
+            place(mut v, "cut$i", a, b - a, CLIP_H, st) { mut v =>
+                if b - a > 26.0 {
+                    v.spacer("l", .Fill, .Fixed(1.0))
+                    v.system_symbol("i", "scissors", 14.0, 11.0, 1, .StyleInk)
+                    v.spacer("r", .Fill, .Fixed(1.0))
+                }
+            }
+        }
+        // Trimmed-off ends.
+        let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 8.0 })
+        if x0 > 0.5 { place(mut v, "trim0", 0.0, x0, CLIP_H, dim) { mut v => {} } }
+        let w = s.track_width()
+        if x1 < w - 0.5 { place(mut v, "trim1", x1, w - x1, CLIP_H, dim) { mut v => {} } }
+        // Trim handles.
+        let handle = v.style(ui.Style { bg: .Some(reel.theme.c(0xF2F2F5)), radius: 4.0, color: .Some(reel.theme.c(0x2A52B8)) })
+        place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut v => {} }
+        place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut v => {} }
+        hit(mut v, reel.app.TRACK_CLIP)
+    }
+}
+
+priv fn zooms(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    v.stack("zoom", ui.Box { w: .Fill, h: .Fixed(ZOOM_H), style: lane }) { mut v =>
+        for i in 0..p.edits.zooms.len() {
+            let z = p.edits.zooms[i]
+            let on = s.sel == .Zoom { i }
+            let st = v.style(ui.Style {
+                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
+                bg: .Some(reel.theme.c(if on { reel.theme.ZOOM_SEL } else { reel.theme.ZOOM }))
+                border: .Some(reel.theme.c(if on { 0xFFFFFF } else { 0x7A66E0 }))
+                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+            })
+            let a = x_of(s, z.start)
+            let b = x_of(s, z.end)
+            place(mut v, "z$i", a, b - a, ZOOM_H, st) { mut v =>
+                if b - a > 30.0 { v.system_symbol("i", if z.focus is .Cursor { "cursorarrow.motionlines" } else { "scope" }, 14.0, 11.0, 1, .StyleInk) }
+                if b - a > 64.0 { v.text("t", reel.theme.factor(z.scale), st) }
+                if !z.manual && b - a > 110.0 {
+                    let auto = v.style(ui.Style { font: reel.theme.font(10.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.6)) })
+                    v.text("a", "auto", auto)
+                }
+            }
+        }
+        if p.edits.zooms.len() == 0 {
+            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
+                v.text("t", "Drag here to add a zoom", hint)
+            }
+        }
+        hit(mut v, reel.app.TRACK_ZOOM)
+    }
+}
+
+priv fn speeds(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    v.stack("speed", ui.Box { w: .Fill, h: .Fixed(SPEED_H), style: lane }) { mut v =>
+        for i in 0..p.edits.speeds.len() {
+            let z = p.edits.speeds[i]
+            let on = s.sel == .Speed { i }
+            let st = v.style(ui.Style {
+                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
+                bg: .Some(reel.theme.c(if on { reel.theme.SPEED_SEL } else { reel.theme.SPEED }))
+                border: .Some(reel.theme.c(if on { 0xFFFFFF } else { 0xD98A35 }))
+                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+            })
+            let a = x_of(s, z.start)
+            let b = x_of(s, z.end)
+            place(mut v, "s$i", a, b - a, SPEED_H, st) { mut v =>
+                if b - a > 30.0 { v.system_symbol("i", "forward.fill", 14.0, 10.0, 1, .StyleInk) }
+                if b - a > 56.0 { v.text("t", reel.theme.factor(z.speed), st) }
+            }
+        }
+        if p.edits.speeds.len() == 0 {
+            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
+                v.text("t", "Drag here to speed up a stretch", hint)
+            }
+        }
+        hit(mut v, reel.app.TRACK_SPEED)
+    }
+}
+
+priv fn row_label(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, text: str, h: f32) {
+    let st = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)), font: reel.theme.medium(11.0) })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: 6.0, style: st }) { mut v =>
+        v.system_symbol("i", symbol, 16.0, 12.0, 1, .StyleInk)
+        v.text("t", text, st)
+    }
+}
+
+pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
+    v.row("timeline", ui.Box { w: .Fill, h: .Fixed(reel.app.TIMELINE_H), style: panel, gap: 8.0, pad: ui.Insets { left: reel.app.PAD, top: 6.0, right: reel.app.PAD, bottom: 10.0 } }) { mut v =>
+        v.col("labels", ui.Box { w: .Fixed(reel.app.LABEL_W), h: .Fill, gap: GAP }) { mut v =>
+            v.spacer("r", .Fixed(1.0), .Fixed(RULER_H))
+            row_label(mut v, "c", "film", "Clip", CLIP_H)
+            row_label(mut v, "z", "plus.magnifyingglass", "Zoom", ZOOM_H)
+            row_label(mut v, "s", "gauge.with.dots.needle.67percent", "Speed", SPEED_H)
+        }
+        v.stack("area", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("tracks", ui.Box { w: .Fill, h: .Fill, gap: GAP }) { mut v =>
+                ruler(s, mut v)
+                clip(s, mut v)
+                zooms(s, mut v)
+                speeds(s, mut v)
+            }
+            // The playhead.
+            let x = x_of(s, s.t_src)
+            let pass = v.style(ui.Style { blocks_input: false })
+            let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PLAYHEAD)), blocks_input: false })
+            let knob = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PLAYHEAD)), radius: 3.0, blocks_input: false })
+            v.row("ph", ui.Box { w: .Fill, h: .Fill, style: pass }) { mut v =>
+                v.spacer("x", .Fixed(if x > 5.0 { x - 5.0 } else { 0.0 } + 0.01), .Fixed(1.0))
+                v.col("c", ui.Box { w: .Fixed(11.0), h: .Fill, align: .Center, style: pass }) { mut v =>
+                    v.rect("k", ui.Box { w: .Fixed(11.0), h: .Fixed(14.0), style: knob })
+                    v.rect("l", ui.Box { w: .Fixed(2.0), h: .Fill, style: line })
+                }
+            }
+        }
+    }
+}

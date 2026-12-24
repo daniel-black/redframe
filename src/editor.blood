@@ -1,9 +1,159 @@
-/// The editor window: the preview, the inspector and the timeline.
+/// The editor window: a toolbar, the live preview, the inspector, the transport bar and the
+/// timeline, with the export sheet over them while exporting.
 namespace reel.editor
+
+priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(color)) })
+    v.text(key, s, st)
+}
+
+priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(reel.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 84.0, top: 0.0, right: reel.app.PAD, bottom: 0.0 } }) { mut v =>
+        let m = s.doc.rec.meta
+        let title = if m.source_name.len() > 0 { m.source_name.clone() } else { "Recording" }
+        text(mut v, "t", title, 13.5, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+        text(mut v, "d", "  ${m.created}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
+        reel.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0, .Undo)
+        reel.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0, .Redo)
+        v.spacer("s2", .Fill, .Fixed(1.0))
+        if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
+        v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
+        reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
+        reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Tab { i: reel.app.TAB_EXPORT })
+    }
+}
+
+priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let (rw, rh) = s.preview_room()
+    let (pw, ph) = s.preview_size()
+    v.col("stage", ui.Box { w: .Fixed(rw), h: .Fixed(rh), align: .Center, justify: .Center }) { mut v =>
+        let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x08080A)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
+            if s.preview_bound {
+                let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
+                v.image("img", ui.Size { w: pw, h: ph }, ui.ImageId.external(slot))
+            } else {
+                v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                    v.system_symbol("i", "film", 36.0, 28.0, 1, .StyleInk)
+                    text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                }
+            }
+            let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+            v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
+            v.on_click(.TogglePlay)
+        }
+    }
+}
+
+priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    v.row("transport", ui.Box { w: .Fill, h: .Fixed(reel.app.TRANSPORT_H), align: .Center, gap: 4.0, pad: ui.Insets.xy(reel.app.PAD, 0.0) }) { mut v =>
+        reel.widgets.icon_button(mut v, "start", "backward.end.fill", 30.0, false, false, .JumpStart)
+        let play = v.style(ui.Style {
+            radius: 17.0, bg: .Some(reel.theme.c(0xF2F2F5)), hover_bg: .Some(reel.theme.c(0xFFFFFF)), pressed_bg: .Some(reel.theme.c(0xD8D8DE))
+            color: .Some(reel.theme.c(0x111114))
+        })
+        v.stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play }) { mut v =>
+            v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x111114) })
+            }
+        }
+        v.on_click(.TogglePlay)
+        reel.widgets.icon_button(mut v, "end", "forward.end.fill", 30.0, false, false, .JumpEnd)
+        v.spacer("g", .Fixed(8.0), .Fixed(1.0))
+        let t = v.style(ui.Style { font: reel.theme.digits(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+        let t2 = v.style(ui.Style { font: reel.theme.digits(13.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.text("now", reel.theme.clock(s.t_out, true), t)
+        v.text("tot", " / ${reel.theme.clock(s.out_duration(), true)}", t2)
+        v.spacer("s1", .Fill, .Fixed(1.0))
+        reel.widgets.tool_button(mut v, "az", "plus.magnifyingglass", "Zoom", false, .AddZoom)
+        reel.widgets.tool_button(mut v, "sp", "forward", "Speed Up", false, .AddSpeed)
+        reel.widgets.tool_button(mut v, "cut", "scissors", "Cut", false, .AddCut)
+        let sep = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
+        v.rect("sep", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
+        reel.widgets.tool_button(mut v, "auto", "wand.and.stars", "Auto Zoom", false, .AutoZoom)
+        reel.widgets.tool_button(mut v, "idle", "hare", "Speed Up Quiet Parts", false, .SpeedUpIdle)
+        v.spacer("s2", .Fill, .Fixed(1.0))
+        reel.widgets.icon_button(mut v, "del", "trash", 30.0, false, s.sel == .None, .DeleteSel)
+    }
+}
+
+priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if s.export == .Idle { return }
+    let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)) })
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: dim, align: .Center, justify: .Center }) { mut v =>
+        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) })
+        v.col("card", ui.Box { w: .Fixed(380.0), style: card, gap: 12.0, pad: ui.Insets.all(22.0) }) { mut v =>
+            match s.export {
+                .Running => {
+                    text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    reel.widgets.progress(mut v, "p", s.export_progress, 336.0)
+                    v.row("r", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                        let pc = std.f64.round(s.export_progress * 100.0).to_u64()
+                        text(mut v, "pc", "$pc%", 12.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
+                        v.spacer("s", .Fill, .Fixed(1.0))
+                        reel.widgets.button(mut v, "cancel", "Cancel", .Plain, .ExportCancel)
+                    }
+                }
+                .Done => {
+                    v.row("h", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        let ok = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.GOOD)) })
+                        v.col("i", ui.Box { style: ok }) { mut v => v.system_symbol("i", "checkmark.circle.fill", 22.0, 18.0, 1, .StyleInk) }
+                        text(mut v, "t", "Export finished", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    }
+                    let name = s.export_path.split("/").get_cloned(s.export_path.split("/").len() - 1) ?? ""
+                    text(mut v, "p", name, 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+                    v.row("b", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>
+                        reel.widgets.button(mut v, "close", "Done", .Ghost, .DismissExport)
+                        reel.widgets.button(mut v, "reveal", "Show in Finder", .Plain, .RevealExport)
+                        reel.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
+                    }
+                }
+                .Failed => {
+                    text(mut v, "t", "The export failed", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    let st = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+                    v.text_box("e", s.export_error, .Fill, .Hug, st)
+                    v.row("b", ui.Box { w: .Fill, justify: .End }) { mut v =>
+                        reel.widgets.button(mut v, "close", "Close", .Plain, .DismissExport)
+                    }
+                }
+                .Idle => {}
+            }
+        }
+    }
+}
 
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
-    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
-        let _ = s
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            toolbar(s, mut v)
+            v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: reel.app.PAD, pad: ui.Insets { left: reel.app.PAD, top: 0.0, right: reel.app.PAD, bottom: reel.app.PAD } }) { mut v =>
+                preview(s, mut v)
+                reel.inspector.draw(s, mut v)
+            }
+            let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+            v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+            let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
+            v.col("bottom", ui.Box { w: .Fill, style: panel }) { mut v =>
+                transport(s, mut v)
+                reel.tracks.draw(s, mut v)
+            }
+        }
+        export_sheet(s, mut v)
+    }
+    if s.export == .Idle {
+        v.key(.Space, ui.Mods {}, .TogglePlay)
+        v.key(.Left, ui.Mods {}, .Step { frames: -1 })
+        v.key(.Right, ui.Mods {}, .Step { frames: 1 })
+        v.key(.Left, ui.Mods { shift: true }, .Step { frames: -60 })
+        v.key(.Right, ui.Mods { shift: true }, .Step { frames: 60 })
+        v.key(.Delete, ui.Mods {}, .DeleteSel)
+        v.key(.Backspace, ui.Mods {}, .DeleteSel)
+        v.key(.Escape, ui.Mods {}, .Select { sel: .None })
+        v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
+        v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
+        v.key(.Char { ch: 90u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
+        v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, .Export)
     }
 }

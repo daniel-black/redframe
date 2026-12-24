@@ -533,7 +533,7 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
         @"version": @1, @"t0": @(_t0), @"duration": @(stop - _t0),
         @"width": @(self.pixelW), @"height": @(self.pixelH), @"scale": @(self.scale), @"fps": @(self.fps),
         @"mode": self.mode ?: @"display", @"source_name": self.sourceName ?: @"",
-        @"has_system_audio": @(self.systemIn != nil && _gotSystem), @"has_mic": @(self.micIn != nil && _gotMic),
+        @"has_system_audio": (self.systemIn != nil && _gotSystem) ? @YES : @NO, @"has_mic": (self.micIn != nil && _gotMic) ? @YES : @NO,
         @"created": self.created ?: @"", @"cursors": self.cursors.list ?: @[],
     };
     NSData *d = [NSJSONSerialization dataWithJSONObject:meta options:NSJSONWritingPrettyPrinted error:nil];

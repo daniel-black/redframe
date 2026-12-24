@@ -135,10 +135,10 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.col("opts", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
             option_row(mut v, "sys", "speaker.wave.2", "System audio", s.system_audio, .ToggleSystem)
             option_row(mut v, "mic", "mic", "Microphone", s.mic, .ToggleMic)
-            reel.widgets.row_label(mut v, "cd", "Countdown") { mut v =>
+            let g1 = reel.widgets.row_open(mut v, "cd", "Countdown")
                 let labels: Vec<str> = ["Off", "3 s", "5 s"]
                 reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })
-            }
+            v.end(move g1)
         }
         let busy = !(s.phase == .Idle)
         let label = match s.phase {

@@ -65,6 +65,8 @@ pub fn main() -> u8 {
         let fd = reel.native.Native.event_fd()
         let s = reel.app.State {}
         reel.app.init(mut s)
+        let args = std.os.args()
+        reel.app.apply_args(mut s, args)
         let r = ui.app.Runner.open<reel.app.Win, reel.app.Msg>()
         defer r.close()
         r.set_quit_policy(.Explicit)

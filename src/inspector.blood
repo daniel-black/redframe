@@ -1,0 +1,346 @@
+/// The editor's right-hand panel: the selected timeline item, then tabs for the look, the
+/// cursor, the camera, audio and export.
+namespace reel.inspector
+
+const INNER_W: f32 = 284.0
+const SLIDER_W: f32 = 150.0
+
+priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(color)) })
+    v.text(key, s, st)
+}
+
+/// A labelled slider with its value on the right.
+priv fn slider_row(mut v: ui.View<reel.app.Msg>, key: str, label: str, value: f64, lo: f64, hi: f64, shown: str, send: f64 -> reel.app.Msg) {
+    let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+    let val = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, min_h: 30.0 }) { mut v =>
+        v.text_box("l", label, .Fill, .Hug, lab)
+        reel.widgets.slider(mut v, "s", value, lo, hi, SLIDER_W, send)
+        v.text_box("v", shown, .Fixed(38.0), .Hug, val)
+    }
+}
+
+priv fn toggle_row(mut v: ui.View<reel.app.Msg>, key: str, label: str, on: bool, move msg: reel.app.Msg) {
+    let g = reel.widgets.row_open(mut v, key, label)
+    reel.widgets.toggle(mut v, "t", on, move msg)
+    v.end(move g)
+}
+
+priv fn pct(x: f64) -> str {
+    let out: str = ""
+    std.text.push_u64(mut out, std.f64.round(reel.math.max(x, 0.0) * 100.0).to_u64())
+    out.push("%")
+    out
+}
+
+priv fn whole(x: f64) -> str {
+    let out: str = ""
+    std.text.push_u64(mut out, std.f64.round(reel.math.max(x, 0.0)).to_u64())
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// The selected item
+// ---------------------------------------------------------------------------------------------
+
+priv fn span_text(a: f64, b: f64) -> str {
+    "${reel.theme.clock(a, true)} – ${reel.theme.clock(b, true)}  ·  ${reel.theme.one_decimal(b - a)} s"
+}
+
+priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    match s.sel {
+        .None => {}
+        .Zoom { i } => {
+            if i >= p.edits.zooms.len() { return }
+            let z = p.edits.zooms[i]
+            let g1 = reel.widgets.card_open(mut v, "sel")
+                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    text(mut v, "t", "Zoom", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    v.spacer("s", .Fill, .Fixed(1.0))
+                    reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
+                }
+                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                slider_row(mut v, "scale", "Scale", z.scale, 1.1, 4.0, reel.theme.factor(z.scale), { x => .ZoomScale { v: x } })
+                let g2 = reel.widgets.row_open(mut v, "focus", "Focus")
+                    let labels: Vec<str> = ["Cursor", "Fixed"]
+                    let fixed = !(z.focus is .Cursor)
+                    reel.widgets.segments(mut v, "seg", labels, if fixed { 1 } else { 0 }, 150.0, { k => .ZoomFocus { fixed: k == 1 } })
+                v.end(move g2)
+                if z.focus is .Point { x, y } {
+                    // A small map of the recording: drag to choose where the zoom looks.
+                    let a = s.doc.rec.aspect().to_f32()
+                    let pw = INNER_W - 24.0
+                    let ph = pw / (if a > 0.1 { a } else { 1.6 })
+                    let pad = v.style(ui.Style { bg: .Some(reel.theme.c(0x0C0C0F)), radius: 6.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)) })
+                    let dot = v.style(ui.Style { bg: .Some(reel.theme.ca(reel.theme.ACCENT, 0.35)), radius: 3.0, border_w: 2.0, border: .Some(reel.theme.c(0xFFFFFF)), blocks_input: false })
+                    let pass = v.style(ui.Style { blocks_input: false })
+                    let vw = pw / z.scale.to_f32()
+                    let vh = ph / z.scale.to_f32()
+                    let cx = std.f32.clamp(x.to_f32() * pw - vw * 0.5, 0.0, pw - vw)
+                    let cy = std.f32.clamp(y.to_f32() * ph - vh * 0.5, 0.0, ph - vh)
+                    v.stack("map", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: pad }) { mut v =>
+                        v.col("v", ui.Box { w: .Fill, h: .Fill, style: pass }) { mut v =>
+                            v.spacer("y", .Fixed(1.0), .Fixed(cy + 0.01))
+                            v.row("r", ui.Box { w: .Fill, h: .Fixed(vh), style: pass }) { mut v =>
+                                v.spacer("x", .Fixed(cx + 0.01), .Fixed(1.0))
+                                v.rect("d", ui.Box { w: .Fixed(vw), h: .Fixed(vh), style: dot })
+                            }
+                        }
+                        let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+                        v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
+                        v.on_drag { ev =>
+                            if ev.kind is .Cancel { return .None }
+                            .Some(.ZoomPoint { x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64() })
+                        }
+                    }
+                    text(mut v, "mh", "Drag to choose where the zoom looks.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                }
+            v.end(move g1)
+        }
+        .Speed { i } => {
+            if i >= p.edits.speeds.len() { return }
+            let z = p.edits.speeds[i]
+            let g3 = reel.widgets.card_open(mut v, "sel")
+                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    text(mut v, "t", "Speed-up", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    v.spacer("s", .Fill, .Fixed(1.0))
+                    reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
+                }
+                let out_len = (z.end - z.start) / z.speed
+                text(mut v, "r", "${span_text(z.start, z.end)} → ${reel.theme.one_decimal(out_len)} s", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                let labels: Vec<str> = ["1.5×", "2×", "3×", "4×", "8×"]
+                let pick: u64 = 99
+                for k in 0..reel.app.SPEED_CHOICES.len() {
+                    if reel.math.abs(reel.app.SPEED_CHOICES[k] - z.speed) < 0.01 { pick = k }
+                }
+                reel.widgets.segments(mut v, "seg", labels, pick, INNER_W - 24.0, { k => .SpeedValue { v: reel.app.SPEED_CHOICES[std.num.min<u64>(k, 4)] } })
+                slider_row(mut v, "sp", "Speed", z.speed, 1.1, 12.0, reel.theme.factor(z.speed), { x => .SpeedValue { v: x } })
+                if z.speed >= 2.5 { text(mut v, "m", "Audio is muted while sped up this much.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
+            v.end(move g3)
+        }
+        .Cut { i } => {
+            if i >= p.edits.cuts.len() { return }
+            let c = p.edits.cuts[i]
+            let g4 = reel.widgets.card_open(mut v, "sel")
+                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    text(mut v, "t", "Cut", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+                    v.spacer("s", .Fill, .Fixed(1.0))
+                }
+                text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+                reel.widgets.button(mut v, "restore", "Restore This Stretch", .Plain, .DeleteSel)
+            v.end(move g4)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------------------------
+
+priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let l = s.doc.project.look
+    let g5 = reel.widgets.section_open(mut v, "bg", "BACKGROUND")
+        let cols: Vec<ui.GridTrack> = [.Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0)]
+        v.grid("sw", ui.Box { w: .Fill, gap: 8.0 }, cols) { mut v =>
+            for i in 0..reel.project.BACKGROUNDS.len() {
+                let b = reel.project.BACKGROUNDS[i]
+                let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                reel.widgets.swatch(mut v, "b$i", from, to, i == l.background, .Background { i })
+            }
+        }
+        text(mut v, "name", reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name, 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g5)
+    let g6 = reel.widgets.section_open(mut v, "frame", "FRAME")
+        slider_row(mut v, "pad", "Padding", l.padding, 0.0, 0.25, pct(l.padding / 0.25), { x => .Padding { v: x } })
+        slider_row(mut v, "rad", "Corners", l.radius, 0.0, 40.0, whole(l.radius), { x => .Radius { v: x } })
+        slider_row(mut v, "sh", "Shadow", l.shadow, 0.0, 1.0, pct(l.shadow), { x => .Shadow { v: x } })
+    v.end(move g6)
+    let g7 = reel.widgets.section_open(mut v, "aspect", "CANVAS")
+        let labels: Vec<str> = []
+        for a in reel.project.ASPECT_LABELS { labels.push(a.clone()) }
+        reel.widgets.segments(mut v, "seg", labels, l.aspect.index(), INNER_W, { i => .Aspect { i } })
+    v.end(move g7)
+}
+
+priv fn cursor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let c = s.doc.project.cursor
+    let g8 = reel.widgets.section_open(mut v, "cur", "CURSOR")
+        toggle_row(mut v, "show", "Show cursor", c.show, .CursorShow)
+        slider_row(mut v, "size", "Size", c.size, 1.0, 4.0, reel.theme.factor(c.size), { x => .CursorSize { v: x } })
+        slider_row(mut v, "smooth", "Smoothing", c.smoothing, 0.0, 1.0, pct(c.smoothing), { x => .Smoothing { v: x } })
+        toggle_row(mut v, "glide", "Glide between stops", c.glide, .Glide)
+        slider_row(mut v, "blur", "Motion blur", c.blur, 0.0, 1.0, pct(c.blur), { x => .Blur { v: x } })
+        toggle_row(mut v, "idle", "Hide when still", c.hide_idle, .HideIdle)
+    v.end(move g8)
+    let g9 = reel.widgets.section_open(mut v, "clicks", "CLICKS")
+        toggle_row(mut v, "rip", "Click ripples", c.ripples, .Ripples)
+        let g10 = reel.widgets.row_open(mut v, "col", "Ripple color")
+            v.row("dots", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                for i in 0..reel.project.RIPPLE_COLORS.len() {
+                    let on = i == c.ripple_color
+                    let ring = v.style(ui.Style {
+                        radius: 11.0, border_w: 2.0, pad: ui.Insets.all(3.0)
+                        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.RAISED }))
+                        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+                    })
+                    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(reel.project.RIPPLE_COLORS[i])) })
+                    v.col("d$i", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring }) { mut v =>
+                        v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
+                    }
+                    v.on_click(.RippleColor { i })
+                }
+            }
+        v.end(move g10)
+        toggle_row(mut v, "press", "Press effect", c.press, .Press)
+    v.end(move g9)
+}
+
+priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let z = s.doc.project.zoom
+    let g11 = reel.widgets.section_open(mut v, "zoom", "ZOOM")
+        slider_row(mut v, "scale", "New zoom scale", z.scale, 1.25, 4.0, reel.theme.factor(z.scale), { x => .DefaultZoom { v: x } })
+        let g12 = reel.widgets.row_open(mut v, "pace", "Speed")
+            let labels: Vec<str> = ["Slow", "Medium", "Fast"]
+            let i: u64 = match z.pace {
+                .Slow => 0
+                .Medium => 1
+                .Fast => 2
+            }
+            reel.widgets.segments(mut v, "seg", labels, i, 180.0, { k => .Pace { i: k } })
+        v.end(move g12)
+    v.end(move g11)
+    let g13 = reel.widgets.section_open(mut v, "auto", "AUTOMATIC")
+        text(mut v, "t", "Reel zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+        v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            reel.widgets.button(mut v, "az", "Redo Auto Zoom", .Plain, .AutoZoom)
+            reel.widgets.button(mut v, "idle", "Speed Up Quiet Parts", .Plain, .SpeedUpIdle)
+        }
+    v.end(move g13)
+    let n = s.doc.project.edits.zooms.len()
+    if n > 0 {
+        let g14 = reel.widgets.section_open(mut v, "list", "ZOOMS")
+            for i in 0..n {
+                let zz = s.doc.project.edits.zooms[i]
+                let on = s.sel == .Zoom { i }
+                let st = v.style(ui.Style {
+                    radius: 6.0, bg: if on { .Some(reel.theme.c(0x2A2349)) } else { .None }
+                    hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2))
+                })
+                let kind = if zz.manual { "" } else { "  · auto" }
+                v.row("z$i", ui.Box { w: .Fill, h: .Fixed(28.0), style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                    v.text("t", "${reel.theme.clock(zz.start, true)}  ${reel.theme.factor(zz.scale)}$kind", st)
+                }
+                v.on_click(.Select { sel: .Zoom { i } })
+            }
+        v.end(move g14)
+    }
+}
+
+priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let p = s.doc.project
+    let m = s.doc.rec.meta
+    let g15 = reel.widgets.section_open(mut v, "vol", "VOLUME")
+        if !m.has_system_audio && !m.has_mic {
+            text(mut v, "none", "This recording has no audio.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+        if m.has_system_audio {
+            slider_row(mut v, "sys", "System audio", p.system_volume, 0.0, 2.0, pct(p.system_volume), { x => .SystemVolume { v: x } })
+        }
+        if m.has_mic {
+            slider_row(mut v, "mic", "Microphone", p.mic_volume, 0.0, 2.0, pct(p.mic_volume), { x => .MicVolume { v: x } })
+        }
+        text(mut v, "note", "Stretches sped up 2.5× or more play silent.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g15)
+}
+
+priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let o = s.doc.project.output
+    let gif = o.format == .Gif
+    let g16 = reel.widgets.section_open(mut v, "fmt", "FORMAT")
+        let labels: Vec<str> = ["MP4 video", "GIF"]
+        reel.widgets.segments(mut v, "seg", labels, if gif { 1 } else { 0 }, INNER_W, { i => .Format { i } })
+    v.end(move g16)
+    if gif {
+        let g17 = reel.widgets.section_open(mut v, "gw", "WIDTH")
+            let labels: Vec<str> = ["480", "640", "960", "1280"]
+            let pick: u64 = 2
+            for k in 0..reel.project.GIF_WIDTHS.len() { if reel.project.GIF_WIDTHS[k] == o.gif_width { pick = k } }
+            reel.widgets.segments(mut v, "seg", labels, pick, INNER_W, { i => .GifWidth { i } })
+        v.end(move g17)
+        let g18 = reel.widgets.section_open(mut v, "gf", "FRAME RATE")
+            let labels: Vec<str> = ["10 fps", "15 fps", "24 fps"]
+            let pick: u64 = 1
+            for k in 0..reel.app.GIF_FPS_CHOICES.len() { if reel.app.GIF_FPS_CHOICES[k] == o.gif_fps { pick = k } }
+            reel.widgets.segments(mut v, "seg", labels, pick, INNER_W, { i => .GifFps { i } })
+        v.end(move g18)
+    } else {
+        let g19 = reel.widgets.section_open(mut v, "res", "RESOLUTION")
+            let labels: Vec<str> = []
+            for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
+            reel.widgets.segments(mut v, "seg", labels, o.height, INNER_W, { i => .Height { i } })
+        v.end(move g19)
+        let g20 = reel.widgets.section_open(mut v, "fps", "FRAME RATE")
+            let labels: Vec<str> = ["24 fps", "30 fps", "60 fps"]
+            let pick: u64 = 2
+            for k in 0..reel.app.FPS_CHOICES.len() { if reel.app.FPS_CHOICES[k] == o.fps { pick = k } }
+            reel.widgets.segments(mut v, "seg", labels, pick, INNER_W, { i => .Fps { i } })
+        v.end(move g20)
+    }
+    let m = s.doc.rec.meta
+    let (w, h) = if gif {
+        let gw = o.gif_width.to_f64()
+        (reel.project.even(gw), reel.project.even(gw / s.canvas_aspect()))
+    } else {
+        reel.project.canvas_size(s.doc.project.look, m.width, m.height, reel.project.HEIGHTS[std.num.min<u64>(o.height, 4)])
+    }
+    let fps = if gif { o.gif_fps } else { o.fps }
+    let g21 = reel.widgets.card_open(mut v, "sum")
+        text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
+        text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g21)
+    reel.widgets.button_sized(mut v, "go", if gif { "Export GIF" } else { "Export MP4" }, .Primary, .Fill, 38.0, 13.5, .Export)
+}
+
+priv fn tab_button(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, i: u64) {
+    let st = v.style(ui.Style {
+        radius: 7.0
+        bg: if on { .Some(reel.theme.c(reel.theme.CONTROL_HOVER)) } else { .None }
+        hover_bg: .Some(reel.theme.c(if on { reel.theme.CONTROL_HOVER } else { reel.theme.CONTROL }))
+        color: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+        hover_color: .Some(reel.theme.c(reel.theme.TEXT))
+        font: reel.theme.centered(10.0, ui.FACE_MEDIUM)
+        inherit_hover: true
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(46.0), style: st, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+        v.system_symbol("i", symbol, 20.0, 15.0, 1, .StyleInk)
+        v.text("l", label, st)
+    }
+    v.on_click(.Tab { i })
+}
+
+pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 12.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+    v.col("inspector", ui.Box { w: .Fixed(reel.app.INSPECTOR_W), h: .Fill, style: panel }) { mut v =>
+        v.row("tabs", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.all(6.0) }) { mut v =>
+            tab_button(mut v, "t0", "paintpalette", "Look", s.tab == reel.app.TAB_LOOK, reel.app.TAB_LOOK)
+            tab_button(mut v, "t1", "cursorarrow.rays", "Cursor", s.tab == reel.app.TAB_CURSOR, reel.app.TAB_CURSOR)
+            tab_button(mut v, "t2", "plus.magnifyingglass", "Camera", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
+            tab_button(mut v, "t3", "speaker.wave.2", "Audio", s.tab == reel.app.TAB_AUDIO, reel.app.TAB_AUDIO)
+            tab_button(mut v, "t4", "square.and.arrow.up", "Export", s.tab == reel.app.TAB_EXPORT, reel.app.TAB_EXPORT)
+        }
+        reel.widgets.divider(mut v, "div")
+        v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets { left: 16.0, top: 14.0, right: 16.0, bottom: 18.0 } }) { mut v =>
+            selection(s, mut v)
+            match s.tab {
+                0 => look(s, mut v)
+                1 => cursor(s, mut v)
+                2 => camera(s, mut v)
+                3 => audio(s, mut v)
+                _ => export_tab(s, mut v)
+            }
+        }
+    }
+}

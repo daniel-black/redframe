@@ -22,6 +22,8 @@
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
+#define RLOG(...) do { if (getenv("REEL_LOG")) { fprintf(stderr, "reel: " __VA_ARGS__); fputc(10, stderr); } } while (0)
+
 // ---------------------------------------------------------------------------------------------
 // Shared Core Image context
 // ---------------------------------------------------------------------------------------------
@@ -108,16 +110,7 @@ static CIImage *background(NSDictionary *j, double W, double H) {
         [g setValue:rgb(c[i + 1], 0.0) forKey:@"inputColor1"];
         img = [[g.outputImage imageByCroppingToRect:canvas] imageByCompositingOverImage:img];
     }
-    // A whisper of grain hides gradient banding.
-    CIImage *noise = [[CIFilter filterWithName:@"CIRandomGenerator"].outputImage imageByCroppingToRect:canvas];
-    CIFilter *m = [CIFilter filterWithName:@"CIColorMatrix"];
-    [m setValue:noise forKey:kCIInputImageKey];
-    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputRVector"];
-    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputGVector"];
-    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputBVector"];
-    [m setValue:[CIVector vectorWithX:0.035 Y:0 Z:0 W:0] forKey:@"inputAVector"];
-    [m setValue:[CIVector vectorWithX:1 Y:1 Z:1 W:0] forKey:@"inputBiasVector"];
-    return [[m.outputImage imageByCroppingToRect:canvas] imageByCompositingOverImage:img];
+    return img;
 }
 
 static CIImage *rounded(CGRect r, double radius, CIColor *color) {
@@ -614,27 +607,41 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
             Built b = build_composition(asset, pcs.bytes, pcs.length / sizeof(double), sys_vol, mic_vol);
             NSError *err = nil;
-            AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:b.comp error:&err];
-            if (!reader || !b.video) { export_fail(path, err.localizedDescription ?: @"cannot read the recording"); return; }
+            // Video and audio use separate readers, so neither waits for the other.
+            AVAssetReader *vreader = [AVAssetReader assetReaderWithAsset:b.comp error:&err];
+            if (!vreader || !b.video) { export_fail(path, err.localizedDescription ?: @"cannot read the recording"); return; }
             AVAssetReaderTrackOutput *vout = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:b.video
                 outputSettings:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}}];
             vout.alwaysCopiesSampleData = NO;
-            [reader addOutput:vout];
+            [vreader addOutput:vout];
+            if (![vreader startReading]) { export_fail(path, vreader.error.localizedDescription ?: @"cannot read the recording"); return; }
+            AVAssetReader *areader = nil;
             AVAssetReaderAudioMixOutput *aout = nil;
             if (format == 0 && b.audio.count) {
+                areader = [AVAssetReader assetReaderWithAsset:b.comp error:nil];
                 aout = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:b.audio audioSettings:@{
                     AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2,
                     AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO}];
                 aout.audioMix = b.mix;
                 aout.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
-                if ([reader canAddOutput:aout]) [reader addOutput:aout]; else aout = nil;
+                if (areader && [areader canAddOutput:aout]) [areader addOutput:aout]; else { areader = nil; aout = nil; }
+                if (areader && ![areader startReading]) { areader = nil; aout = nil; }
             }
-            if (![reader startReading]) { export_fail(path, reader.error.localizedDescription ?: @"cannot read the recording"); return; }
             const double *spec = specs.bytes;
             size_t W = (size_t)st.W, H = (size_t)st.H;
-            CVPixelBufferRef cur = NULL;
-            CMSampleBufferRef next = [vout copyNextSampleBuffer];
-            BOOL ok = YES;
+            double end = (double)count / fps;
+            __block CVPixelBufferRef cur = NULL;
+            __block CMSampleBufferRef next = [vout copyNextSampleBuffer];
+            // Advances the source to the newest frame at or before output time `t`.
+            void (^advance)(double) = ^(double t) {
+                while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
+                    CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
+                    if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
+                    CFRelease(next);
+                    next = [vout copyNextSampleBuffer];
+                }
+            };
+            __block BOOL ok = YES;
             if (format == 1) {
                 CGImageDestinationRef dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
                     (__bridge CFStringRef)UTTypeGIF.identifier, count, NULL);
@@ -644,13 +651,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                     (id)kCGImagePropertyGIFUnclampedDelayTime: @(1.0 / fps)}};
                 for (size_t i = 0; i < count && ok; i++) {
                     if (atomic_load(&g_export_cancel)) { ok = NO; break; }
-                    double t = (double)i / fps;
-                    while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
-                        CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
-                        if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
-                        CFRelease(next);
-                        next = [vout copyNextSampleBuffer];
-                    }
+                    advance((double)i / fps);
                     @autoreleasepool {
                         CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
                         CGImageRef cg = [ctx() createCGImage:img fromRect:CGRectMake(0, 0, W, H) format:kCIFormatRGBA8 colorSpace:srgb()];
@@ -685,79 +686,84 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 }
                 if (![writer startWriting]) { export_fail(path, writer.error.localizedDescription ?: @"cannot write the video"); return; }
                 [writer startSessionAtSourceTime:kCMTimeZero];
-                CMSampleBufferRef abuf = aout ? [aout copyNextSampleBuffer] : NULL;
-                for (size_t i = 0; i < count && ok; i++) {
-                    if (atomic_load(&g_export_cancel)) { ok = NO; break; }
-                    double t = (double)i / fps;
-                    while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
-                        CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
-                        if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
-                        CFRelease(next);
-                        next = [vout copyNextSampleBuffer];
-                    }
-                    while (!vin.readyForMoreMediaData) {
-                        // Feed audio while the video encoder is busy, so neither input stalls the other.
-                        if (ain && abuf && ain.readyForMoreMediaData) {
-                            [ain appendSampleBuffer:abuf];
-                            CFRelease(abuf);
-                            abuf = [aout copyNextSampleBuffer];
-                        } else {
-                            usleep(1000);
+                // Each input pulls data when the writer wants it, on its own queue.
+                dispatch_group_t group = dispatch_group_create();
+                dispatch_group_enter(group);
+                __block size_t i = 0;
+                __block BOOL vdone = NO;
+                [vin requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.video", DISPATCH_QUEUE_SERIAL) usingBlock:^{
+                    while (!vdone && vin.readyForMoreMediaData) {
+                        BOOL stop = i >= count || atomic_load(&g_export_cancel) || writer.status == AVAssetWriterStatusFailed;
+                        if (!stop) {
+                            @autoreleasepool {
+                                advance((double)i / fps);
+                                CVPixelBufferRef pb = NULL;
+                                CVPixelBufferPoolCreatePixelBuffer(NULL, ad.pixelBufferPool, &pb);
+                                if (pb) {
+                                    CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
+                                    [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, W, H) colorSpace:srgb()];
+                                    if (![ad appendPixelBuffer:pb withPresentationTime:CMTimeMake((int64_t)i, (int32_t)fps)]) ok = NO;
+                                    CVPixelBufferRelease(pb);
+                                } else {
+                                    ok = NO;
+                                }
+                            }
+                            i++;
+                            atomic_store(&g_export_progress, (double)i / MAX(count, 1) * 0.98);
+                            if (!ok) stop = YES;
                         }
-                        if (writer.status == AVAssetWriterStatusFailed) break;
+                        if (stop) {
+                            if (i < count) ok = NO;
+                            vdone = YES;
+                            [vin markAsFinished];
+                            dispatch_group_leave(group);
+                        }
                     }
-                    if (writer.status == AVAssetWriterStatusFailed) { ok = NO; break; }
-                    @autoreleasepool {
-                        CVPixelBufferRef pb = NULL;
-                        CVPixelBufferPoolCreatePixelBuffer(NULL, ad.pixelBufferPool, &pb);
-                        if (!pb) { ok = NO; break; }
-                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
-                        [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, W, H) colorSpace:srgb()];
-                        if (![ad appendPixelBuffer:pb withPresentationTime:CMTimeMake((int64_t)i, (int32_t)fps)]) ok = NO;
-                        CVPixelBufferRelease(pb);
-                    }
-                    // Keep audio up to half a second ahead of the video.
-                    while (ain && abuf && ain.readyForMoreMediaData &&
-                           CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(abuf)) < t + 0.5) {
-                        [ain appendSampleBuffer:abuf];
-                        CFRelease(abuf);
-                        abuf = [aout copyNextSampleBuffer];
-                    }
-                    atomic_store(&g_export_progress, (double)(i + 1) / MAX(count, 1) * 0.98);
+                }];
+                if (ain) {
+                    dispatch_group_enter(group);
+                    __block BOOL adone = NO;
+                    [ain requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.audio", DISPATCH_QUEUE_SERIAL) usingBlock:^{
+                        while (!adone && ain.readyForMoreMediaData) {
+                            CMSampleBufferRef buf = atomic_load(&g_export_cancel) ? NULL : [aout copyNextSampleBuffer];
+                            BOOL past = buf && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buf)) >= end;
+                            if (buf && !past) {
+                                if (![ain appendSampleBuffer:buf]) past = YES;
+                            }
+                            if (buf) CFRelease(buf);
+                            if (!buf || past) {
+                                adone = YES;
+                                [ain markAsFinished];
+                                dispatch_group_leave(group);
+                            }
+                        }
+                    }];
                 }
-                double end = (double)count / fps;
-                while (ok && ain && abuf) {
-                    if (CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(abuf)) >= end) break;
-                    if (ain.readyForMoreMediaData) {
-                        [ain appendSampleBuffer:abuf];
-                        CFRelease(abuf);
-                        abuf = [aout copyNextSampleBuffer];
-                    } else {
-                        usleep(1000);
-                    }
-                }
-                if (abuf) CFRelease(abuf);
-                [vin markAsFinished];
-                [ain markAsFinished];
-                if (ok) {
+                dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+                RLOG("inputs done ok=%d frames=%zu/%zu status=%ld", ok, i, count, (long)writer.status);
+                if (ok && !atomic_load(&g_export_cancel) && writer.status != AVAssetWriterStatusFailed) {
                     [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(end, 600000)];
                     dispatch_semaphore_t done = dispatch_semaphore_create(0);
                     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
                     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-                    if (writer.status != AVAssetWriterStatusCompleted) {
-                        if (next) CFRelease(next);
-                        if (cur) CVPixelBufferRelease(cur);
-                        [reader cancelReading];
-                        export_fail(path, writer.error.localizedDescription ?: @"the video could not be saved");
-                        return;
-                    }
+                    if (writer.status != AVAssetWriterStatusCompleted) ok = NO;
                 } else {
+                    ok = NO;
                     [writer cancelWriting];
+                }
+                if (!ok && !atomic_load(&g_export_cancel)) {
+                    if (next) CFRelease(next);
+                    if (cur) CVPixelBufferRelease(cur);
+                    [vreader cancelReading];
+                    [areader cancelReading];
+                    export_fail(path, writer.error.localizedDescription ?: @"the video could not be saved");
+                    return;
                 }
             }
             if (next) CFRelease(next);
             if (cur) CVPixelBufferRelease(cur);
-            [reader cancelReading];
+            [vreader cancelReading];
+            [areader cancelReading];
             if (!ok) {
                 BOOL cancelled = atomic_load(&g_export_cancel);
                 [[NSFileManager defaultManager] removeItemAtPath:path error:nil];

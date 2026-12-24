@@ -153,7 +153,7 @@ pub const PAD: f32 = 14.0
 pub const TOOLBAR_H: f32 = 50.0
 pub const INSPECTOR_W: f32 = 316.0
 pub const TRANSPORT_H: f32 = 46.0
-pub const TIMELINE_H: f32 = 158.0
+pub const TIMELINE_H: f32 = 180.0
 pub const LABEL_W: f32 = 58.0
 
 pub struct State {
@@ -174,6 +174,11 @@ pub struct State {
     pub count_left: u64 = 0
     pub elapsed: f64 = 0.0
     pub screen: Vec<f64> = [0.0, 0.0, 1440.0, 900.0]
+    /// Host time to stop a recording started by `--record` (0 = none).
+    pub auto_stop: f64 = 0.0
+    pub auto_secs: f64 = 0.0
+    /// Export as soon as the editor opens (`--export`).
+    pub auto_export: bool = false
     // Library
     pub library_root: str = ""
     pub library: Vec<reel.store.Item> = []
@@ -266,7 +271,7 @@ pub fn State.canvas_aspect(s: State) -> f64 {
 /// The room the preview has in the editor, in points.
 pub fn State.preview_room(s: State) -> (f32, f32) {
     let w = s.ed_w - INSPECTOR_W - PAD * 3.0
-    let h = s.ed_h - TOOLBAR_H - TRANSPORT_H - TIMELINE_H - PAD * 3.0
+    let h = s.ed_h - TOOLBAR_H - TRANSPORT_H - TIMELINE_H - PAD - 1.0
     (if w > 80.0 { w } else { 80.0 }, if h > 60.0 { h } else { 60.0 })
 }
 
@@ -737,11 +742,16 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.phase == .PickingArea { s.phase = .Idle }
     } else if name == "rec-started" {
         if s.phase == .Starting { s.phase = .Recording }
+        if s.auto_secs > 0.0 {
+            s.auto_stop = now() + s.auto_secs
+            s.auto_secs = 0.0
+        }
     } else if name == "rec-done" {
         s.phase = .Idle
         s.refresh_library()
         s.open_doc(arg)
         reel.native.Native.activate()
+        if s.auto_export && s.has_doc { start_export(mut s) }
     } else if name == "rec-discarded" {
         s.phase = .Idle
         s.refresh_library()
@@ -867,6 +877,41 @@ pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if scr[2] > 0.0 { s.screen = scr }
 }
 
+/// Development and scripting flags: `--record SECONDS` records the main display without a
+/// countdown, `--open DIR` opens a recording, `--export` exports it right away.
+pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Native } {
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--record" && i + 1 < args.len() {
+            let secs = std.num.parse_f64(args[i + 1]) ?? 5.0
+            s.mode = 0
+            s.countdown = 0
+            if reel.native.Native.screen_access(0) == 1 {
+                start_capture(mut s)
+                s.auto_secs = secs
+            } else {
+                s.error = "Reel needs Screen Recording permission."
+            }
+            i += 1
+        } else if a == "--open" && i + 1 < args.len() {
+            s.open_doc(args[i + 1])
+            i += 1
+        } else if a == "--export" {
+            s.auto_export = true
+        } else if a == "--play" {
+            if s.has_doc {
+                reel.native.Native.player_play(1.0)
+                s.playing = true
+            }
+        } else if a == "--mic" {
+            s.mic = true
+        }
+        i += 1
+    }
+    if s.auto_export && s.has_doc { start_export(mut s) }
+}
+
 pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
     match msg {
         .Wake => {
@@ -886,7 +931,13 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                     s.count_left = std.f64.ceil(left).to_u64()
                 }
             }
-            if s.phase == .Recording { s.elapsed = reel.native.Native.record_elapsed() }
+            if s.phase == .Recording {
+                s.elapsed = reel.native.Native.record_elapsed()
+                if s.auto_stop > 0.0 && t >= s.auto_stop {
+                    s.auto_stop = 0.0
+                    stop_record(mut s, false)
+                }
+            }
             if s.has_doc {
                 if s.playing {
                     s.t_out = reel.native.Native.player_time()

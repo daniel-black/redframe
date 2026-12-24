@@ -257,8 +257,52 @@ priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
+/// The search field.
+pub fn search_id() -> ui.Id { ui.key("root").child("lib").child("bar").child("search").child("fs").child("f") }
+
+/// The day group container a card sits in: one per day group when the library is in date order,
+/// else one for all.
+pub fn group_key(s: reel.app.State, i: u64) -> str {
+    let g = group_of(s, i)
+    if g == NO_GROUP { "all" } else { "day$g" }
+}
+
+/// No day groups: sorted by name, or the date is not known yet.
+const NO_GROUP: u64 = 99
+
+/// A card's day group (reel.library.DAY_*), or NO_GROUP.
+priv fn group_of(s: reel.app.State, i: u64) -> u64 {
+    if s.settings.library_sort == reel.library.SORT_NAME || s.today.len() == 0 { return NO_GROUP }
+    let created = if s.library.get_view(i) is .Some(it) { it.created.clone() } else { "" }
+    reel.library.day_group(created, s.today)
+}
+
+/// A library card's node.
+pub fn card_id(s: reel.app.State, i: u64) -> ui.Id {
+    let still = if s.library.get_view(i) is .Some(it) { it.still } else { false }
+    let section = if still { "shots" } else { "recs" }
+    ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child("g").child("it$i")
+}
+
+/// The text field that replaces a card's title while it is renamed.
+pub fn rename_id(s: reel.app.State, i: u64) -> ui.Id { card_id(s, i).child("meta").child("txt").child("nm") }
+
+/// True when keyboard focus is on the card or on one of its controls.
+priv fn focus_within(focus: ui.Id, card: ui.Id) -> bool {
+    if focus.is_none() { return false }
+    if focus == card { return true }
+    let m = card.child("meta")
+    for k in ["cp", "rn", "rv", "tr"] { if focus == m.child(k) { return true } }
+    focus == m.child("txt").child("a")
+}
+
 priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     let it = s.library[i]
+    // The buttons show only while the pointer is over the card or it has keyboard focus, so the
+    // title and date get the full width the rest of the time.
+    let id = v.scope_id().child("it$i")
+    let renaming = s.renaming.len() > 0 && s.renaming == it.dir
+    let show_actions = !renaming && (v.hover_within(id) || focus_within(s.home_focus, id))
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
     let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
         v.on_click(.OpenItem { i })
@@ -281,18 +325,40 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
         }
         v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
             v.col("txt", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
-                let title = if it.source.len() > 0 { it.source.clone() } else { "Recording" }
-                v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                if renaming {
+                    let fst = v.style(ui.Style {
+                        bg: .Some(reel.theme.c(reel.theme.BG)), radius: 4.0, border_w: 1.0
+                        border: .Some(reel.theme.c(reel.theme.ACCENT))
+                        color: .Some(reel.theme.c(reel.theme.TEXT))
+                        font: reel.theme.medium(12.0)
+                        pad: ui.Insets.xy(3.0, 0.0)
+                    })
+                    v.field("nm", "Name", s.rename_text, ui.FieldSpec { w: .Fill, h: .Fixed(16.0), font: .Some(reel.theme.medium(12.0)), style: fst }, { move value => .RenameText { value } })
+                    v.on_key(.Enter, ui.Mods {}, .RenameSave)
+                    v.on_key(.Escape, ui.Mods {}, .RenameCancel)
+                } else {
+                    let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+                    v.text_box("a", reel.library.label(it), .Fill, .Fixed(16.0), t)
+                    // A double-click on the title renames; a single click on it does nothing, so
+                    // the first click of a double-click does not open the item.
+                    v.on_input { move e => match e.kind {
+                        .Down { button: .Left, clicks } => if clicks >= 2 { .Send(.RenameItem { i }) } else { .Take }
+                        _ => .Pass
+                    } }
+                }
                 let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-                v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Fixed(14.0), d)
+                let when = if it.created.len() > 0 { reel.library.friendly(it.created, s.today) } else { it.name.clone() }
+                v.text_box("b", when, .Fill, .Fixed(14.0), d)
             }
-            if it.still {
-                let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
-                reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
+            if show_actions {
+                if it.still {
+                    let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
+                    reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
+                }
+                reel.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
+                reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
+                reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
             }
-            reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
-            reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
         }
     v.end(move cg4)
 }
@@ -304,10 +370,16 @@ pub fn library_columns(home_w: f32) -> u64 {
     if n < 1.0 { 1 } else { n.to_u64() }
 }
 
-/// One library section: a heading with a count, then a grid of cards.
+/// The items of one kind that match the search, in the chosen order.
+priv fn shown_items(s: reel.app.State, still: bool) -> Vec<u64> {
+    reel.library.order(s.library, still, s.search, s.settings.library_sort)
+}
+
+/// One library section: a heading with a count, then the cards in a grid for each day group
+/// (with a small subheading), or in one grid when sorted by name.
 priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, title: str, one: str, many: str, still: bool) {
-    let n: u64 = 0
-    for it in s.library { if it.still == still { n += 1 } }
+    let items = shown_items(s, still)
+    let n = items.len()
     if n == 0 { return }
     v.col(key, ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
         v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
@@ -317,18 +389,68 @@ priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: st
         }
         let cols: Vec<ui.GridTrack> = []
         for _ in 0..library_columns(s.home_w) { cols.push(.Fixed(THUMB_W + 12.0)) }
-        v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
-            for i in 0..s.library.len() {
-                if s.library[i].still == still { library_card(s, mut v, i) }
+        // The items come in date order, so each day group is one run of them.
+        let k: u64 = 0
+        while k < n {
+            let group = group_of(s, items[k])
+            let end = k
+            while end < n && group_of(s, items[end]) == group { end += 1 }
+            v.col(group_key(s, items[k]), ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                if group != NO_GROUP {
+                    text(mut v, "h", reel.library.day_label(group), 11.5, ui.FACE_SEMIBOLD, reel.theme.TEXT3)
+                }
+                v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
+                    for j in k..end { library_card(s, mut v, items[j]) }
+                }
+            }
+            k = end
+        }
+    }
+}
+
+/// The search field and the sort order, above the library.
+priv fn search_bar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        let box = v.style(ui.Style {
+            bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 7.0, border_w: 1.0
+            border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE))
+            color: .Some(reel.theme.c(reel.theme.TEXT3))
+        })
+        v.row("search", ui.Box { w: .Fill, h: .Fixed(28.0), style: box, align: .Center, gap: 6.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.system_symbol("i", "magnifyingglass", 16.0, 12.0, 1, .StyleInk)
+            v.stack("fs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if s.search.len() == 0 {
+                    v.col("ph", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                        text(mut v, "t", "Search", 12.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                    }
+                }
+                let fst = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT)), font: reel.theme.font(12.5) })
+                v.field("f", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, font: .Some(reel.theme.font(12.5)), style: fst }, { move value => .SearchText { value } })
+                v.on_key(.Escape, ui.Mods {}, .SearchClear)
+            }
+            if s.search.len() > 0 {
+                reel.widgets.icon_button(mut v, "clear", "xmark.circle.fill", 20.0, false, false, .SearchClear)
             }
         }
+        let labels: Vec<str> = ["Newest", "Oldest", "Name"]
+        reel.widgets.segments(mut v, "sort", labels, s.settings.library_sort, 186.0, { i => .SetSort { i } })
     }
 }
 
 priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
+        if s.library.len() > 0 { search_bar(s, mut v) }
         banner(s, mut v)
         trash_toast(s, mut v)
+        if s.library.len() > 0 && shown_items(s, false).len() == 0 && shown_items(s, true).len() == 0 {
+            let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            v.col("nomatch", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
+                v.system_symbol("i", "magnifyingglass", 40.0, 28.0, 1, .StyleInk)
+                text(mut v, "a", "No matches", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT2)
+                text(mut v, "b", "No recording or screenshot has “${s.search.trim()}” in its name.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            }
+            return
+        }
         if s.library.len() == 0 {
             let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
@@ -347,6 +469,10 @@ priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+    // ⌘F goes to the search field; Esc clears the search from anywhere in the window (the
+    // field and the rename field handle their own Esc first).
+    v.key(.Char { ch: 102u32 }, ui.Mods { cmd: true }, .SearchFocus)
+    if s.search.len() > 0 && s.renaming.len() == 0 { v.key(.Escape, ui.Mods {}, .SearchClear) }
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
         side(s, mut v)
         library(s, mut v)

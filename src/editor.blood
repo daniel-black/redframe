@@ -10,9 +10,8 @@ priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8
 priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.row("bar", ui.Box { w: .Fill, h: .Fixed(reel.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 84.0, top: 0.0, right: reel.app.PAD, bottom: 0.0 } }) { mut v =>
         let m = s.doc.rec.meta
-        let title = if m.source_name.len() > 0 { m.source_name.clone() } else { "Recording" }
-        text(mut v, "t", title, 13.5, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-        text(mut v, "d", "  ${m.created}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+        text(mut v, "d", "  ${reel.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
         reel.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
         reel.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)

@@ -1,0 +1,436 @@
+/// A fake of the native layer for state-flow tests: it records every call by name, returns
+/// settable results and feeds queued events.
+namespace reel.fake
+
+pub struct FakeState {
+    pub calls: Vec<str> = []
+    pub events: Vec<str> = []
+    pub fail_open: bool = false
+    pub fail_record: bool = false
+    pub now: f64 = 1000.0
+    pub duration: f64 = 10.0
+}
+
+/// Steers the fake.
+pub service FakeCtrl {
+    fn push_event(line: str)
+    fn set_fail_open(on: bool)
+    fn set_fail_record(on: bool)
+    fn advance(secs: f64)
+    fn calls() -> Vec<str>
+    fn clear_calls()
+}
+
+priv fn put(b: [u8], mut buf: [u8]) -> u64 {
+    let n = std.num.min<u64>(b.len(), buf.len())
+    for k in 0..n { buf[k] = b[k] }
+    n
+}
+
+pub layer Native.Fake: reel.native.Native, FakeCtrl {
+    let state: std.sync.Shared<std.sync.Mutex<FakeState>> = std.sync.Shared.new_mutex<FakeState>(FakeState {})
+
+    fn push_event(line: str) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.events.push(line.clone()) })
+    }
+    fn set_fail_open(on: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.fail_open = on })
+    }
+    fn set_fail_record(on: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.fail_record = on })
+    }
+    fn advance(secs: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.now = st.now + secs })
+    }
+    fn calls() -> Vec<str> {
+        std.sync.Shared.with_mutex<FakeState, Vec<str>>(state, |mut st: FakeState| -> Vec<str> { st.calls.clone() })
+    }
+    fn clear_calls() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls = [] })
+    }
+
+    fn event_fd() -> i32 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("event_fd") })
+        0i32
+    }
+    fn event_next(mut buf: [u8]) -> u64 {
+        let line = std.sync.Shared.with_mutex<FakeState, str>(state, |mut st: FakeState| -> str {
+            if st.events.len() == 0 { return "" }
+            let l = st.events[0].clone()
+            st.events.drop_front(1u64)
+            l
+        })
+        put(line, mut buf)
+    }
+    fn screen_access(request: u64) -> u64 {
+        1
+    }
+    fn mic_access(request: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("mic_access ${request}") })
+        1
+    }
+    fn open_privacy(which: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_privacy ${which}") })
+    }
+    fn sources_refresh() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("sources_refresh") })
+    }
+    fn sources_json(mut buf: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("sources_json ${std.text.from_utf8_lossy(buf)}") })
+        1
+    }
+    fn record_start(config: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("record_start"); if st.fail_record { 0 } else { 1 } })
+    }
+    fn record_stop(discard: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("record_stop ${discard}") })
+    }
+    fn record_elapsed() -> f64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("record_elapsed") })
+        0.0
+    }
+    fn hotkey(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("hotkey ${on}") })
+    }
+    fn pick_area() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pick_area") })
+    }
+    fn still_capture(config: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_capture ${std.text.from_utf8_lossy(config)}") })
+        1
+    }
+    fn shot_hotkeys(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("shot_hotkeys ${on}") })
+    }
+    fn still_open(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("still_open"); if st.fail_open { 0 } else { 1 } })
+    }
+    fn still_close() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_close") })
+    }
+    fn still_export(src: [u8], style: [u8], out: [u8], clipboard: u64, scale: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_export ${std.text.from_utf8_lossy(src)}") })
+        1
+    }
+    fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("frame_export") })
+        1
+    }
+    fn reveal(path: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("reveal ${std.text.from_utf8_lossy(path)}") })
+    }
+    fn open_file(path: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_file ${std.text.from_utf8_lossy(path)}") })
+    }
+    fn trash(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("trash ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+    fn activate() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("activate") })
+    }
+    fn selftest() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("selftest") })
+    }
+    fn set_tooltips(title: [u8], spec: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("set_tooltips ${std.text.from_utf8_lossy(title)}") })
+    }
+    fn style_panel(title: [u8], radius: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("style_panel ${std.text.from_utf8_lossy(title)}") })
+        1
+    }
+    fn log(line: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("log ${std.text.from_utf8_lossy(line)}") })
+    }
+    fn host_now() -> f64 {
+        std.sync.Shared.with_mutex<FakeState, f64>(state, |mut st: FakeState| -> f64 { st.now })
+    }
+    fn main_screen(mut out: [f64]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("main_screen") })
+    }
+    fn set_accessory(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("set_accessory ${on}") })
+    }
+    fn library_dir(mut buf: [u8]) -> u64 {
+        put("/lib", mut buf)
+    }
+    fn new_recording_dir(mut buf: [u8]) -> u64 {
+        put("/lib/new", mut buf)
+    }
+    fn thumb(path: [u8], w: u64, h: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("thumb ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+    fn media_open(path: [u8], mut info: [f64]) -> u64 {
+        let d = std.sync.Shared.with_mutex<FakeState, f64>(state, |mut st: FakeState| -> f64 { st.duration })
+        if info.len() > 0 { info[0] = d }
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 {
+            st.calls.push("media_open")
+            if st.fail_open { return 0 }
+            1
+        })
+    }
+    fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline") })
+        1
+    }
+    fn preview_style(json: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_style ${std.text.from_utf8_lossy(json)}") })
+        1
+    }
+    fn preview_render(t: f64, spec: [f64]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_render") })
+        1
+    }
+    fn preview_ready() -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_ready") })
+        1
+    }
+    fn player_play(rate: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_play") })
+    }
+    fn player_pause() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_pause") })
+    }
+    fn player_playing() -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_playing") })
+        1
+    }
+    fn player_seek(t: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_seek") })
+    }
+    fn player_time() -> f64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_time") })
+        0.0
+    }
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_start ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+    fn export_progress() -> f64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_progress") })
+        0.0
+    }
+    fn export_cancel() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_cancel") })
+    }
+    fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("image_rgba ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// State-flow tests: reel.app.on with an in-memory disk and the fake native layer.
+// ---------------------------------------------------------------------------------------------
+
+priv fn write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn mkdir(path: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.make_dir_all(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// A recording folder with a meta.json and no project.
+priv fn make_rec(dir: str) needs { std.sys.Fs } {
+    mkdir(dir)
+    write(std.path.join(dir, "meta.json"), "{\"width\":1920,\"height\":1080,\"duration\":10}")
+}
+
+priv fn make_still(dir: str) needs { std.sys.Fs } {
+    mkdir(dir)
+    write(std.path.join(dir, "meta.json"), "{\"kind\":\"still\",\"width\":1000,\"height\":800}")
+}
+
+priv fn send(mut s: reel.app.State, move msg: reel.app.Msg) needs { std.sys.Fs, reel.native.Native } {
+    let c = ui.Cmds.new<reel.app.Msg>()
+    reel.app.on(mut s, msg, mut c)
+}
+
+/// Delivers one native event line.
+priv fn event(mut s: reel.app.State, line: str) needs { std.sys.Fs, reel.native.Native, FakeCtrl } {
+    FakeCtrl.push_event(line)
+    send(mut s, .Wake)
+}
+
+priv fn called(name: str) -> bool needs { FakeCtrl } {
+    for c in FakeCtrl.calls() { if c == name || c.starts_with("$name ") { return true } }
+    false
+}
+
+test "the fake opens a recording" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        assert s.has_doc && s.home_hidden
+        assert called("media_open")
+    }
+}
+
+test "a failed open shows Home with the error" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        FakeCtrl.set_fail_open(true)
+        let s = reel.app.State {}
+        s.home_hidden = true
+        s.open_doc("/lib/a")
+        assert !s.has_doc && !s.home_hidden && s.error.len() > 0
+        s.open_doc("/lib/missing")
+        assert !s.home_hidden
+    }
+}
+
+test "trashing the open screenshot from the panel shows Home" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        assert s.has_doc && s.home_hidden
+        s.shot_dir = "/lib/s"
+        send(mut s, .ShotTrash)
+        assert !s.has_doc && !s.home_hidden && called("trash")
+    }
+}
+
+test "closing the editor cancels its export, and late export events are ignored" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/a")
+        send(mut s, .Export)
+        assert s.export == .Running
+        send(mut s, .EditorClosed)
+        assert called("export_cancel") && s.export == .Idle
+        event(mut s, "export-done /lib/Exports/a.mp4")
+        assert s.export == .Idle
+    }
+}
+
+test "the stop shortcut cancels the countdown" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.countdown = 1
+        send(mut s, .Record)
+        assert s.phase == .Countdown && called("hotkey 1")
+        FakeCtrl.clear_calls()
+        event(mut s, "hotkey")
+        assert s.phase == .Idle && called("hotkey 0") && !called("record_start")
+    }
+}
+
+test "a recording that failed midway opens its saved part with a note" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = reel.app.State {}
+        s.phase = .Recording
+        event(mut s, "rec-error the window closed")
+        assert s.phase == .Idle
+        event(mut s, "rec-done /lib/r")
+        assert s.has_doc && s.notice.contains("stopped early") && s.rec_error.len() == 0
+    }
+}
+
+test "an unreadable project is kept as a backup, not overwritten silently" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        write("/lib/a/project.json", "{\"look\": {\"background\": \"oops\"")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        assert s.has_doc && s.notice.contains("project.json.bak")
+        let bak = std.sys.Fs.read_text("/lib/a/project.json.bak")?
+        assert bak.contains("oops")
+    }
+}
+
+priv fn track(mut s: reel.app.State, kind: u8, t: f64) needs { std.sys.Fs, reel.native.Native } {
+    send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind, ratio: t / 10.0, width: 1000.0 })
+}
+
+test "a new zoom's edge follows the pointer, and a cancelled drag takes it back" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        s.doc.project.edits.zooms = []
+        track(mut s, reel.app.DRAG_START, 2.0)
+        track(mut s, reel.app.DRAG_MOVE, 3.0)
+        assert s.doc.project.edits.zooms.len() == 1
+        track(mut s, reel.app.DRAG_MOVE, 4.0)
+        let z = s.doc.project.edits.zooms[0]
+        assert reel.math.abs(z.start - 2.0) < 1e-6 && reel.math.abs(z.end - 4.0) < 1e-6
+        track(mut s, reel.app.DRAG_CANCEL, 4.0)
+        assert s.doc.project.edits.zooms.len() == 0 && s.drag is .None
+    }
+}
+
+test "a tiny drag inside no room makes no zoom and no undo step" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        s.doc.project.edits.zooms = [reel.camera.Zoom { start: 2.1, end: 5.0, scale: 2.0 }]
+        track(mut s, reel.app.DRAG_START, 2.0)
+        track(mut s, reel.app.DRAG_MOVE, 3.0)
+        track(mut s, reel.app.DRAG_END, 3.0)
+        assert s.doc.project.edits.zooms.len() == 1 && s.undo.len() == 0
+    }
+}
+
+test "crop: undo and export wait, and closing mid-crop keeps the old crop" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/s")
+        send(mut s, .CropBegin)
+        send(mut s, .CropDrag { kind: reel.app.DRAG_START, x: 0.0, y: 0.0, w: 500.0, h: 400.0 })
+        send(mut s, .CropDrag { kind: reel.app.DRAG_MOVE, x: 0.5, y: 0.5, w: 500.0, h: 400.0 })
+        assert !s.doc.project.crop.is_full()
+        FakeCtrl.clear_calls()
+        send(mut s, .Export)
+        assert !called("still_export")
+        send(mut s, .EditorClosed)
+        let text = std.sys.Fs.read_text("/lib/s/project.json")?
+        let p: reel.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => reel.project.Project { crop: reel.crop.Crop { w: 0.5 } } }
+        assert p.crop.is_full()
+    }
+}
+
+test "speeding up quiet parts clears the selection and adds no empty undo step" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        s.sel = .Speed { i: 0 }
+        send(mut s, .SpeedUpIdle)
+        assert s.sel is .None
+        // The second run and an auto zoom with no input change nothing: no new undo steps.
+        let n = s.undo.len()
+        s.redo.push("x")
+        send(mut s, .SpeedUpIdle)
+        send(mut s, .AutoZoom)
+        assert s.undo.len() == n && s.redo.len() == 1
+    }
+}
+
+test "discarding a recording takes a second click" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.phase = .Recording
+        send(mut s, .DiscardRecording)
+        assert s.phase == .Recording && !called("record_stop")
+        send(mut s, .DiscardRecording)
+        assert called("record_stop 1") && s.phase == .Idle
+    }
+}
+
+test "a taken shortcut says which keys" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        event(mut s, "hotkey-error 4")
+        assert s.error.contains("⌥⇧4")
+    }
+}

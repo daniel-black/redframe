@@ -96,6 +96,8 @@ pub struct Doc {
     pub dir: str
     pub rec: reel.rec.Recording
     pub project: reel.project.Project
+    /// The saved project could not be read; it was copied to project.json.bak.
+    pub damaged: bool = false
 }
 
 /// Loads the recording in `dir`. A missing project gets the defaults plus automatic zooms.
@@ -115,16 +117,24 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
     // A new recording has no project yet.
     let ptext = read_optional(std.path.join(dir, "project.json")) ?? ""
 
+    let damaged = false
     let project: reel.project.Project = if ptext.len() == 0 {
         reel.project.Project {}
     } else {
-        try { std.json.decode(ptext)? } catch { std.json.Bad { .. } => reel.project.Project {} }
+        try { std.json.decode(ptext)? } catch {
+            std.json.Bad { .. } => {
+                // Keep the unreadable edits before anything saves over them.
+                damaged = true
+                let _ = try { std.sys.write_text(std.path.join(dir, "project.json.bak"), ptext)?; true } catch { std.sys.IoError { .. } => false }
+                reel.project.Project {}
+            }
+        }
     }
     if !project.auto_zoomed && !still {
         project.edits.zooms = reel.camera.refresh_auto(project.edits.zooms, reel.camera.auto_zooms(rec, project.zoom.scale))
         project.auto_zoomed = true
     }
-    .Ok(Doc { dir: dir.clone(), rec, project })
+    .Ok(Doc { dir: dir.clone(), rec, project, damaged })
 }
 
 /// Saves the project beside its recording. Returns false when the write failed.

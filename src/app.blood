@@ -236,6 +236,11 @@ pub struct State {
     pub shot_styled: bool = false
     /// The Home window's width, for the library's column count.
     pub home_w: f32 = reel.home.W
+    /// A recording error to show once its saved part opens (the recorder posts rec-error, then
+    /// rec-done for the footage written before the failure).
+    pub rec_error: str = ""
+    /// Discarding a recording takes a second click before this time.
+    pub discard_armed_until: f64 = 0.0
     /// The still editor shows the whole image with the crop box.
     pub cropping: bool = false
     /// The crop when cropping began, for Cancel and for undo.
@@ -318,6 +323,33 @@ priv fn sort_spans(mut v: Vec<reel.timeline.Span>) {
 priv fn say(mut s: State, text: str) needs { reel.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 3.5
+}
+
+/// The keys of a global shortcut, by its native id.
+pub fn hotkey_label(id: u64) -> str {
+    match id {
+        1 => "⇧⌘2"
+        3 => "⌥⇧3"
+        4 => "⌥⇧4"
+        5 => "⌥⇧5"
+        _ => "a shortcut"
+    }
+}
+
+/// Shows an important message in the editor toolbar for longer.
+priv fn say_long(mut s: State, text: str) needs { reel.native.Native } {
+    s.notice = text.clone()
+    s.notice_until = now() + 10.0
+}
+
+/// Records an undo step for an edit already made, if it changed anything. `before` is the
+/// project JSON from before the edit.
+priv fn commit_edit(mut s: State, before: str) {
+    if std.json.encode(s.doc.project) == before { return }
+    s.undo.push(before.clone())
+    if s.undo.len() > 120 { s.undo = s.undo.slice(s.undo.len() - 100, s.undo.len()) }
+    s.redo = []
+    s.edit_kind = 0
 }
 
 /// True while something on screen moves on its own, so the runner needs a frame timer.
@@ -613,6 +645,8 @@ priv fn start_countdown(mut s: State) needs { reel.native.Native } {
     s.phase = .Countdown
     s.count_end = now() + secs.to_f64()
     s.count_left = secs
+    // The stop shortcut also cancels the countdown.
+    reel.native.Native.hotkey(1)
 }
 
 priv fn start_capture(mut s: State) needs { reel.native.Native } {
@@ -640,10 +674,12 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
 
 priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
     if s.phase == .Countdown {
+        reel.native.Native.hotkey(0)
         s.phase = .Idle
         return
     }
     if !(s.phase == .Recording || s.phase == .Starting) { return }
+    s.discard_armed_until = 0.0
     reel.native.Native.hotkey(0)
     s.phase = if discard { .Idle } else { .Saving }
     reel.native.Native.record_stop(if discard { 1 } else { 0 })
@@ -660,12 +696,14 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         .Ok(v) => v
         .Err(e) => {
             s.error = e
+            s.home_hidden = false
             return
         }
     }
     if d.rec.meta.kind == "still" {
         if reel.native.Native.still_open(bytes(still_png(dir))) == 0 {
             s.error = "Reel could not open this screenshot."
+            s.home_hidden = false
             return
         }
         s.audio_tracks = 0
@@ -674,6 +712,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
         if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
             s.error = "Reel could not open this recording's video."
+            s.home_hidden = false
             return
         }
         // Trust the movie's own length over the recorder's estimate.
@@ -703,16 +742,34 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.save_at = 0.0
     s.export_name = ""
     s.cropping = false
+    if d_damaged(s) {
+        say_long(mut s, "Reel could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
+    }
 }
 
-priv fn save_doc(s: State) needs { std.sys.Fs } {
-    let _ = reel.store.save(s.doc)
+priv fn d_damaged(s: State) -> bool { s.doc.damaged }
+
+/// Saves the project. Returns false (and says so) when the write failed.
+priv fn save_doc(mut s: State) -> bool needs { std.sys.Fs, reel.native.Native } {
+    if reel.store.save(s.doc) { return true }
+    say_long(mut s, "Reel could not save your edits. Check that the disk has free space.")
+    false
+}
+
+/// Saves and closes the document before the app quits.
+pub fn shutdown(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    close_doc(mut s)
 }
 
 priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc { return }
     reel.native.Native.player_pause()
-    if s.dirty { save_doc(s) }
+    // An export reads this document's files: stop it.
+    if s.export == .Running { reel.native.Native.export_cancel() }
+    s.export = .Idle
+    // An unfinished crop is not applied.
+    if s.cropping { s.doc.project.crop = s.crop_before }
+    if s.dirty { let _ = save_doc(mut s) }
     if s.is_still() { reel.native.Native.still_close() }
     s.has_doc = false
     s.cropping = false
@@ -894,8 +951,20 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
         .New => {
             let a = reel.math.min(d.anchor, t)
             let b = reel.math.max(d.anchor, t)
-            if b - a < MIN_REGION && first { s.drag = .Some(d); return }
-            if first { begin_edit(mut s, 0) }
+            // Not yet a real drag, or no room for a region here: wait for more movement.
+            d.moved = false
+            if b - a < MIN_REGION { s.drag = .Some(d); return }
+            if d.track == TRACK_ZOOM {
+                if inside_any_zoom(s.doc.project.edits.zooms, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
+                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+            } else if d.track == TRACK_SPEED {
+                if inside_any_speed(s.doc.project.edits.speeds, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
+                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+            }
+            d.moved = true
+            begin_edit(mut s, 0)
             if d.track == TRACK_CLIP {
                 s.doc.project.edits.cuts.push(reel.timeline.Span { start: a, end: b })
                 sort_spans(mut s.doc.project.edits.cuts)
@@ -903,7 +972,6 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                     if s.doc.project.edits.cuts[i].start == a { s.sel = .Cut { i } }
                 }
             } else if d.track == TRACK_ZOOM {
-                if inside_any_zoom(s.doc.project.edits.zooms, d.anchor) { return }
                 let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
                 let z = reel.camera.Zoom { start: reel.math.max(a, lo), end: reel.math.min(b, hi), scale: s.doc.project.zoom.scale, manual: true }
                 s.doc.project.edits.zooms.push(z)
@@ -912,7 +980,6 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                     if s.doc.project.edits.zooms[i].start == z.start { s.sel = .Zoom { i } }
                 }
             } else if d.track == TRACK_SPEED {
-                if inside_any_speed(s.doc.project.edits.speeds, d.anchor) { return }
                 let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
                 let z = reel.timeline.SpeedSpan { start: reel.math.max(a, lo), end: reel.math.min(b, hi), speed: 3.0 }
                 s.doc.project.edits.speeds.push(z)
@@ -929,8 +996,11 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
                 .None => 0
             }
             d.target = .Region { i: idx, edge: if t >= d.anchor { 1u8 } else { 0u8 } }
-            d.start = a
-            d.end = b
+            // Later moves resize from here: the stored region and the current pointer.
+            let (ra, rb) = region_of(s, d.track, idx)
+            d.start = ra
+            d.end = rb
+            d.anchor = t
             changed(mut s)
         }
         .Region { i, edge } => {
@@ -973,6 +1043,36 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
         }
     }
     s.drag = .Some(d)
+}
+
+/// A region's stored start and end on a track.
+priv fn region_of(s: State, track: u8, i: u64) -> (f64, f64) {
+    if track == TRACK_ZOOM && i < s.doc.project.edits.zooms.len() {
+        return (s.doc.project.edits.zooms[i].start, s.doc.project.edits.zooms[i].end)
+    }
+    if track == TRACK_SPEED && i < s.doc.project.edits.speeds.len() {
+        return (s.doc.project.edits.speeds[i].start, s.doc.project.edits.speeds[i].end)
+    }
+    if track == TRACK_CLIP && i < s.doc.project.edits.cuts.len() {
+        return (s.doc.project.edits.cuts[i].start, s.doc.project.edits.cuts[i].end)
+    }
+    (0.0, 0.0)
+}
+
+/// A cancelled drag (Esc, or the window lost the pointer) takes back its edit.
+priv fn track_cancel(mut s: State) needs { reel.native.Native } {
+    let .Some(d) = s.drag else { return }
+    s.drag = .None
+    if !d.moved { return }
+    let edited = match d.target {
+        .Nothing => false
+        .Seek => false
+        _ => true
+    }
+    if edited && s.undo.len() > 0 {
+        let text = s.undo.pop() ?? ""
+        restore(mut s, text)
+    }
 }
 
 priv fn track_end(mut s: State, t: f64) needs { reel.native.Native } {
@@ -1021,7 +1121,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.shot_thumb = false
     } else if name == "still-error" {
         s.error = "The screenshot failed: $arg"
-        if s.has_doc { say(mut s, "The screenshot failed: $arg") }
+        if s.has_doc { say_long(mut s, "The screenshot failed: $arg") }
+        reel.native.Native.activate()
     } else if name == "area" {
         let parts = arg.split(" ")
         if parts.len() == 4 {
@@ -1038,19 +1139,36 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             s.auto_secs = 0.0
         }
     } else if name == "rec-done" {
+        reel.native.Native.hotkey(0)
         s.phase = .Idle
+        s.discard_armed_until = 0.0
         s.refresh_library()
         s.open_doc(arg)
         reel.native.Native.activate()
-        if s.auto_export && s.has_doc { start_export(mut s) }
+        if s.rec_error.len() > 0 {
+            // The recording stopped early; its first part was saved.
+            if s.has_doc { say_long(mut s, "The recording stopped early (${s.rec_error}). Reel saved what it recorded.") }
+            s.rec_error = ""
+        }
+        if s.auto_export && s.has_doc {
+            s.auto_export = false
+            start_export(mut s)
+        }
     } else if name == "rec-discarded" {
         s.phase = .Idle
         s.refresh_library()
     } else if name == "rec-error" {
         reel.native.Native.hotkey(0)
         s.phase = .Idle
+        s.discard_armed_until = 0.0
         s.error = "Recording failed: $arg"
+        s.rec_error = arg.clone()
+        if s.home_hidden && s.has_doc { say_long(mut s, "Recording failed: $arg") }
         reel.native.Native.activate()
+    } else if name == "hotkey-error" {
+        let keys = hotkey_label(std.num.parse_u64(arg) ?? 0)
+        s.error = "Another app already uses $keys, so that Reel shortcut does not work. Quit the other app or change its shortcut."
+        if s.home_hidden && s.has_doc { say_long(mut s, s.error.clone()) }
     } else if name == "hotkey" {
         stop_record(mut s, false)
     } else if name == "thumb" {
@@ -1066,10 +1184,12 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "seeked" {
         s.hot = std.num.max<u64>(s.hot, 12)
     } else if name == "export-done" {
+        if !(s.export == .Running) { return }
         s.export = .Done
         s.export_path = arg
         s.export_progress = 1.0
     } else if name == "export-error" {
+        if !(s.export == .Running) { return }
         s.export = .Failed
         s.export_error = arg
     } else if name == "export-cancelled" {
@@ -1242,7 +1362,10 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
         }
         i += 1
     }
-    if s.auto_export && s.has_doc { start_export(mut s) }
+    if s.auto_export && s.has_doc {
+        s.auto_export = false
+        start_export(mut s)
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
@@ -1264,6 +1387,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                     s.count_left = std.f64.ceil(left).to_u64()
                 }
             }
+            if s.discard_armed_until > 0.0 && t >= s.discard_armed_until { s.discard_armed_until = 0.0 }
             if s.phase == .Recording {
                 s.elapsed = reel.native.Native.record_elapsed()
                 if s.auto_stop > 0.0 && t >= s.auto_stop {
@@ -1278,8 +1402,12 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                     if reel.native.Native.player_playing() == 0 && s.t_out >= s.out_duration() - 0.02 { s.playing = false }
                 }
                 if s.dirty && s.save_at > 0.0 && t >= s.save_at {
-                    save_doc(s)
-                    s.dirty = false
+                    if save_doc(mut s) {
+                        s.dirty = false
+                    } else {
+                        // Try again later; keep the edits marked unsaved.
+                        s.save_at = t + 10.0
+                    }
                 }
             }
             if s.export == .Running { s.export_progress = reel.native.Native.export_progress() }
@@ -1295,6 +1423,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .PickDisplay { i } => s.display = i
         .PickWindow { i } => s.window = i
         .PickArea => {
+            if !(s.phase == .Idle) { return }
             s.mode = 2
             s.phase = .PickingArea
             reel.native.Native.pick_area()
@@ -1343,7 +1472,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             let dir = s.shot_dir.clone()
             s.shot_dir = ""
             if dir == "" { return }
-            if s.has_doc && dir == s.doc.dir { close_doc(mut s) }
+            if s.has_doc && dir == s.doc.dir {
+                close_doc(mut s)
+                s.home_hidden = false
+            }
             let _ = reel.native.Native.trash(bytes(dir))
             s.refresh_library()
         }
@@ -1419,7 +1551,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         }
         .TrashItem { i } => {
             if s.library.get_view(i) is .Some(it) {
-                if s.has_doc && it.dir == s.doc.dir { close_doc(mut s) }
+                if s.has_doc && it.dir == s.doc.dir {
+                    close_doc(mut s)
+                    s.home_hidden = false
+                }
                 let _ = reel.native.Native.trash(bytes(it.dir))
                 s.refresh_library()
             }
@@ -1443,7 +1578,15 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         }
         .DismissError => s.error = ""
         .StopRecording => stop_record(mut s, false)
-        .DiscardRecording => stop_record(mut s, true)
+        .DiscardRecording => {
+            // One click arms it; a second click within 3 seconds discards.
+            let t = now()
+            if t < s.discard_armed_until {
+                stop_record(mut s, true)
+            } else {
+                s.discard_armed_until = t + 3.0
+            }
+        }
         .TogglePlay => {
             if !s.has_doc { return }
             if s.playing {
@@ -1477,7 +1620,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             } else if kind == DRAG_END {
                 track_end(mut s, t)
             } else {
-                s.drag = .None
+                track_cancel(mut s)
             }
         }
         .Select { sel } => s.sel = sel
@@ -1569,18 +1712,19 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             changed(mut s)
         }
         .AutoZoom => {
-            begin_edit(mut s, 0)
+            let before = std.json.encode(s.doc.project)
             let proposal = reel.camera.auto_zooms(s.doc.rec, s.doc.project.zoom.scale)
             let n = proposal.len()
             s.doc.project.edits.zooms = reel.camera.refresh_auto(s.doc.project.edits.zooms, proposal)
             s.sel = .None
             say(mut s, if n == 0 { "No clicks or typing to zoom on." } else { "Added automatic zooms." })
+            commit_edit(mut s, before)
             changed(mut s)
         }
         .SpeedUpIdle => {
             let idle = reel.camera.idle_spans(s.doc.rec)
             let added: u64 = 0
-            begin_edit(mut s, 0)
+            let before = std.json.encode(s.doc.project)
             for sp in idle {
                 let clash = false
                 for e in s.doc.project.edits.speeds {
@@ -1592,7 +1736,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                 }
             }
             sort_speeds(mut s.doc.project.edits.speeds)
+            s.sel = .None
             say(mut s, if added == 0 { "No quiet stretches to speed up." } else { "Sped up $added quiet stretches." })
+            commit_edit(mut s, before)
             changed(mut s)
         }
         .ZoomScale { v } => {
@@ -1666,7 +1812,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .Fps { i } => { begin_edit(mut s, 0); s.doc.project.output.fps = FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
         .GifWidth { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_width = reel.project.GIF_WIDTHS[std.num.min<u64>(i, 3)]; changed(mut s) }
         .GifFps { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_fps = GIF_FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
-        .Export => start_export(mut s)
+        .Export => {
+            if s.cropping { return }
+            start_export(mut s)
+        }
         .ExportCancel => reel.native.Native.export_cancel()
         .RevealExport => {
             if s.export_path.len() > 0 { reel.native.Native.reveal(bytes(s.export_path)) }
@@ -1678,6 +1827,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             if !(s.export == .Running) { s.export = .Idle }
         }
         .Undo => {
+            if s.cropping { return }
             if s.undo.len() > 0 {
                 let text = s.undo.pop() ?? ""
                 s.redo.push(std.json.encode(s.doc.project))
@@ -1686,6 +1836,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             }
         }
         .Redo => {
+            if s.cropping { return }
             if s.redo.len() > 0 {
                 let text = s.redo.pop() ?? ""
                 s.undo.push(std.json.encode(s.doc.project))

@@ -14,8 +14,8 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         text(mut v, "t", title, 13.5, ui.FACE_SEMIBOLD, reel.theme.TEXT)
         text(mut v, "d", "  ${m.created}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
-        reel.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0, .Undo)
-        reel.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0, .Redo)
+        reel.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
+        reel.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
         v.spacer("s2", .Fill, .Fixed(1.0))
         if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))

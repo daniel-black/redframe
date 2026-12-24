@@ -45,7 +45,7 @@ Permissions then belong to the terminal app that starts it.
 
 1. Pick **Display**, **Window** or **Area**, set the audio and the countdown, and press
    **Start Recording**.
-2. Press **⌘⇧2** (or **Stop** in the floating controls) to stop. The editor opens.
+2. Press **⇧⌘2** (or **Stop** in the floating controls) to stop. The editor opens.
 3. In the editor:
    - **Timeline:** drag the white handles to trim. Drag on the clip to cut a stretch. Drag on the
      zoom or speed track to add a region. Drag a region to move it, or its edges to resize it.

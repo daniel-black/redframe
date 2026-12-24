@@ -76,7 +76,7 @@ priv fn draw(id: reel.app.Win, s: reel.app.State, mut v: ui.View<reel.app.Msg>) 
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.Native } {
+    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.NativeSys, reel.native.Native.Live } {
         let fd = reel.native.Native.event_fd()
         let s = reel.app.State {}
         reel.app.init(mut s)
@@ -104,8 +104,11 @@ pub fn main() -> u8 {
                     }
                 }
             } else if !r.is_open(.Editor) {
+                // The binding belongs to the window: send the look and edit again when it opens.
                 s.preview_bound = false
                 s.preview_dirty = true
+                s.style_key = ""
+                s.timeline_key = ""
             }
             // Editor shortcuts step aside while a text field has focus.
             let focus = ui.Id.none()
@@ -186,6 +189,8 @@ pub fn main() -> u8 {
                 for i in 0..s.thumbs.len() { s.thumbs[i] = false }
             }
         }
+        // Save pending edits before quitting.
+        reel.app.shutdown(mut s)
         0
     }
 }

@@ -120,6 +120,13 @@ pub struct Project {
     pub mic_volume: f64 = 1.0
     /// True once automatic zooms were proposed (so reopening does not propose them again).
     pub auto_zoomed: bool = false
+    /// The part of the source to show (screenshots; the whole image by default).
+    pub crop: reel.crop.Crop = reel.crop.Crop {}
+}
+
+/// The source size in pixels after the crop.
+pub fn Project.src_size(p: Project, meta: reel.rec.Meta) -> (u64, u64) {
+    if p.crop.is_full() { (meta.width, meta.height) } else { p.crop.pixels(meta.width, meta.height) }
 }
 
 pub fn Project.trim_end(p: Project, duration: f64) -> f64 {
@@ -238,6 +245,8 @@ pub struct RenderStyle {
     pub bg_kind: u64
     /// No background: the canvas is transparent around the content.
     pub bg_none: bool
+    /// The source crop: x, y, w, h in fractions from the top left.
+    pub crop: Vec<f64>
     pub bg_colors: Vec<u32>
     pub bg_angle: f64
     pub src_w: u64
@@ -254,7 +263,8 @@ pub struct RenderStyle {
 }
 
 pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
-    let src_aspect = if meta.height == 0 { 16.0 / 9.0 } else { meta.width.to_f64() / meta.height.to_f64() }
+    let (sw, sh) = p.src_size(meta)
+    let src_aspect = if sh == 0 { 16.0 / 9.0 } else { sw.to_f64() / sh.to_f64() }
     let c = content(p.look, src_aspect)
     let w = out_w.to_f64()
     let h = out_h.to_f64()
@@ -278,8 +288,9 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         bg_none: p.look.none
         bg_colors: colors
         bg_angle: bg.angle
-        src_w: meta.width
-        src_h: meta.height
+        src_w: sw
+        src_h: sh
+        crop: [p.crop.x, p.crop.y, p.crop.w, p.crop.h]
         src_scale: meta.scale
         cursor_dir: std.path.join(dir, "cursors")
         cursors
@@ -288,7 +299,7 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         ripples: p.cursor.ripples && meta.kind != "still"
         ripple_color: RIPPLE_COLORS[reel.math.min(p.cursor.ripple_color.to_f64(), (RIPPLE_COLORS.len() - 1).to_f64()).to_u64()]
         // About a fingertip on the recording, grown with the cursor size.
-        ripple_size: content_px_w / meta.width.to_f64() * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
+        ripple_size: content_px_w / reel.math.max(sw.to_f64(), 1.0) * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
         blur: p.cursor.blur
     }
 }

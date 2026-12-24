@@ -19,13 +19,76 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.spacer("s2", .Fill, .Fixed(1.0))
         if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
-        if s.is_still() {
-            reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+        if s.cropping {
+            reel.widgets.tool_button(mut v, "creset", "arrow.counterclockwise", "Reset", s.doc.project.crop.is_full(), .CropReset)
+            reel.widgets.button_sized(mut v, "ccancel", "Cancel", .Plain, .Fixed(80.0), 30.0, 13.0, .CropCancel)
+            reel.widgets.button_sized(mut v, "cdone", "Done", .Primary, .Fixed(80.0), 30.0, 13.0, .CropDone)
         } else {
-            reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
+            if s.is_still() {
+                reel.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
+                reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+            } else {
+                reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
+            }
+            reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
+            reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
         }
-        reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
-        reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
+    }
+}
+
+/// Places a rect at (`x`, `y`) with size `w` x `h` inside a stack.
+priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, y: f32, w: f32, h: f32, st: ui.StyleId) {
+    if w <= 0.0 || h <= 0.0 { return }
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.decorative()
+        v.rect("r", ui.Box { w: .Fixed(w), h: .Fixed(h), style: st })
+    }
+}
+
+/// The crop view over the whole image: the outside dimmed, a border with thirds and corner
+/// handles, the size, and one hit area that turns drags into `CropDrag`.
+priv fn crop_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, ph: f32) {
+    let c = s.doc.project.crop
+    let x0 = std.f32.round(c.x.to_f32() * pw)
+    let y0 = std.f32.round(c.y.to_f32() * ph)
+    let x1 = std.f32.round((c.x + c.w).to_f32() * pw)
+    let y1 = std.f32.round((c.y + c.h).to_f32() * ph)
+    let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)) })
+    place(mut v, "d_t", 0.0, 0.0, pw, y0, dim)
+    place(mut v, "d_b", 0.0, y1, pw, ph - y1, dim)
+    place(mut v, "d_l", 0.0, y0, x0, y1 - y0, dim)
+    place(mut v, "d_r", x1, y0, pw - x1, y1 - y0, dim)
+    let third = v.style(ui.Style { bg: .Some(reel.theme.ca(0xFFFFFF, 0.28)) })
+    let cw = x1 - x0
+    let ch = y1 - y0
+    place(mut v, "g_v1", x0 + std.f32.round(cw / 3.0), y0, 1.0, ch, third)
+    place(mut v, "g_v2", x0 + std.f32.round(cw * 2.0 / 3.0), y0, 1.0, ch, third)
+    place(mut v, "g_h1", x0, y0 + std.f32.round(ch / 3.0), cw, 1.0, third)
+    place(mut v, "g_h2", x0, y0 + std.f32.round(ch * 2.0 / 3.0), cw, 1.0, third)
+    let edge = v.style(ui.Style { border_w: 1.5, border: .Some(reel.theme.c(0xFFFFFF)) })
+    place(mut v, "edge", x0, y0, cw, ch, edge)
+    let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: 2.0, shadow_blur: 4.0, shadow_alpha: 0.4 })
+    let k: f32 = 10.0
+    place(mut v, "k_tl", x0 - k * 0.5, y0 - k * 0.5, k, k, knob)
+    place(mut v, "k_tr", x1 - k * 0.5, y0 - k * 0.5, k, k, knob)
+    place(mut v, "k_bl", x0 - k * 0.5, y1 - k * 0.5, k, k, knob)
+    place(mut v, "k_br", x1 - k * 0.5, y1 - k * 0.5, k, k, knob)
+    let (pxw, pxh) = c.pixels(s.doc.rec.meta.width, s.doc.rec.meta.height)
+    let tag = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.7)), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), font: reel.theme.digits(11.0), color: .Some(reel.theme.c(0xFFFFFF)) })
+    v.col("size", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0 + 6.0, top: y0 + 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.decorative()
+        v.text("t", "$pxw × $pxh", tag)
+    }
+    let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.rect("crophit", ui.Box { w: .Fill, h: .Fill, style: hit })
+    v.on_drag { ev =>
+        let kind = match ev.kind {
+            .Start => reel.app.DRAG_START
+            .Move => reel.app.DRAG_MOVE
+            .End => reel.app.DRAG_END
+            .Cancel => reel.app.DRAG_CANCEL
+        }
+        .Some(.CropDrag { kind, x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
     }
 }
 
@@ -44,7 +107,9 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
                 }
             }
-            if !s.is_still() {
+            if s.cropping {
+                crop_overlay(s, mut v, pw, ph)
+            } else if !s.is_still() {
                 let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
                 v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
                 v.on_click(.TogglePlay)
@@ -162,7 +227,11 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         export_sheet(s, mut v)
     }
     // While a text field has focus, its keys are for typing: no editor shortcuts on plain keys.
-    if s.export == .Idle && !s.typing && s.is_still() {
+    if s.cropping && !s.typing {
+        v.key(.Enter, ui.Mods {}, .CropDone)
+        v.key(.Escape, ui.Mods {}, .CropCancel)
+    }
+    if s.export == .Idle && !s.typing && s.is_still() && !s.cropping {
         v.key(.Char { ch: 99u32 }, ui.Mods { cmd: true }, .CopyStill)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)

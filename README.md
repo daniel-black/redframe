@@ -14,7 +14,8 @@ thin Objective-C layer for the macOS media APIs.
 - Take screenshots of a display, a window or an area, from Home or from anywhere with
   ⌥⇧3 (screen under the mouse), ⌥⇧4 (area) and ⌥⇧5 (front window). A small panel offers
   Copy, Edit and Show in Finder. A new still has no background, so Copy gives exactly what was
-  on screen; add framing in the editor if you want it. Export as PNG or copy to the clipboard. "Save Frame" in the video editor saves the frame under the playhead the same way.
+  on screen; add framing in the editor if you want it. Crop in the editor (drag the box's corners or
+  edges, or drag a new box). Export as PNG or copy to the clipboard. "Save Frame" in the video editor saves the frame under the playhead the same way.
 
 ## Build and run
 

@@ -1,0 +1,124 @@
+/// Cropping: a rectangle of the source image, in fractions from the top left.
+///
+/// The editor shows the whole image with the crop box over it. A drag grabs an edge, a corner,
+/// the inside (to move the box) or the outside (to draw a new box). The math here is pure, so the
+/// view only turns pointer positions into fractions.
+namespace reel.crop
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Crop {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 1.0
+    pub h: f64 = 1.0
+}
+
+/// True when the crop keeps the whole image.
+pub fn Crop.is_full(c: Crop) -> bool {
+    c.x <= 0.0005 && c.y <= 0.0005 && c.x + c.w >= 0.9995 && c.y + c.h >= 0.9995
+}
+
+/// The cropped size in pixels for a source of `w` x `h` pixels (at least 2 x 2).
+pub fn Crop.pixels(c: Crop, w: u64, h: u64) -> (u64, u64) {
+    let cw = std.f64.round(c.w * w.to_f64())
+    let ch = std.f64.round(c.h * h.to_f64())
+    (if cw < 2.0 { 2 } else { cw.to_u64() }, if ch < 2.0 { 2 } else { ch.to_u64() })
+}
+
+/// What a drag holds: edge bits, or the whole box, or a new box.
+pub const LEFT: u8 = 1u8
+pub const TOP: u8 = 2u8
+pub const RIGHT: u8 = 4u8
+pub const BOTTOM: u8 = 8u8
+pub const MOVE: u8 = 16u8
+pub const NEW: u8 = 32u8
+
+/// What a press at (`x`, `y`) grabs. `kx` and `ky` are the grab distance in fractions of the
+/// image width and height (the same distance in points on both axes).
+pub fn grab_at(c: Crop, x: f64, y: f64, kx: f64, ky: f64) -> u8 {
+    let x0 = c.x
+    let y0 = c.y
+    let x1 = c.x + c.w
+    let y1 = c.y + c.h
+    let in_x = x >= x0 - kx && x <= x1 + kx
+    let in_y = y >= y0 - ky && y <= y1 + ky
+    let g: u8 = 0u8
+    if in_y && reel.math.abs(x - x0) <= kx { g = g | LEFT }
+    if in_y && reel.math.abs(x - x1) <= kx { g = g | RIGHT }
+    if in_x && reel.math.abs(y - y0) <= ky { g = g | TOP }
+    if in_x && reel.math.abs(y - y1) <= ky { g = g | BOTTOM }
+    // On a tiny box both edges are in reach: take the nearer one.
+    if (g & LEFT) != 0u8 && (g & RIGHT) != 0u8 {
+        g = g & ~(if reel.math.abs(x - x0) <= reel.math.abs(x - x1) { RIGHT } else { LEFT })
+    }
+    if (g & TOP) != 0u8 && (g & BOTTOM) != 0u8 {
+        g = g & ~(if reel.math.abs(y - y0) <= reel.math.abs(y - y1) { BOTTOM } else { TOP })
+    }
+    if g != 0u8 { return g }
+    if x > x0 && x < x1 && y > y0 && y < y1 { MOVE } else { NEW }
+}
+
+/// The crop after dragging from (`ax`, `ay`) to (`x`, `y`) while holding `grab`, starting from
+/// `start`. The box stays inside the image and at least `min_w` x `min_h`.
+pub fn drag(start: Crop, grab: u8, ax: f64, ay: f64, x: f64, y: f64, min_w: f64, min_h: f64) -> Crop {
+    let px = reel.math.clamp(x, 0.0, 1.0)
+    let py = reel.math.clamp(y, 0.0, 1.0)
+    if grab == MOVE {
+        let nx = reel.math.clamp(start.x + (x - ax), 0.0, 1.0 - start.w)
+        let ny = reel.math.clamp(start.y + (y - ay), 0.0, 1.0 - start.h)
+        return Crop { x: nx, y: ny, w: start.w, h: start.h }
+    }
+    if grab == NEW {
+        let sx = reel.math.clamp(ax, 0.0, 1.0)
+        let sy = reel.math.clamp(ay, 0.0, 1.0)
+        let x0 = reel.math.min(sx, px)
+        let y0 = reel.math.min(sy, py)
+        let w = reel.math.max(reel.math.abs(px - sx), min_w)
+        let h = reel.math.max(reel.math.abs(py - sy), min_h)
+        return Crop { x: reel.math.min(x0, 1.0 - w), y: reel.math.min(y0, 1.0 - h), w, h }
+    }
+    let x0 = start.x
+    let y0 = start.y
+    let x1 = start.x + start.w
+    let y1 = start.y + start.h
+    let dx = x - ax
+    let dy = y - ay
+    if (grab & LEFT) != 0u8 { x0 = reel.math.clamp(start.x + dx, 0.0, x1 - min_w) }
+    if (grab & RIGHT) != 0u8 { x1 = reel.math.clamp(start.x + start.w + dx, x0 + min_w, 1.0) }
+    if (grab & TOP) != 0u8 { y0 = reel.math.clamp(start.y + dy, 0.0, y1 - min_h) }
+    if (grab & BOTTOM) != 0u8 { y1 = reel.math.clamp(start.y + start.h + dy, y0 + min_h, 1.0) }
+    Crop { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+priv fn near(a: f64, b: f64) -> bool { reel.math.abs(a - b) < 1e-9 }
+
+test "grabs edges, corners, the inside and the outside" {
+    let c = Crop { x: 0.2, y: 0.2, w: 0.6, h: 0.6 }
+    assert grab_at(c, 0.2, 0.5, 0.02, 0.02) == LEFT
+    assert grab_at(c, 0.8, 0.8, 0.02, 0.02) == RIGHT | BOTTOM
+    assert grab_at(c, 0.5, 0.5, 0.02, 0.02) == MOVE
+    assert grab_at(c, 0.05, 0.05, 0.02, 0.02) == NEW
+    // Beyond the box's span, an edge's line does not grab.
+    assert grab_at(c, 0.2, 0.95, 0.02, 0.02) == NEW
+}
+
+test "edges and corners resize, but stay inside and above the minimum" {
+    let c = Crop { x: 0.2, y: 0.2, w: 0.6, h: 0.6 }
+    let r = drag(c, RIGHT | BOTTOM, 0.8, 0.8, 0.9, 0.95, 0.05, 0.05)
+    assert near(r.w, 0.7) && near(r.h, 0.75)
+    let out = drag(c, LEFT, 0.2, 0.5, -0.4, 0.5, 0.05, 0.05)
+    assert out.x == 0.0 && near(out.w, 0.8)
+    let tiny = drag(c, LEFT, 0.2, 0.5, 0.99, 0.5, 0.05, 0.05)
+    assert near(tiny.w, 0.05) && near(tiny.x, 0.75)
+}
+
+test "moving keeps the size and stays inside; a new box follows the drag" {
+    let c = Crop { x: 0.2, y: 0.2, w: 0.6, h: 0.6 }
+    let m = drag(c, MOVE, 0.5, 0.5, 0.9, 0.1, 0.05, 0.05)
+    assert near(m.x, 0.4) && m.y == 0.0 && near(m.w, 0.6)
+    let n = drag(c, NEW, 0.9, 0.9, 0.6, 0.7, 0.05, 0.05)
+    assert near(n.x, 0.6) && near(n.y, 0.7) && near(n.w, 0.3) && near(n.h, 0.2)
+    assert Crop {}.is_full() && !n.is_full()
+    let (w, h) = n.pixels(2000, 1000)
+    assert w == 600 && h == 200
+}

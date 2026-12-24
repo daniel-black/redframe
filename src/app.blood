@@ -98,6 +98,13 @@ pub enum Msg {
     /// The quick-actions panel's slow timer.
     ShotTick
     HomeResized { w: f32 }
+    // Editor: cropping a still
+    CropBegin
+    CropDone
+    CropCancel
+    CropReset
+    /// A drag on the crop view: position as fractions of the image, and the view's size in points.
+    CropDrag { kind: u8, x: f64, y: f64, w: f64, h: f64 }
     CopyStill
     SaveFrame
     // Recording
@@ -225,6 +232,15 @@ pub struct State {
     pub shot_styled: bool = false
     /// The Home window's width, for the library's column count.
     pub home_w: f32 = reel.home.W
+    /// The still editor shows the whole image with the crop box.
+    pub cropping: bool = false
+    /// The crop when cropping began, for Cancel and for undo.
+    pub crop_before: reel.crop.Crop = reel.crop.Crop {}
+    /// The current crop drag: what it holds, the crop when it began and where it began.
+    pub crop_grab: u8 = 0u8
+    pub crop_start: reel.crop.Crop = reel.crop.Crop {}
+    pub crop_ax: f64 = 0.0
+    pub crop_ay: f64 = 0.0
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -376,7 +392,8 @@ priv fn open_still_doc(dir: str) -> Result<reel.store.Doc, str> needs { std.sys.
 /// The look as RenderStyle JSON at the document's full output size.
 priv fn full_style(d: reel.store.Doc) -> str {
     let m = d.rec.meta
-    let (w, h) = reel.project.canvas_size(d.project.look, m.width, m.height, 0)
+    let (sw, sh) = d.project.src_size(m)
+    let (w, h) = reel.project.canvas_size(d.project.look, sw, sh, 0)
     std.json.encode(reel.project.render_style(d.project, m, d.dir, w, h))
 }
 
@@ -459,6 +476,27 @@ priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.export_path = path
 }
 
+/// How close (in points) a press must be to a crop edge to grab it.
+pub const CROP_GRAB: f64 = 10.0
+/// The smallest crop, in source pixels.
+pub const CROP_MIN_PX: f64 = 16.0
+
+/// The preview look changes between the crop view (whole image, no framing) and the result.
+priv fn crop_view_changed(mut s: State) {
+    s.preview_dirty = true
+    s.hot = std.num.max<u64>(s.hot, 4)
+}
+
+/// The project as the preview shows it: while cropping, the whole image with no framing.
+pub fn State.preview_project(s: State) -> reel.project.Project {
+    let p = s.doc.project.clone()
+    if s.cropping {
+        p.look = reel.project.Look { none: true }
+        p.crop = reel.crop.Crop {}
+    }
+    p
+}
+
 pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }
 
 pub fn State.out_duration(s: State) -> f64 { s.model.out_duration() }
@@ -469,7 +507,12 @@ pub fn State.recording(s: State) -> bool {
 
 /// The canvas width over height.
 pub fn State.canvas_aspect(s: State) -> f64 {
-    let (w, h) = reel.project.canvas_size(s.doc.project.look, s.doc.rec.meta.width, s.doc.rec.meta.height, 1080)
+    if s.cropping {
+        let m = s.doc.rec.meta
+        return m.width.to_f64() / reel.math.max(m.height.to_f64(), 1.0)
+    }
+    let (sw, sh) = s.doc.project.src_size(s.doc.rec.meta)
+    let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 1080)
     w.to_f64() / reel.math.max(h.to_f64(), 1.0)
 }
 
@@ -655,6 +698,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.dirty = true
     s.save_at = 0.0
     s.export_name = ""
+    s.cropping = false
 }
 
 priv fn save_doc(s: State) needs { std.sys.Fs } {
@@ -667,6 +711,7 @@ priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if s.dirty { save_doc(s) }
     if s.is_still() { reel.native.Native.still_close() }
     s.has_doc = false
+    s.cropping = false
     s.playing = false
     s.preview_bound = false
     s.dirty = false
@@ -1112,7 +1157,7 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     let k = s.ed_scale
     let w = reel.project.even((pw * k).to_f64())
     let h = reel.project.even((ph * k).to_f64())
-    let style = std.json.encode(reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, w, h))
+    let style = std.json.encode(reel.project.render_style(s.preview_project(), s.doc.rec.meta, s.doc.dir, w, h))
     if !(style == s.style_key) {
         if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
         s.hot = std.num.max<u64>(s.hot, 4)
@@ -1291,6 +1336,55 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         }
         .ShotDismiss => s.shot_dir = ""
         .HomeResized { w } => s.home_w = w
+        .CropBegin => {
+            if !s.is_still() || s.cropping { return }
+            s.cropping = true
+            s.crop_before = s.doc.project.crop
+            s.sel = .None
+            crop_view_changed(mut s)
+        }
+        .CropDone => {
+            if !s.cropping { return }
+            s.cropping = false
+            let now_crop = s.doc.project.crop
+            if !(now_crop == s.crop_before) {
+                // One undo step for the whole crop session.
+                s.doc.project.crop = s.crop_before
+                begin_edit(mut s, 0)
+                s.doc.project.crop = now_crop
+                changed(mut s)
+            }
+            crop_view_changed(mut s)
+        }
+        .CropCancel => {
+            if !s.cropping { return }
+            s.cropping = false
+            s.doc.project.crop = s.crop_before
+            crop_view_changed(mut s)
+        }
+        .CropReset => {
+            if !s.cropping { return }
+            s.doc.project.crop = reel.crop.Crop {}
+            crop_view_changed(mut s)
+        }
+        .CropDrag { kind, x, y, w, h } => {
+            if !s.cropping { return }
+            if kind == DRAG_START {
+                s.crop_grab = reel.crop.grab_at(s.doc.project.crop, x, y, CROP_GRAB / reel.math.max(w, 1.0), CROP_GRAB / reel.math.max(h, 1.0))
+                s.crop_start = s.doc.project.crop
+                s.crop_ax = x
+                s.crop_ay = y
+                return
+            }
+            if kind == DRAG_CANCEL {
+                s.doc.project.crop = s.crop_start
+                return
+            }
+            let m = s.doc.rec.meta
+            let min_w = CROP_MIN_PX / reel.math.max(m.width.to_f64(), 1.0)
+            let min_h = CROP_MIN_PX / reel.math.max(m.height.to_f64(), 1.0)
+            s.doc.project.crop = reel.crop.drag(s.crop_start, s.crop_grab, s.crop_ax, s.crop_ay, x, y, min_w, min_h)
+        }
         .ShotTick => { if s.shot_dir.len() > 0 && now() >= s.shot_until { s.shot_dir = "" } }
         .CopyStill => {
             if !s.is_still() { return }

@@ -65,6 +65,7 @@ static CIColor *rgb(uint32_t c, double a) {
 @interface ReelStyle : NSObject
 @property(nonatomic) double W, H;           // canvas pixels
 @property(nonatomic) CGRect content;        // canvas pixels, Core Image coordinates
+@property(nonatomic) CGRect crop;           // the part of the source to show: fractions from the top left
 @property(nonatomic) double radius, shadow, blur, rippleSize, srcScale;
 @property(nonatomic) double srcW, srcH;
 @property(nonatomic) BOOL showCursor, ripples;
@@ -139,6 +140,8 @@ static ReelStyle *parse_style(NSString *json) {
     s.srcW = MAX([j[@"src_w"] doubleValue], 1);
     s.srcH = MAX([j[@"src_h"] doubleValue], 1);
     s.srcScale = MAX([j[@"src_scale"] doubleValue], 1);
+    NSArray *crop = j[@"crop"];
+    s.crop = crop.count == 4 ? CGRectMake([crop[0] doubleValue], [crop[1] doubleValue], [crop[2] doubleValue], [crop[3] doubleValue]) : CGRectMake(0, 0, 1, 1);
     s.showCursor = [j[@"show_cursor"] boolValue];
     s.ripples = [j[@"ripples"] boolValue];
     s.rippleColor = [j[@"ripple_color"] unsignedIntValue];
@@ -243,6 +246,14 @@ static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec) {
     CGRect canvas = CGRectMake(0, 0, W, H);
     CGRect c = st.content;
     CIImage *scene = st.base;
+    CGRect k = st.crop;
+    if (src && (k.origin.x > 0.0005 || k.origin.y > 0.0005 || k.size.width < 0.9995 || k.size.height < 0.9995)) {
+        // Crop the source first (Core Image's origin is the bottom left).
+        CGRect e = src.extent;
+        CGRect r = CGRectMake(e.origin.x + k.origin.x * e.size.width, e.origin.y + (1 - k.origin.y - k.size.height) * e.size.height,
+            k.size.width * e.size.width, k.size.height * e.size.height);
+        src = [src imageByCroppingToRect:CGRectIntegral(r)];
+    }
     if (src) {
         CGRect e = src.extent;
         double sx = c.size.width / MAX(e.size.width, 1), sy = c.size.height / MAX(e.size.height, 1);

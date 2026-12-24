@@ -264,7 +264,8 @@ priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     file_name_section(s, mut v, "png")
     let m = s.doc.rec.meta
-    let (w, h) = reel.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
+    let (sw, sh) = s.doc.project.src_size(m)
+    let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
         text(mut v, "b", "Full resolution  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)

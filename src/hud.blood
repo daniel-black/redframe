@@ -81,6 +81,7 @@ pub fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             reel.widgets.button_sized(mut v, "edit", "Edit", .Plain, .Fixed(64.0), 30.0, 12.5, .ShotEdit)
             v.spacer("s", .Fill, .Fixed(1.0))
             reel.widgets.icon_button(mut v, "rv", "folder", 30.0, false, false, .ShotReveal)
+            reel.widgets.icon_button(mut v, "tr", "trash", 30.0, false, false, .ShotTrash)
             reel.widgets.icon_button(mut v, "x", "xmark", 30.0, false, false, .ShotDismiss)
         }
     }

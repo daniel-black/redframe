@@ -95,6 +95,8 @@ pub enum Msg {
     ShotEdit
     ShotReveal
     ShotDismiss
+    /// Moves the screenshot just taken to the Trash.
+    ShotTrash
     /// The quick-actions panel's slow timer.
     ShotTick
     HomeResized { w: f32 }
@@ -1335,6 +1337,14 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.shot_until = now() + SHOT_SECS
         }
         .ShotDismiss => s.shot_dir = ""
+        .ShotTrash => {
+            let dir = s.shot_dir.clone()
+            s.shot_dir = ""
+            if dir == "" { return }
+            if s.has_doc && dir == s.doc.dir { close_doc(mut s) }
+            let _ = reel.native.Native.trash(bytes(dir))
+            s.refresh_library()
+        }
         .HomeResized { w } => s.home_w = w
         .CropBegin => {
             if !s.is_still() || s.cropping { return }

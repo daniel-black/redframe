@@ -124,7 +124,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.spacer("sp", .Fill, .Fixed(1.0))
             reel.widgets.icon_button(mut v, "refresh", "arrow.clockwise", 28.0, false, false, .RefreshSources)
         }
-        reel.widgets.heading(mut v, "h1", "RECORD")
+        reel.widgets.heading(mut v, "h1", "CAPTURE")
         v.row("modes", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             mode_card(mut v, "m0", "display", "Display", s.mode == 0, .SetMode { i: 0 })
             mode_card(mut v, "m1", "macwindow", "Window", s.mode == 1, .SetMode { i: 1 })

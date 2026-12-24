@@ -38,3 +38,7 @@ void reel_still_close(void);
 
 // Drops cached library thumbnails for a file or folder that left the library (render.m).
 void reel_thumbs_forget_prefix(NSString *prefix);
+
+// Feeds one microphone sample buffer (PCM) to the level meter (audio.m). Thread safe.
+#import <CoreMedia/CoreMedia.h>
+void reel_meter_feed_sample(CMSampleBufferRef sb);

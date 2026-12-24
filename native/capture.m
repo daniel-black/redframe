@@ -596,7 +596,11 @@ static ReelRecorder *g_rec;
     AVAssetWriterInput *input = nil;
     if (type == SCStreamOutputTypeAudio) { input = self.systemIn; _gotSystem = YES; }
     if (@available(macOS 15.0, *)) {
-        if (type == SCStreamOutputTypeMicrophone) { input = self.micIn; _gotMic = YES; }
+        if (type == SCStreamOutputTypeMicrophone) {
+            input = self.micIn;
+            _gotMic = YES;
+            reel_meter_feed_sample(sb);
+        }
     }
     if (input && input.readyForMoreMediaData) {
         if (atomic_load(&_paused)) return;

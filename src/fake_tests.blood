@@ -9,6 +9,9 @@ pub struct FakeState {
     pub fail_record: bool = false
     pub now: f64 = 1000.0
     pub duration: f64 = 10.0
+    /// What `mic_access` answers: 0 not asked, 1 denied, 2 allowed.
+    pub mic_status: u64 = 1
+    pub mic_level: f64 = 0.0
 }
 
 /// Steers the fake.
@@ -19,6 +22,7 @@ pub service FakeCtrl {
     fn advance(secs: f64)
     fn calls() -> Vec<str>
     fn clear_calls()
+    fn set_mic(status: u64, level: f64)
 }
 
 priv fn put(b: [u8], mut buf: [u8]) -> u64 {
@@ -48,6 +52,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn clear_calls() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls = [] })
     }
+    fn set_mic(status: u64, level: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.mic_status = status; st.mic_level = level })
+    }
 
     fn event_fd() -> i32 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("event_fd") })
@@ -66,8 +73,16 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         1
     }
     fn mic_access(request: u64) -> u64 {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("mic_access ${request}") })
-        1
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("mic_access ${request}"); st.mic_status })
+    }
+    fn mic_level() -> f64 {
+        std.sync.Shared.with_mutex<FakeState, f64>(state, |mut st: FakeState| -> f64 { st.calls.push("mic_level"); st.mic_level })
+    }
+    fn mic_monitor(on: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("mic_monitor ${on}"); if on == 1 && st.mic_status == 2 { 1 } else { 0 } })
+    }
+    fn waveform(dir: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("waveform ${std.text.from_utf8_lossy(dir)}") })
     }
     fn open_privacy(which: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_privacy ${which}") })
@@ -742,5 +757,101 @@ test "a closed document never keeps the app ticking" {
         s.open_doc("/lib/r")
         s.hot = 4
         assert s.needs_tick()
+    }
+}
+
+test "the Home mic monitor runs only with Home open, the switch on, idle and permission given" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        // Switch off: no monitor.
+        reel.audio.sync_monitor(mut s, true)
+        assert s.mic_monitor == reel.audio.MON_OFF && !called("mic_monitor")
+        // Switch on but no permission: never starts, and never asks.
+        s.mic = true
+        reel.audio.sync_monitor(mut s, true)
+        assert !called("mic_monitor") && !called("mic_access 1")
+        // Permission given: starts once.
+        FakeCtrl.set_mic(2, 0.5)
+        reel.audio.sync_monitor(mut s, true)
+        assert called("mic_monitor 1") && s.mic_monitor == reel.audio.MON_ON
+        FakeCtrl.clear_calls()
+        reel.audio.sync_monitor(mut s, true)
+        assert !called("mic_monitor")
+        // Home's meter reads the level.
+        send(mut s, .MeterTick)
+        assert s.mic_level == 0.5 && reel.audio.home_level(s) == 0.5
+        // Home closes: stops.
+        reel.audio.sync_monitor(mut s, false)
+        assert called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+        // A recording begins: stops while it runs, the HUD meter reads the level on each tick.
+        reel.audio.sync_monitor(mut s, true)
+        FakeCtrl.clear_calls()
+        s.phase = .Recording
+        reel.audio.sync_monitor(mut s, true)
+        assert called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+        send(mut s, .Tick)
+        assert called("mic_level") && reel.audio.hud_level(s) == 0.5 && reel.audio.home_level(s) == -1.0
+        s.phase = .Idle
+        // Home hidden (editor open): stops. The switch off: stops.
+        reel.audio.sync_monitor(mut s, true)
+        s.home_hidden = true
+        FakeCtrl.clear_calls()
+        reel.audio.sync_monitor(mut s, true)
+        assert called("mic_monitor 0")
+        s.home_hidden = false
+        reel.audio.sync_monitor(mut s, true)
+        FakeCtrl.clear_calls()
+        send(mut s, .ToggleMic)
+        reel.audio.sync_monitor(mut s, true)
+        assert !s.mic && called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+    }
+}
+
+test "a recording without the microphone reads no level" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.phase = .Recording
+        send(mut s, .Tick)
+        assert !called("mic_level") && reel.audio.hud_level(s) == -1.0
+    }
+}
+
+test "a monitor that fails to start is not retried until the rule changes" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.mic = true
+        // The last start failed: it stays failed until the rule turns false and true again.
+        FakeCtrl.set_mic(2, 0.0)
+        s.mic_monitor = reel.audio.MON_FAILED
+        reel.audio.sync_monitor(mut s, true)
+        assert !called("mic_monitor")
+        reel.audio.sync_monitor(mut s, false)
+        assert s.mic_monitor == reel.audio.MON_OFF && !called("mic_monitor 0")
+        reel.audio.sync_monitor(mut s, true)
+        assert s.mic_monitor == reel.audio.MON_ON
+    }
+}
+
+test "opening a recording loads its cached waveform, or asks for one and loads it when ready" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        assert called("waveform /lib/a") && s.wave.peaks.len() == 0
+        // The native side writes the cache, then posts.
+        let file: Vec<u8> = [66u8, 83u8, 87u8, 49u8, 50u8, 0u8, 9u8, 200u8, 0u8]
+        let _ = try { std.sys.Fs.write(std.path.join("/lib/a", reel.audio.WAVE_FILE), file)?; true } catch { std.sys.IoError { .. } => false }
+        event(mut s, "waveform /lib/other")
+        assert s.wave.peaks.len() == 0
+        event(mut s, "waveform /lib/a")
+        assert s.wave.peaks.len() == 3 && s.wave.rate == 50.0 && s.wave.dir == "/lib/a"
+        // Reopening reads the cache at once and does not ask again.
+        FakeCtrl.clear_calls()
+        s.open_doc("/lib/a")
+        assert !called("waveform") && s.wave.peaks.len() == 3
+        // A screenshot has no waveform.
+        make_still("/lib/s")
+        s.open_doc("/lib/s")
+        assert !called("waveform")
     }
 }

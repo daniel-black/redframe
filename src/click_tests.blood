@@ -515,3 +515,100 @@ test "settings rows are evenly spaced" {
     // Every card fits without scrolling.
     assert k.y + k.h <= reel.settings.H - 12.0
 }
+
+test "the recording controls show a mic meter after the time only with the microphone on" {
+    let s = reel.app.State {}
+    s.phase = .Recording
+    s.elapsed = 3725.0
+    s.mic_level = 0.6
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.HUD_W, reel.hud.HUD_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
+    assert !has(w, ui.key("hud").child("meter"))
+    s.mic = true
+    for armed in [false, true] {
+        s.discard_armed_until = if armed { 1.0 } else { 0.0 }
+        s.paused = armed
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
+        let m = rect_of(w, ui.key("hud").child("meter"))
+        let time = rect_of(w, ui.key("hud").child("time"))
+        let pause = rect_of(w, ui.key("hud").child("pause"))
+        let stop = rect_of(w, ui.key("hud").child("stop"))
+        assert time.w >= 50.0
+        assert m.x >= time.x + time.w && m.x - (time.x + time.w) <= 12.0
+        assert m.x + m.w <= pause.x
+        assert m.w >= reel.audio.meter_w(reel.audio.HUD_BARS) - 0.5
+        assert stop.x + stop.w <= reel.hud.HUD_W - 10.0
+    }
+    // Saving: no meter.
+    s.phase = .Saving
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
+    assert !has(w, ui.key("hud").child("meter"))
+}
+
+test "Home shows the mic meter only while the monitor runs with the switch on" {
+    let s = reel.app.State {}
+    let opts = ui.key("root").child("side").child("opts")
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    s.mic_monitor = reel.audio.MON_ON
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert !has(w, opts.child("mic").child("meter"))
+    s.mic = true
+    s.mic_level = 0.5
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, opts.child("mic").child("meter")) && !has(w, opts.child("sys").child("meter"))
+    let m = rect_of(w, opts.child("mic").child("meter"))
+    let t = rect_of(w, opts.child("mic").child("t"))
+    assert m.x + m.w <= t.x
+    // The monitor did not start (no permission): no meter.
+    s.mic_monitor = reel.audio.MON_FAILED
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert !has(w, opts.child("mic").child("meter"))
+}
+
+priv fn draw_tracks(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.tracks.draw(s, mut v) }
+
+test "the clip shows the waveform of the visible span" {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.dir = "/r"
+    s.doc.rec.meta.duration = 10.0
+    s.ed_w = 1200.0
+    let wave = ui.key("timeline").child("area").child("tracks").child("clip").child("wave")
+    let w = ui.Scene.open<reel.app.Msg>(1024u64, 1200.0, reel.app.TIMELINE_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_tracks)
+    assert !has(w, wave)
+    let peaks: Vec<u8> = []
+    for i in 0..500u64 { peaks.push(if i % 100 < 50 { 200u8 } else { 0u8 }) }
+    s.wave = reel.audio.Wave { dir: "/r", rate: 50.0, peaks }
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_tracks)
+    assert has(w, wave.child("c"))
+    let c = rect_of(w, wave.child("c"))
+    assert c.w >= s.track_width() - 2.0
+    let .Some(wv) = reel.tracks.wave_view(s, 0.0, 10.0) else {
+        assert false
+        return
+    }
+    assert wv.peaks.len() == reel.audio.MAX_BUCKETS
+    // Zoomed in on 2..4 s: the buckets cover only that span and start at the track's left edge.
+    s.tl_zoom = 5.0
+    s.tl_start = 2.0
+    let .Some(z) = reel.tracks.wave_view(s, 0.0, 10.0) else {
+        assert false
+        return
+    }
+    assert z.t0 == 2.0 && z.t1 == 4.0 && z.x == 0.0
+    // Seconds 2..3 are loud, 3..4 quiet.
+    assert z.peaks[0] > 0.7f32 && z.peaks[z.peaks.len() - 1] == 0.0f32
+    // A waveform from another recording is not drawn.
+    s.wave.dir = "/other"
+    assert reel.tracks.wave_view(s, 0.0, 10.0) is .None
+}

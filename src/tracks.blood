@@ -118,6 +118,7 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.spacer("l", .Fixed(8.0), .Fixed(1.0))
             label(mut v, "t", reel.theme.clock(s.out_duration(), true), lab)
         }
+        wave(s, mut v, ts, te)
         // Cut stretches: dark red, struck through.
         for i in 0..p.edits.cuts.len() {
             let c = p.edits.cuts[i]
@@ -147,6 +148,57 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut _v => {} }
         place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut _v => {} }
         hit(mut v, reel.app.TRACK_CLIP)
+    }
+}
+
+/// The waveform buckets for the visible part of the clip (`ts..te` in source time): the source
+/// time span they cover, where they start on the track, their width and their peaks (0..1).
+/// None when no part of the clip with audio is in view.
+pub struct WaveView {
+    pub t0: f64
+    pub t1: f64
+    pub x: f32
+    pub w: f32
+    pub peaks: Vec<f32>
+}
+
+/// The timeline axis is source time, so the peaks map straight to `x_of`: cuts and speed-ups
+/// draw on top of the waveform as they do on the clip.
+pub fn wave_view(s: reel.app.State, ts: f64, te: f64) -> Option<WaveView> {
+    if s.wave.peaks.len() == 0 || s.wave.dir != s.doc.dir { return .None }
+    let t0 = reel.math.max(ts, s.tl_start)
+    let t1 = reel.math.min(te, s.tl_start + s.tl_span())
+    if t1 <= t0 { return .None }
+    let x0 = std.f32.max(x_of(s, t0), 0.0)
+    let x1 = std.f32.min(x_of(s, t1), s.track_width())
+    let w = x1 - x0
+    if w < 2.0 { return .None }
+    // About one bucket every 3 points, at most one canvas full.
+    let n = std.num.min<u64>(std.num.max<u64>(std.f32.floor(w / 3.0).to_u64(), 1), reel.audio.MAX_BUCKETS)
+    .Some(WaveView { t0, t1, x: x0, w, peaks: reel.audio.rebucket(s.wave.peaks.view_of(), s.wave.rate, t0, t1, n) })
+}
+
+/// The recording's audio inside the clip body: faded, mirrored bars, so pauses show as gaps.
+priv fn wave(s: reel.app.State, mut v: ui.View<reel.app.Msg>, ts: f64, te: f64) {
+    let .Some(wv) = wave_view(s, ts, te) else { return }
+    let pass = v.style(ui.Style { blocks_input: false })
+    v.row("wave", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: pass }) { mut v =>
+        v.spacer("x", .Fixed(wv.x + 0.01), .Fixed(1.0))
+        let w = wv.w
+        let n = wv.peaks.len()
+        v.canvas_static("c", ui.Size { w, h: CLIP_H }) { mut c =>
+            let bw = w / n.to_f32()
+            let mid = CLIP_H * 0.5
+            let half = CLIP_H * 0.5 - 7.0
+            let st = ui.canvas.StrokeStyle { width: std.f32.max(bw * 0.62, 1.0), ink: reel.theme.ca(0xFFFFFF, 0.30) }
+            for k in 0..n {
+                let p = wv.peaks[k]
+                if p < 0.02 { continue }
+                let x = (k.to_f32() + 0.5) * bw
+                let h = std.f32.max(half * p, 0.75)
+                c.line(ui.canvas.Pt.new(x, mid - h), ui.canvas.Pt.new(x, mid + h), st)
+            }
+        }
     }
 }
 

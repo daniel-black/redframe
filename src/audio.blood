@@ -1,0 +1,209 @@
+/// Audio feedback: the microphone level meter (recording controls and Home), the rules for the
+/// microphone monitor that feeds the meter on Home, and the recording's waveform peaks that the
+/// timeline draws.
+///
+/// The native side (`native/audio.m`) measures the level and computes the peaks. It caches the
+/// peaks in `waveform.bin` in the recording folder: "BSW1", the peak rate (u16, little endian),
+/// then one byte per peak (0..255, from -48..0 dBFS).
+namespace reel.audio
+
+/// The cache file's name in a recording folder.
+pub const WAVE_FILE: str = "waveform.bin"
+/// The most waveform buckets one canvas draws (a canvas holds at most 256 strokes).
+pub const MAX_BUCKETS: u64 = 240
+/// Bars in the Home meter and in the recording controls' meter.
+pub const HOME_BARS: u64 = 8
+pub const HUD_BARS: u64 = 6
+/// How often Home reads the level while the monitor runs, in milliseconds.
+pub const METER_MS: i64 = 60
+
+/// A recording's waveform: `rate` peaks per second of source time, each 0..255.
+pub struct Wave {
+    pub dir: str = ""
+    pub rate: f64 = 50.0
+    pub peaks: Vec<u8> = []
+}
+
+/// Reads a `waveform.bin` file. Returns an empty wave when the bytes are not one.
+pub fn parse_wave(dir: str, data: [u8]) -> Wave {
+    if data.len() < 6 || data[0] != 66u8 || data[1] != 83u8 || data[2] != 87u8 || data[3] != 49u8 {
+        return Wave { dir: dir.clone() }
+    }
+    let rate = data[4].to_u64() + data[5].to_u64() * 256
+    if rate == 0 { return Wave { dir: dir.clone() } }
+    let peaks: Vec<u8> = []
+    for i in 6..data.len() { peaks.push(data[i]) }
+    Wave { dir: dir.clone(), rate: rate.to_f64(), peaks }
+}
+
+/// The loudest peak (0..1) in each of `n` equal buckets that cover source time `t0..t1`.
+/// When a bucket is shorter than one peak, it takes the peak it falls in. Time outside the
+/// wave reads as silence.
+pub fn rebucket(peaks: [u8], rate: f64, t0: f64, t1: f64, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    if n == 0 { return out }
+    let dt = (t1 - t0) / n.to_f64()
+    let len = peaks.len()
+    for k in 0..n {
+        let a = (t0 + dt * k.to_f64()) * rate
+        let b = (t0 + dt * (k + 1).to_f64()) * rate
+        let best: u8 = 0u8
+        if b > 0.0 && len > 0 && dt > 0.0 {
+            let i0 = if a <= 0.0 { 0 } else { std.f64.floor(a).to_u64() }
+            let i1 = std.num.min<u64>(std.num.max<u64>(std.f64.ceil(b).to_u64(), i0 + 1), len)
+            for i in i0..i1 { if peaks[i] > best { best = peaks[i] } }
+        }
+        out.push(best.to_f32() / 255.0)
+    }
+    out
+}
+
+/// How many of `n` meter bars a level (0..1) lights. Any sound lights at least one bar.
+pub fn lit_bars(level: f64, n: u64) -> u64 {
+    if level <= 0.02 { return 0 }
+    let k = std.f64.ceil(reel.math.clamp01(level) * n.to_f64() - 0.25).to_u64()
+    std.num.min<u64>(std.num.max<u64>(k, 1), n)
+}
+
+/// A small level meter: `n` thin bars, lit from the left. The last bars warn of clipping.
+pub fn meter(mut v: ui.View<reel.app.Msg>, key: str, level: f64, n: u64) {
+    let lit = lit_bars(level, n)
+    let off = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.ca(0xFFFFFF, 0.14)) })
+    let good = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.GOOD)) })
+    let warn = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.WARN)) })
+    let hot = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.RECORD)) })
+    let pass = v.style(ui.Style { blocks_input: false })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(14.0), align: .Center, gap: 2.0, style: pass }) { mut v =>
+        for i in 0..n {
+            let st = if i >= lit { off } else if i + 1 == n { hot } else if i + 2 >= n { warn } else { good }
+            // The bars grow a little toward the loud end.
+            let h = 6.0 + 8.0 * (i + 1).to_f32() / n.to_f32()
+            v.rect("b$i", ui.Box { w: .Fixed(3.0), h: .Fixed(h), style: st })
+        }
+    }
+}
+
+/// The width of a meter with `n` bars, in points.
+pub fn meter_w(n: u64) -> f32 {
+    if n == 0 { 0.0 } else { n.to_f32() * 3.0 + (n - 1).to_f32() * 2.0 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The microphone monitor (Home)
+// ---------------------------------------------------------------------------------------------
+
+/// Monitor states in `State.mic_monitor`.
+pub const MON_OFF: u8 = 0u8
+pub const MON_ON: u8 = 1u8
+/// The monitor did not start (no permission or no input). Not tried again until the rule
+/// turns false and true again.
+pub const MON_FAILED: u8 = 2u8
+
+/// True when Home shows the Microphone switch on and nothing records: the meter needs input.
+/// Checks the permission last; it never asks for it.
+pub fn wants_monitor(s: reel.app.State, home_open: bool) -> bool needs { reel.native.Native } {
+    home_open && !s.home_hidden && s.mic && s.phase == .Idle && reel.native.Native.mic_access(0) == 2
+}
+
+/// Starts or stops the microphone monitor to follow `wants_monitor`. Call after each turn.
+pub fn sync_monitor(mut s: reel.app.State, home_open: bool) needs { reel.native.Native } {
+    let want = wants_monitor(s, home_open)
+    if want && s.mic_monitor == MON_OFF {
+        s.mic_monitor = if reel.native.Native.mic_monitor(1) == 1 { MON_ON } else { MON_FAILED }
+        s.mic_level = 0.0
+    } else if !want && s.mic_monitor != MON_OFF {
+        if s.mic_monitor == MON_ON { let _ = reel.native.Native.mic_monitor(0) }
+        s.mic_monitor = MON_OFF
+        s.mic_level = 0.0
+    }
+}
+
+/// The level Home's microphone row shows, or -1 for no meter.
+pub fn home_level(s: reel.app.State) -> f64 {
+    if s.mic && s.mic_monitor == MON_ON && s.phase == .Idle { s.mic_level } else { -1.0 }
+}
+
+/// The level the recording controls show, or -1 for no meter.
+pub fn hud_level(s: reel.app.State) -> f64 {
+    if s.mic && (s.phase == .Recording || s.phase == .Starting) { s.mic_level } else { -1.0 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The waveform
+// ---------------------------------------------------------------------------------------------
+
+/// Loads the recording's cached waveform, or asks the native side to make it (it posts
+/// `waveform DIR` when ready).
+pub fn load_wave(mut s: reel.app.State, dir: str) needs { std.sys.Fs, reel.native.Native } {
+    s.wave = Wave { dir: dir.clone() }
+    if !read_wave(mut s, dir) { reel.native.Native.waveform(reel.app.bytes(dir)) }
+}
+
+/// Handles `waveform DIR`: loads the file if `dir` is the open recording.
+pub fn wave_ready(mut s: reel.app.State, dir: str) needs { std.sys.Fs } {
+    if !s.has_doc || s.doc.dir != dir { return }
+    let _ = read_wave(mut s, dir)
+}
+
+priv fn read_wave(mut s: reel.app.State, dir: str) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(dir, WAVE_FILE)
+    let data: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    if data.len() == 0 { return false }
+    s.wave = parse_wave(dir, data.view_of())
+    true
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+test "parse_wave reads the header and peaks, and rejects other bytes" {
+    let data: Vec<u8> = [66u8, 83u8, 87u8, 49u8, 50u8, 0u8, 10u8, 255u8, 0u8]
+    let w = parse_wave("/r", data.view_of())
+    assert w.rate == 50.0 && w.peaks.len() == 3 && w.peaks[1] == 255u8 && w.dir == "/r"
+    let bad: Vec<u8> = [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8]
+    assert parse_wave("/r", bad.view_of()).peaks.len() == 0
+    let short: Vec<u8> = [66u8, 83u8]
+    assert parse_wave("/r", short.view_of()).peaks.len() == 0
+    let zero_rate: Vec<u8> = [66u8, 83u8, 87u8, 49u8, 0u8, 0u8, 9u8]
+    assert parse_wave("/r", zero_rate.view_of()).peaks.len() == 0
+}
+
+test "rebucket keeps the loudest peak of each bucket" {
+    // 10 peaks per second; 2 s of wave.
+    let peaks: Vec<u8> = [0u8, 0u8, 51u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 102u8]
+    let b = rebucket(peaks.view_of(), 10.0, 0.0, 2.0, 4)
+    assert b.len() == 4
+    assert b[0] == 0.2f32 && b[1] == 1.0f32 && b[2] == 0.0f32 && b[3] == 0.4f32
+    // The whole span in one bucket.
+    let one = rebucket(peaks.view_of(), 10.0, 0.0, 2.0, 1)
+    assert one[0] == 1.0f32
+}
+
+test "rebucket zoomed in repeats the peak a bucket falls in" {
+    let peaks: Vec<u8> = [0u8, 255u8, 0u8]
+    // 0.1..0.2 s is peak 1; 8 buckets each shorter than a peak.
+    let b = rebucket(peaks.view_of(), 10.0, 0.1, 0.2, 8)
+    assert b.len() == 8
+    for x in b { assert x == 1.0f32 }
+}
+
+test "rebucket reads time outside the wave as silence" {
+    let peaks: Vec<u8> = [255u8, 255u8]
+    let b = rebucket(peaks.view_of(), 10.0, -0.2, 0.6, 4)
+    // Buckets: -0.2..0 (before), 0..0.2 (peaks 0,1), 0.2..0.4 and 0.4..0.6 (after).
+    assert b[0] == 0.0f32 && b[1] == 1.0f32 && b[2] == 0.0f32 && b[3] == 0.0f32
+    assert rebucket(peaks.view_of(), 10.0, 0.0, 1.0, 0).len() == 0
+    let none: Vec<u8> = []
+    assert rebucket(none.view_of(), 10.0, 0.0, 1.0, 3) == [0.0f32, 0.0f32, 0.0f32]
+}
+
+test "lit_bars: silence lights none, any sound at least one, full scale all" {
+    assert lit_bars(0.0, 8) == 0
+    assert lit_bars(0.01, 8) == 0
+    assert lit_bars(0.05, 8) == 1
+    assert lit_bars(0.5, 8) == 4
+    assert lit_bars(1.0, 8) == 8
+    assert lit_bars(3.0, 6) == 6
+    assert meter_w(6) == 28.0
+}

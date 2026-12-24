@@ -1,7 +1,7 @@
 /// The small windows shown while recording: the countdown and the recording controls.
 namespace reel.hud
 
-pub const HUD_W: f32 = 272.0
+pub const HUD_W: f32 = 330.0
 pub const HUD_H: f32 = 52.0
 pub const HUD_RADIUS: f32 = 14.0
 pub const COUNT_W: f32 = 200.0
@@ -16,13 +16,16 @@ pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.row("hud", ui.Box { w: .Fill, h: .Fill, style: root, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
         let saving = s.phase == .Saving
         let live = s.phase == .Recording
-        let blink = live && (std.f64.floor(s.elapsed * 1.25).to_u64() % 2 == 0)
-        let dot = v.style(ui.Style { radius: 5.0, bg: .Some(reel.theme.ca(reel.theme.RECORD, if blink || !live { 1.0 } else { 0.35 })) })
+        let blink = live && !s.paused && (std.f64.floor(s.elapsed * 1.25).to_u64() % 2 == 0)
+        let dot_ink = if s.paused { reel.theme.WARN } else { reel.theme.RECORD }
+        let dot = v.style(ui.Style { radius: 5.0, bg: .Some(reel.theme.ca(dot_ink, if blink || !live || s.paused { 1.0 } else { 0.35 })) })
         v.rect("dot", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: dot })
         let t = v.style(ui.Style { font: reel.theme.digits(15.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+        // Paused shows as an amber, steady dot and a Resume button; the time stays readable.
         let label = if saving { "Saving…" } else if live { reel.theme.clock(s.elapsed, false) } else { "Starting…" }
         v.text_box("time", label, .Fill, .Hug, t)
         if !saving {
+            reel.widgets.icon_button(mut v, "pause", if s.paused { "play.fill" } else { "pause.fill" }, 30.0, s.paused, !live, .TogglePause)
             if s.discard_armed_until > 0.0 {
                 // Discarding takes a second click, so a slip next to Stop loses nothing.
                 let warn = v.style(ui.Style {

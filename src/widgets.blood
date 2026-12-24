@@ -79,6 +79,8 @@ pub fn spoken_name(symbol: str) -> str {
         "minus.magnifyingglass" => "Zoom the timeline out"
         "plus.magnifyingglass" => "Zoom the timeline in"
         "pin" => "Pin"
+        "pause.fill" => "Pause"
+        "play.fill" => "Resume"
         "trash" => "Move to the Trash"
         "xmark" => "Close"
         _ => symbol.clone()

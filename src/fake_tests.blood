@@ -239,6 +239,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("trash ${std.text.from_utf8_lossy(path)}") })
         1
     }
+    fn record_pause(on: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("record_pause ${on}") })
+    }
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("shot_drag ${std.text.from_utf8_lossy(path)}") })
     }
@@ -566,5 +569,36 @@ test "the panel pins, opens on a thumbnail click, and closes after a drag-out" {
         s.shot_dir = "/lib/s"
         event(mut s, "shot-click")
         assert s.has_doc && s.doc.dir == "/lib/s" && s.shot_dir.len() == 0
+    }
+}
+
+test "pause and resume a recording" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.phase = .Recording
+        send(mut s, .TogglePause)
+        assert called("record_pause 1")
+        event(mut s, "rec-paused")
+        assert s.paused
+        FakeCtrl.clear_calls()
+        send(mut s, .TogglePause)
+        assert called("record_pause 0")
+        event(mut s, "rec-resumed")
+        assert !s.paused
+    }
+}
+
+test "screenshots and recordings carry the capture settings" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        send(mut s, .SetHideDesktop { on: true })
+        send(mut s, .SetShotCursor { on: true })
+        event(mut s, "shot display")
+        let sent = false
+        for c in FakeCtrl.calls() {
+            if c.starts_with("still_capture ") && c.contains("\"hide_desktop\":true") && c.contains("\"cursor\":true") { sent = true }
+        }
+        assert sent
     }
 }

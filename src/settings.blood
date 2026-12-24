@@ -12,6 +12,10 @@ pub struct Settings {
     pub shot_shortcuts: bool = true
     /// Where exports go. Empty means the library's Exports folder.
     pub export_dir: str = ""
+    /// Leave the desktop icons out of display and area captures.
+    pub hide_desktop: bool = false
+    /// Include the pointer in screenshots.
+    pub shot_cursor: bool = false
 }
 
 pub fn path(library_root: str) -> str { std.path.join(library_root, ".settings.json") }
@@ -42,7 +46,7 @@ pub fn short_path(p: str, home: str) -> str {
 }
 
 pub const W: f32 = 520.0
-pub const H: f32 = 470.0
+pub const H: f32 = 600.0
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
@@ -84,6 +88,12 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             reel.widgets.divider(mut v, "d")
             switch_row(mut v, "copy", "Copy to the clipboard", "Each new screenshot goes to the clipboard right away.", s.settings.auto_copy, .SetAutoCopy { on: !s.settings.auto_copy })
         v.end(move g2)
+        let g5 = reel.widgets.card_open(mut v, "capture")
+            reel.widgets.heading(mut v, "h", "CAPTURE")
+            switch_row(mut v, "icons", "Hide desktop icons", "Recordings and screenshots of a display or area show the wallpaper without icons.", s.settings.hide_desktop, .SetHideDesktop { on: !s.settings.hide_desktop })
+            reel.widgets.divider(mut v, "d")
+            switch_row(mut v, "cursor", "Include the pointer in screenshots", "", s.settings.shot_cursor, .SetShotCursor { on: !s.settings.shot_cursor })
+        v.end(move g5)
         let g3 = reel.widgets.card_open(mut v, "files")
             reel.widgets.heading(mut v, "h", "EXPORTS")
             v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, min_h: 32.0 }) { mut v =>

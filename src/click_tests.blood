@@ -312,6 +312,15 @@ test "the recording controls fit with the stop shortcut" {
     let k = rect_of(w, ui.key("hud").child("stop").child("k"))
     let time = rect_of(w, ui.key("hud").child("time"))
     assert stop.x + stop.w <= reel.hud.HUD_W - 10.0
+    // Paused, with discard armed: still fits.
+    s.paused = true
+    s.discard_armed_until = 1.0
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
+    let stop2 = rect_of(w, ui.key("hud").child("stop"))
+    let time2 = rect_of(w, ui.key("hud").child("time"))
+    assert stop2.x + stop2.w <= reel.hud.HUD_W - 10.0 && time2.w >= 50.0
+    assert has(w, ui.key("hud").child("pause"))
     assert k.x + k.w <= stop.x + stop.w
     assert time.w >= 50.0
 }

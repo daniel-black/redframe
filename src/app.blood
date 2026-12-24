@@ -106,6 +106,8 @@ pub enum Msg {
     SetShowPanel { on: bool }
     SetAutoCopy { on: bool }
     SetShotShortcuts { on: bool }
+    SetHideDesktop { on: bool }
+    SetShotCursor { on: bool }
     ChooseExportDir
     ResetExportDir
     ShowHome
@@ -135,6 +137,7 @@ pub enum Msg {
     // Recording
     StopRecording
     DiscardRecording
+    TogglePause
     // Editor: playback
     TogglePlay
     Step { frames: i64 }
@@ -275,6 +278,8 @@ pub struct State {
     /// The timeline view: how far it is zoomed in (1 shows the whole recording) and the
     /// source time at its left edge.
     pub tl_zoom: f64 = 1.0
+    /// The recording is paused.
+    pub paused: bool = false
     /// The drag area last sent over the panel's thumbnail ("x y w h path").
     pub shot_drag_key: str = ""
     pub tl_start: f64 = 0.0
@@ -582,11 +587,15 @@ priv struct ShotConfig {
     window: u64
     rect: Vec<f64>
     cursor: bool
+    hide_desktop: bool
     source_name: str
 }
 
 priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { reel.native.Native } {
-    let cfg = ShotConfig { dir: reel.native.new_recording_dir(), mode: mode.clone(), display, window, rect, cursor: false, source_name: "" }
+    let cfg = ShotConfig {
+        dir: reel.native.new_recording_dir(), mode: mode.clone(), display, window, rect
+        cursor: s.settings.shot_cursor, hide_desktop: s.settings.hide_desktop, source_name: ""
+    }
     if reel.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
         say(mut s, "A screenshot is already in progress.")
     }
@@ -750,6 +759,7 @@ priv struct RecConfig {
     fps: u64
     mic: bool
     system_audio: bool
+    hide_desktop: bool
     source_name: str
 }
 
@@ -798,6 +808,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
     let window: u64 = if s.sources.windows.get_view(s.window) is .Some(w) { w.id } else { 0 }
     let cfg = RecConfig {
         dir, mode, display, window, rect: s.area.clone(), fps: 60, mic: s.mic, system_audio: s.system_audio
+        hide_desktop: s.settings.hide_desktop
         source_name: s.source_name()
     }
     if reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 0 {
@@ -808,6 +819,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
     s.hud_screen = capture_screen(s)
     s.phase = .Starting
     s.elapsed = 0.0
+    s.paused = false
     reel.native.Native.hotkey(1)
 }
 
@@ -1281,6 +1293,11 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         }
     } else if name == "area-cancel" {
         if s.phase == .PickingArea { s.phase = .Idle }
+    } else if name == "rec-paused" {
+        s.paused = true
+        s.elapsed = reel.native.Native.record_elapsed()
+    } else if name == "rec-resumed" {
+        s.paused = false
     } else if name == "rec-started" {
         if s.phase == .Starting { s.phase = .Recording }
         if s.auto_secs > 0.0 {
@@ -1290,6 +1307,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "rec-done" {
         reel.native.Native.hotkey(0)
         s.phase = .Idle
+        s.paused = false
         s.discard_armed_until = 0.0
         s.refresh_library()
         s.open_doc(arg)
@@ -1810,6 +1828,18 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.settings.shot_shortcuts = on
             reel.native.Native.shot_hotkeys(if on { 1 } else { 0 })
             save_settings(mut s)
+        }
+        .SetHideDesktop { on } => {
+            s.settings.hide_desktop = on
+            save_settings(mut s)
+        }
+        .SetShotCursor { on } => {
+            s.settings.shot_cursor = on
+            save_settings(mut s)
+        }
+        .TogglePause => {
+            if !(s.phase == .Recording) { return }
+            reel.native.Native.record_pause(if s.paused { 0 } else { 1 })
         }
         .ChooseExportDir => reel.native.Native.choose_folder(bytes(s.exports_dir()))
         .ResetExportDir => {

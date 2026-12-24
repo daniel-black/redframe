@@ -20,6 +20,7 @@ pub extern service NativeSys {
     fn record_start(config: [u8]) -> u64 = "reel_record_start"
     fn record_stop(discard: u64) = "reel_record_stop"
     fn record_elapsed() -> f64 = "reel_record_elapsed"
+    fn record_pause(on: u64) = "reel_record_pause"
     fn hotkey(on: u64) = "reel_hotkey"
     fn pick_area() = "reel_pick_area"
 
@@ -89,6 +90,7 @@ pub service Native {
     fn record_start(config: [u8]) -> u64
     fn record_stop(discard: u64)
     fn record_elapsed() -> f64
+    fn record_pause(on: u64)
     fn hotkey(on: u64)
     fn pick_area()
     fn still_capture(config: [u8]) -> u64
@@ -148,6 +150,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn record_start(config: [u8]) -> u64 { NativeSys.record_start(config) }
     fn record_stop(discard: u64) { NativeSys.record_stop(discard) }
     fn record_elapsed() -> f64 { NativeSys.record_elapsed() }
+    fn record_pause(on: u64) { NativeSys.record_pause(on) }
     fn hotkey(on: u64) { NativeSys.hotkey(on) }
     fn pick_area() { NativeSys.pick_area() }
     fn still_capture(config: [u8]) -> u64 { NativeSys.still_capture(config) }

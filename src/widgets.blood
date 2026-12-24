@@ -57,12 +57,12 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, o
         color: .Some(reel.theme.c(ink))
         hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
     })
-    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center }) { mut v =>
+    let cg1 = v.open_stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center })
+        if !disabled { v.on_click(move msg) }
         v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.system_symbol("i", symbol, size * 0.62, size * 0.46, 1, .StyleInk)
         }
-    }
-    if !disabled { v.on_click(move msg) }
+    v.end(move cg1)
 }
 
 /// Opens a row with `label` on the left; add the control, then close it with `v.end(g)`.
@@ -130,10 +130,10 @@ pub fn toggle<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
         transition: ui.Transition.Inherit
     })
     let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: (h - 4.0) * 0.5, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.35 })
-    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: track, pad: ui.Insets.xy(2.0, 0.0), justify: if on { .End } else { .Start } }) { mut v =>
+    let cg2 = v.open_row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: track, pad: ui.Insets.xy(2.0, 0.0), justify: if on { .End } else { .Start } })
+        v.on_click(move msg)
         v.rect("k", ui.Box { w: .Fixed(h - 4.0), h: .Fixed(h - 4.0), style: knob })
-    }
-    v.on_click(move msg)
+    v.end(move cg2)
 }
 
 /// A segmented picker. `labels[choice]` is selected; `pick(i)` makes the message for item `i`.
@@ -171,10 +171,10 @@ pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, 
         gradient: .Some(ui.Gradient { from: reel.theme.c(from), to: reel.theme.c(to), vertical: true })
         bg: .Some(reel.theme.c(from))
     })
-    v.col(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: ring }) { mut v =>
+    let cg3 = v.open_col(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: ring })
+        v.on_click(move msg)
         v.rect("f", ui.Box { w: .Fill, h: .Fill, style: face })
-    }
-    v.on_click(move msg)
+    v.end(move cg3)
 }
 
 /// Opens a rounded card; close it with `v.end(g)`.
@@ -200,13 +200,19 @@ pub fn tool_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, 
         color: .Some(reel.theme.c(ink))
         hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
         font: reel.theme.medium(12.0)
+    })
+    // The label follows its own button's hover, not the toolbar's.
+    let lab = v.style(ui.Style {
+        font: reel.theme.medium(12.0)
+        color: .Some(reel.theme.c(ink))
+        hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
         inherit_hover: true
     })
-    v.row(key, ui.Box { h: .Fixed(30.0), w: .Hug, style: st, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+    let cg4 = v.open_row(key, ui.Box { h: .Fixed(30.0), w: .Hug, style: st, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) })
+        if !disabled { v.on_click(move msg) }
         v.system_symbol("i", symbol, 16.0, 13.0, 1, .StyleInk)
-        v.text("l", label, st)
-    }
-    if !disabled { v.on_click(move msg) }
+        v.text("l", label, lab)
+    v.end(move cg4)
 }
 
 /// A horizontal progress bar, `ratio` from 0 to 1.

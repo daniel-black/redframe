@@ -187,10 +187,10 @@ priv fn cursor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                         hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
                     })
                     let dot = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(reel.project.RIPPLE_COLORS[i])) })
-                    v.col("d$i", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring }) { mut v =>
+                    let cg1 = v.open_col("d$i", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring })
+                        v.on_click(.RippleColor { i })
                         v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
-                    }
-                    v.on_click(.RippleColor { i })
+                    v.end(move cg1)
                 }
             }
         v.end(move g10)
@@ -230,10 +230,10 @@ priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2))
                 })
                 let kind = if zz.manual { "" } else { "  · auto" }
-                v.row("z$i", ui.Box { w: .Fill, h: .Fixed(28.0), style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                let cg2 = v.open_row("z$i", ui.Box { w: .Fill, h: .Fixed(28.0), style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) })
+                    v.on_click(.Select { sel: .Zoom { i } })
                     v.text("t", "${reel.theme.clock(zz.start, true)}  ${reel.theme.factor(zz.scale)}$kind", st)
-                }
-                v.on_click(.Select { sel: .Zoom { i } })
+                v.end(move cg2)
             }
         v.end(move g14)
     }
@@ -312,13 +312,18 @@ priv fn tab_button(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: s
         color: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
         hover_color: .Some(reel.theme.c(reel.theme.TEXT))
         font: reel.theme.centered(10.0, ui.FACE_MEDIUM)
+    })
+    let lab = v.style(ui.Style {
+        font: reel.theme.centered(10.0, ui.FACE_MEDIUM)
+        color: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+        hover_color: .Some(reel.theme.c(reel.theme.TEXT))
         inherit_hover: true
     })
-    v.col(key, ui.Box { w: .Fill, h: .Fixed(46.0), style: st, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+    let cg3 = v.open_col(key, ui.Box { w: .Fill, h: .Fixed(46.0), style: st, align: .Center, justify: .Center, gap: 3.0 })
+        v.on_click(.Tab { i })
         v.system_symbol("i", symbol, 20.0, 15.0, 1, .StyleInk)
-        v.text("l", label, st)
-    }
-    v.on_click(.Tab { i })
+        v.text("l", label, lab)
+    v.end(move cg3)
 }
 
 pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {

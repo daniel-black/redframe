@@ -26,11 +26,11 @@ priv fn mode_card(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: st
         color: .Some(reel.theme.c(if on { 0xFFFFFF } else { reel.theme.TEXT2 }))
     })
     let lab = v.style(ui.Style { font: reel.theme.centered(12.0, ui.FACE_MEDIUM), color: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT2 })) })
-    v.col(key, ui.Box { w: .Fill, h: .Fixed(78.0), style: st, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+    let cg1 = v.open_col(key, ui.Box { w: .Fill, h: .Fixed(78.0), style: st, align: .Center, justify: .Center, gap: 6.0 })
+        v.on_click(move msg)
         v.system_symbol("i", symbol, 28.0, 22.0, 1, .StyleInk)
         v.text("l", label, lab)
-    }
-    v.on_click(move msg)
+    v.end(move cg1)
 }
 
 /// One row in a source list.
@@ -41,7 +41,8 @@ priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: s
         hover_bg: .Some(reel.theme.c(if on { 0x2F2752 } else { reel.theme.CONTROL }))
         color: .Some(reel.theme.c(if on { reel.theme.ACCENT_HOVER } else { reel.theme.TEXT3 }))
     })
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+    let cg2 = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) })
+        v.on_click(move msg)
         v.system_symbol("i", symbol, 18.0, 14.0, 1, .StyleInk)
         v.col("t", ui.Box { w: .Fill, gap: 1.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let t = v.style(ui.Style { font: reel.theme.medium(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
@@ -52,8 +53,7 @@ priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: s
             }
         }
         if on { v.system_symbol("ok", "checkmark", 16.0, 12.0, 2, .StyleInk) }
-    }
-    v.on_click(move msg)
+    v.end(move cg2)
 }
 
 priv fn dims(w: f64, h: f64) -> str {
@@ -158,11 +158,11 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             shadow_blur: if busy { 0.0 } else { 14.0 }, shadow_dy: 4.0, shadow_alpha: 0.35
         })
         let lab = v.style(ui.Style { font: reel.theme.semibold(14.0), color: .Some(reel.theme.c(0xFFFFFF)) })
-        v.row("record", ui.Box { w: .Fill, h: .Fixed(46.0), style: rec, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+        let cg3 = v.open_row("record", ui.Box { w: .Fill, h: .Fixed(46.0), style: rec, align: .Center, justify: .Center, gap: 8.0 })
+            if !busy { v.on_click(.Record) }
             v.system_symbol("i", "record.circle.fill", 20.0, 16.0, 1, .StyleInk)
             v.text("l", label, lab)
-        }
-        if !busy { v.on_click(.Record) }
+        v.end(move cg3)
         let hint = v.style(ui.Style { font: reel.theme.centered(11.0, ui.FACE_REGULAR), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
         v.text_box("hint", "Press ⌘⇧2 to stop recording", .Fill, .Hug, hint)
     }
@@ -184,7 +184,8 @@ priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     let it = s.library[i]
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
-    v.col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) }) { mut v =>
+    let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
+        v.on_click(.OpenItem { i })
         let frame = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(0x0A0A0C)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
         v.stack("th", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(THUMB_H), style: frame }) { mut v =>
             if i < s.thumbs.len() && s.thumbs[i] {
@@ -211,8 +212,7 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
             reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
             reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
         }
-    }
-    v.on_click(.OpenItem { i })
+    v.end(move cg4)
 }
 
 priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {

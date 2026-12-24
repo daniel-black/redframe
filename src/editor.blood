@@ -53,12 +53,12 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             radius: 17.0, bg: .Some(reel.theme.c(0xF2F2F5)), hover_bg: .Some(reel.theme.c(0xFFFFFF)), pressed_bg: .Some(reel.theme.c(0xD8D8DE))
             color: .Some(reel.theme.c(0x111114))
         })
-        v.stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play }) { mut v =>
+        let cg1 = v.open_stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play })
+            v.on_click(.TogglePlay)
             v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x111114) })
             }
-        }
-        v.on_click(.TogglePlay)
+        v.end(move cg1)
         reel.widgets.icon_button(mut v, "end", "forward.end.fill", 30.0, false, false, .JumpEnd)
         v.spacer("g", .Fixed(8.0), .Fixed(1.0))
         let t = v.style(ui.Style { font: reel.theme.digits(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })

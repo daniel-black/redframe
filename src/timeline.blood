@@ -1,0 +1,190 @@
+/// Maps between source time (the recording) and output time (the edited video).
+///
+/// Edits never change the recording. The editor keeps a trim range, cut spans (removed) and
+/// speed spans (played faster), all in source seconds. `build` turns them into pieces: the
+/// kept stretches of the source, each with one speed, laid end to end in output time.
+namespace reel.timeline
+
+/// A stretch of source time.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Span {
+    pub start: f64
+    pub end: f64
+}
+
+pub fn Span.len(s: Span) -> f64 { s.end - s.start }
+
+pub fn Span.contains(s: Span, t: f64) -> bool { t >= s.start && t < s.end }
+
+/// A stretch of source time played `speed` times faster.
+@derive(Copy, Eq, Show, std.Json)
+pub struct SpeedSpan {
+    pub start: f64
+    pub end: f64
+    pub speed: f64 = 4.0
+}
+
+/// One kept stretch of source time with a single speed.
+@derive(Copy, Eq, Show)
+pub struct Piece {
+    pub src_start: f64
+    pub src_end: f64
+    pub out_start: f64
+    pub speed: f64
+}
+
+pub fn Piece.out_len(p: Piece) -> f64 { (p.src_end - p.src_start) / p.speed }
+
+pub fn Piece.out_end(p: Piece) -> f64 { p.out_start + p.out_len() }
+
+/// Spans shorter than this are dropped.
+pub const EPS: f64 = 0.0005
+
+/// The pieces for a recording of `duration` seconds.
+pub fn build(duration: f64, trim_start: f64, trim_end: f64, cuts: [Span], speeds: [SpeedSpan]) -> Vec<Piece> {
+    let a = reel.math.clamp(trim_start, 0.0, duration)
+    let b = reel.math.clamp(trim_end, a, duration)
+    let edges: Vec<f64> = [a, b]
+    for c in cuts {
+        if c.start > a && c.start < b { edges.push(c.start) }
+        if c.end > a && c.end < b { edges.push(c.end) }
+    }
+    for s in speeds {
+        if s.start > a && s.start < b { edges.push(s.start) }
+        if s.end > a && s.end < b { edges.push(s.end) }
+    }
+    edges.sort_by { x, y => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    let out: Vec<Piece> = []
+    let t_out: f64 = 0.0
+    for i in 1..edges.len() {
+        let s0 = edges[i - 1]
+        let s1 = edges[i]
+        if s1 - s0 < EPS { continue }
+        let mid = (s0 + s1) * 0.5
+        let cut = false
+        for c in cuts {
+            if c.contains(mid) { cut = true }
+        }
+        if cut { continue }
+        let speed: f64 = 1.0
+        for s in speeds {
+            if mid >= s.start && mid < s.end && s.speed > 0.0 { speed = s.speed }
+        }
+        let n = out.len()
+        if n > 0 && reel.math.abs(out[n - 1].src_end - s0) < 1e-9 && out[n - 1].speed == speed {
+            out[n - 1].src_end = s1
+        } else {
+            out.push(Piece { src_start: s0, src_end: s1, out_start: t_out, speed })
+        }
+        t_out += (s1 - s0) / speed
+    }
+    out
+}
+
+/// The length of the edited video.
+pub fn out_duration(pieces: [Piece]) -> f64 {
+    let n = pieces.len()
+    if n == 0 { 0.0 } else { pieces[n - 1].out_end() }
+}
+
+/// The index of the piece that plays at output time `t` (the last piece past the end).
+pub fn piece_at(pieces: [Piece], t: f64) -> u64 {
+    let n = pieces.len()
+    if n == 0 { return 0 }
+    let lo: u64 = 0
+    let hi: u64 = n - 1
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        if pieces[mid].out_start <= t { lo = mid } else { hi = mid - 1 }
+    }
+    lo
+}
+
+/// The source time shown at output time `t`.
+pub fn src_at(pieces: [Piece], t: f64) -> f64 {
+    let n = pieces.len()
+    if n == 0 { return 0.0 }
+    let p = pieces[piece_at(pieces, t)]
+    let d = reel.math.clamp(t - p.out_start, 0.0, p.out_len())
+    p.src_start + d * p.speed
+}
+
+/// The output time where source time `t` plays, or none when `t` is cut or trimmed away.
+pub fn out_at(pieces: [Piece], t: f64) -> Option<f64> {
+    for p in pieces {
+        if t >= p.src_start && t <= p.src_end {
+            return .Some(p.out_start + (t - p.src_start) / p.speed)
+        }
+    }
+    .None
+}
+
+/// The output time nearest to source time `t`: where it plays, or where the next kept
+/// stretch starts (the end of the video when nothing follows).
+pub fn out_near(pieces: [Piece], t: f64) -> f64 {
+    if out_at(pieces, t) is .Some(o) { return o }
+    for p in pieces {
+        if p.src_start >= t { return p.out_start }
+    }
+    out_duration(pieces)
+}
+
+/// The speed at source time `t` (1 outside speed spans).
+pub fn speed_at(speeds: [SpeedSpan], t: f64) -> f64 {
+    for s in speeds {
+        if t >= s.start && t < s.end { return s.speed }
+    }
+    1.0
+}
+
+/// Pieces flattened for the native player: `src_start, src_end, speed` per piece.
+pub fn flat(pieces: [Piece]) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity(pieces.len() * 3)
+    for p in pieces {
+        out.push(p.src_start)
+        out.push(p.src_end)
+        out.push(p.speed)
+    }
+    out
+}
+
+priv fn near(a: f64, b: f64) -> bool { reel.math.abs(a - b) < 1e-9 }
+
+test "no edits keeps the whole recording" {
+    let p = build(10.0, 0.0, 10.0, [], [])
+    assert p.len() == 1
+    assert near(out_duration(p), 10.0)
+    assert near(src_at(p, 4.0), 4.0)
+}
+
+test "trim, cut and speed compose" {
+    let cuts = [Span { start: 3.0, end: 5.0 }]
+    let speeds = [SpeedSpan { start: 6.0, end: 8.0, speed: 4.0 }]
+    let p = build(10.0, 1.0, 9.0, cuts, speeds)
+    // 1..3 (2 s), 5..6 (1 s), 6..8 at 4x (0.5 s), 8..9 (1 s)
+    assert p.len() == 4
+    assert near(out_duration(p), 4.5)
+    assert near(src_at(p, 0.0), 1.0)
+    assert near(src_at(p, 2.0), 5.0)
+    assert near(src_at(p, 3.25), 7.0)
+    assert near(src_at(p, 4.5), 9.0)
+    assert out_at(p, 4.0) is .None
+    assert near(out_at(p, 7.0) ?? -1.0, 3.25)
+    assert near(out_near(p, 4.0), 2.0)
+    assert near(out_near(p, 0.5), 0.0)
+}
+
+test "adjacent pieces with one speed merge" {
+    let cuts = [Span { start: 20.0, end: 30.0 }]
+    let p = build(10.0, 0.0, 10.0, cuts, [SpeedSpan { start: 2.0, end: 4.0, speed: 1.0 }])
+    assert p.len() == 1
+}
+
+test "piece lookup on boundaries" {
+    let p = build(10.0, 0.0, 10.0, [Span { start: 4.0, end: 6.0 }], [])
+    assert piece_at(p, 0.0) == 0
+    assert piece_at(p, 3.999) == 0
+    assert piece_at(p, 4.0) == 1
+    assert piece_at(p, 100.0) == 1
+    assert flat(p).len() == 6
+}

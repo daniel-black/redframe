@@ -1,0 +1,89 @@
+/// Small numeric helpers shared by the timeline, cursor and camera code.
+namespace reel.math
+
+/// `x` limited to `[lo, hi]`.
+pub fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+pub fn clamp01(x: f64) -> f64 { clamp(x, 0.0, 1.0) }
+
+pub fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+pub fn min(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+
+pub fn max(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+pub fn abs(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
+
+/// Smootherstep (Perlin): zero first and second derivatives at both ends.
+pub fn smooth(t: f64) -> f64 {
+    let u = clamp01(t)
+    u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+}
+
+/// Cubic ease in and out.
+pub fn ease_in_out(t: f64) -> f64 {
+    let u = clamp01(t)
+    if u < 0.5 { 4.0 * u * u * u } else { 1.0 - std.f64.pow(-2.0 * u + 2.0, 3.0) / 2.0 }
+}
+
+/// Distance between two points.
+pub fn dist(ax: f64, ay: f64, bx: f64, by: f64) -> f64 { std.f64.hypot(bx - ax, by - ay) }
+
+/// A value sampled at a fixed rate from time zero.
+pub struct Track {
+    pub hz: f64 = 120.0
+    pub v: Vec<f64> = []
+}
+
+/// The value at time `t` (linear between samples, held past both ends).
+pub fn Track.at(tr: Track, t: f64) -> f64 {
+    let n = tr.v.len()
+    if n == 0 { return 0.0 }
+    let pos = t * tr.hz
+    if pos <= 0.0 { return tr.v[0] }
+    let i = std.f64.floor(pos).to_u64()
+    if i + 1 >= n { return tr.v[n - 1] }
+    let f = pos - i.to_f64()
+    lerp(tr.v[i], tr.v[i + 1], f)
+}
+
+/// The number of samples a track at `hz` needs to cover `duration` seconds (both ends included).
+pub fn sample_count(duration: f64, hz: f64) -> u64 {
+    std.f64.ceil(max(duration, 0.0) * hz).to_u64() + 1
+}
+
+/// Critically damped spring step: moves `x` (with velocity `vel`) toward `target` over `dt`.
+/// Exact for a target held still across `dt`, so it is stable at any stiffness.
+pub fn spring_step(mut x: f64, mut vel: f64, target: f64, omega: f64, dt: f64) {
+    let x0 = x - target
+    let decay = std.f64.exp(-omega * dt)
+    let k = vel + omega * x0
+    x = target + (x0 + k * dt) * decay
+    vel = (vel - omega * k * dt) * decay
+}
+
+test "smooth and ease hit the ends" {
+    assert smooth(0.0) == 0.0 && smooth(1.0) == 1.0
+    assert abs(smooth(0.5) - 0.5) < 1e-12
+    assert ease_in_out(0.0) == 0.0 && ease_in_out(1.0) == 1.0
+    assert smooth(-3.0) == 0.0 && smooth(7.0) == 1.0
+}
+
+test "track interpolates and holds" {
+    let tr = Track { hz: 10.0, v: [0.0, 1.0, 3.0] }
+    assert tr.at(-1.0) == 0.0
+    assert abs(tr.at(0.05) - 0.5) < 1e-12
+    assert abs(tr.at(0.15) - 2.0) < 1e-12
+    assert tr.at(5.0) == 3.0
+    assert sample_count(1.0, 10.0) == 11
+}
+
+test "spring settles on its target" {
+    let x: f64 = 0.0
+    let v: f64 = 0.0
+    for _ in 0..240 { spring_step(mut x, mut v, 10.0, 20.0, 1.0 / 120.0) }
+    assert abs(x - 10.0) < 1e-3
+    assert abs(v) < 1e-2
+}

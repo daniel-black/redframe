@@ -1,0 +1,382 @@
+/// Zoom regions and the camera that flies between them.
+///
+/// A zoom region says "from `start` to `end`, zoom to `scale` and look at the cursor (or at a
+/// fixed point)". `auto_zooms` proposes regions from clicks and typing. `build` turns regions
+/// into a smooth camera path: the zoom eases in and out, and while zoomed the camera follows its
+/// subject with a soft spring and a dead zone, so small cursor moves do not shake the view.
+///
+/// Camera positions are fractions of the output canvas. The zoom covers the whole canvas
+/// (background and frame included), so a zoom of 2 shows a quarter of it.
+namespace reel.camera
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Focus {
+    /// Follow the cursor.
+    Cursor
+    /// Look at a fixed point (fractions of the recording).
+    Point { x: f64, y: f64 }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Zoom {
+    pub start: f64
+    pub end: f64
+    pub scale: f64 = 2.0
+    pub focus: Focus = .Cursor
+    /// True for regions the user made or changed (auto zoom leaves them alone).
+    pub manual: bool = false
+}
+
+/// How fast zooms ease in and out.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Pace { Slow, Medium, Fast }
+
+pub fn Pace.ramp_in(p: Pace) -> f64 {
+    match p {
+        .Slow => 1.0
+        .Medium => 0.7
+        .Fast => 0.45
+    }
+}
+
+pub fn Pace.ramp_out(p: Pace) -> f64 {
+    match p {
+        .Slow => 1.15
+        .Medium => 0.8
+        .Fast => 0.5
+    }
+}
+
+/// The camera follow spring (rad/s).
+pub fn Pace.follow(p: Pace) -> f64 {
+    match p {
+        .Slow => 3.0
+        .Medium => 4.5
+        .Fast => 7.0
+    }
+}
+
+/// Where the recording sits on the canvas (fractions of the canvas).
+@derive(Copy, Eq, Show)
+pub struct Content {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 1.0
+    pub h: f64 = 1.0
+}
+
+pub fn Content.to_canvas(c: Content, x: f64, y: f64) -> (f64, f64) { (c.x + x * c.w, c.y + y * c.h) }
+
+// ---------------------------------------------------------------------------------------------
+// Auto zoom
+// ---------------------------------------------------------------------------------------------
+
+/// Activity this close in time joins one zoom.
+const JOIN_GAP: f64 = 2.6
+/// A zoom starts this long before its first click...
+const LEAD: f64 = 0.55
+/// ...and holds this long after its last one.
+const HOLD: f64 = 1.4
+/// Shortest auto zoom.
+const MIN_LEN: f64 = 2.2
+/// Zooms closer than this merge, so the camera stays in instead of bouncing out and back.
+const MERGE_GAP: f64 = 1.2
+/// Key presses this close together form a typing burst.
+const TYPE_GAP: f64 = 1.2
+/// A typing burst needs this many keys to earn a zoom.
+const TYPE_MIN_KEYS: u64 = 5
+
+@derive(Copy)
+priv struct Hit { t: f64, x: f64, y: f64 }
+
+/// Proposes zoom regions at `scale` from the clicks and typing in `r`.
+pub fn auto_zooms(r: reel.rec.Recording, scale: f64) -> Vec<Zoom> {
+    let hits: Vec<Hit> = []
+    for c in r.clicks {
+        if c.button == 0 { hits.push(Hit { t: c.t, x: c.x, y: c.y }) }
+    }
+    // Typing bursts zoom where the last click was (where the text field most likely is), or at
+    // the pointer when there was no click yet.
+    let i: u64 = 0
+    let hint: u64 = 0
+    while i < r.keys.len() {
+        let j = i + 1
+        while j < r.keys.len() && r.keys[j] - r.keys[j - 1] <= TYPE_GAP { j += 1 }
+        if j - i >= TYPE_MIN_KEYS {
+            let t0 = r.keys[i]
+            let at = last_click_before(r.clicks, t0) ?? r.pos_at(t0, mut hint)
+            for k in i..j {
+                hits.push(Hit { t: r.keys[k], x: at.0, y: at.1 })
+            }
+        }
+        i = j
+    }
+    hits.sort_by { a, b => if a.t < b.t { .Less } else if a.t > b.t { .Greater } else { .Equal } }
+    // The area a zoom can keep in view: a little less than what the zoom shows.
+    let reach = 0.8 / reel.math.max(scale, 1.0)
+    let zooms: Vec<Zoom> = []
+    let k: u64 = 0
+    while k < hits.len() {
+        let first = hits[k]
+        let lo_x = first.x
+        let hi_x = first.x
+        let lo_y = first.y
+        let hi_y = first.y
+        let last = first.t
+        let m = k + 1
+        while m < hits.len() {
+            let h = hits[m]
+            if h.t - last > JOIN_GAP { break }
+            let nlo_x = reel.math.min(lo_x, h.x)
+            let nhi_x = reel.math.max(hi_x, h.x)
+            let nlo_y = reel.math.min(lo_y, h.y)
+            let nhi_y = reel.math.max(hi_y, h.y)
+            if nhi_x - nlo_x > reach || nhi_y - nlo_y > reach { break }
+            lo_x = nlo_x
+            hi_x = nhi_x
+            lo_y = nlo_y
+            hi_y = nhi_y
+            last = h.t
+            m += 1
+        }
+        let start = reel.math.max(0.0, first.t - LEAD)
+        let end = reel.math.min(r.meta.duration, reel.math.max(last + HOLD, start + MIN_LEN))
+        if end - start > 0.3 { zooms.push(Zoom { start, end, scale }) }
+        k = m
+    }
+    merge(zooms)
+}
+
+priv fn last_click_before(clicks: [reel.rec.Click], t: f64) -> Option<(f64, f64)> {
+    let best: Option<(f64, f64)> = .None
+    for c in clicks {
+        if c.t <= t { best = .Some((c.x, c.y)) }
+    }
+    best
+}
+
+/// Joins zooms that overlap or nearly touch (keeping the first one's settings).
+pub fn merge(move zooms: Vec<Zoom>) -> Vec<Zoom> {
+    let out: Vec<Zoom> = []
+    for z in zooms {
+        let n = out.len()
+        if n > 0 && z.start - out[n - 1].end < MERGE_GAP && z.scale == out[n - 1].scale && z.focus == out[n - 1].focus {
+            if z.end > out[n - 1].end { out[n - 1].end = z.end }
+        } else {
+            out.push(z)
+        }
+    }
+    out
+}
+
+/// Replaces the automatic zooms in `current` with a fresh proposal, keeping manual ones.
+/// Proposed zooms that overlap a manual zoom are dropped.
+pub fn refresh_auto(current: [Zoom], proposal: [Zoom]) -> Vec<Zoom> {
+    let out: Vec<Zoom> = []
+    for z in current {
+        if z.manual { out.push(z) }
+    }
+    for p in proposal {
+        let clash = false
+        for z in current {
+            if z.manual && p.start < z.end && z.start < p.end { clash = true }
+        }
+        if !clash { out.push(p) }
+    }
+    sort(mut out)
+    out
+}
+
+pub fn sort(mut zooms: Vec<Zoom>) {
+    zooms.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The camera path
+// ---------------------------------------------------------------------------------------------
+
+pub const HZ: f64 = 120.0
+/// While zoomed, the subject may wander this far from the center (fraction of the view's
+/// half-size) before the camera moves.
+const DEAD_ZONE: f64 = 0.45
+
+pub struct Path {
+    pub zoom: reel.math.Track = reel.math.Track {}
+    pub x: reel.math.Track = reel.math.Track {}
+    pub y: reel.math.Track = reel.math.Track {}
+}
+
+/// How far into zoom `z` the camera is at time `t` (0 out, 1 fully in).
+pub fn envelope(z: Zoom, t: f64, pace: Pace) -> f64 {
+    if t <= z.start || t >= z.end { return 0.0 }
+    let len = z.end - z.start
+    // Short zooms shrink their ramps so they still reach some depth.
+    let k = reel.math.min(1.0, len / (pace.ramp_in() + pace.ramp_out()))
+    let rin = reel.math.smooth((t - z.start) / (pace.ramp_in() * k))
+    let rout = reel.math.smooth((z.end - t) / (pace.ramp_out() * k))
+    reel.math.min(rin, rout)
+}
+
+/// The view half-size limits keep the view inside the canvas.
+priv fn keep_inside(c: f64, half: f64) -> f64 {
+    if half >= 0.5 { 0.5 } else { reel.math.clamp(c, half, 1.0 - half) }
+}
+
+/// Builds the camera path over `duration` seconds of source time.
+pub fn build(zooms: [Zoom], cursor: reel.cursor.Path, content: Content, duration: f64, pace: Pace) -> Path {
+    let n = reel.math.sample_count(duration, HZ)
+    let zs: Vec<f64> = Vec.with_capacity(n)
+    let xs: Vec<f64> = Vec.with_capacity(n)
+    let ys: Vec<f64> = Vec.with_capacity(n)
+    let dt = 1.0 / HZ
+    let w = pace.follow()
+    let cx: f64 = 0.5
+    let cy: f64 = 0.5
+    let vx: f64 = 0.0
+    let vy: f64 = 0.0
+    // The center the spring is heading for (moves only when the subject leaves the dead zone).
+    let gx: f64 = 0.5
+    let gy: f64 = 0.5
+    for i in 0..n {
+        let t = i.to_f64() * dt
+        let env: f64 = 0.0
+        let scale: f64 = 1.0
+        let focus: Focus = .Cursor
+        for z in zooms {
+            let e = envelope(z, t, pace)
+            if e > env {
+                env = e
+                scale = z.scale
+                focus = z.focus
+            }
+        }
+        let zoom = std.f64.exp(std.f64.ln(reel.math.max(scale, 1.0)) * env)
+        let subject = match focus {
+            .Cursor => content.to_canvas(cursor.x.at(t), cursor.y.at(t))
+            .Point { x, y } => content.to_canvas(x, y)
+        }
+        let half = 0.5 / zoom
+        if env <= 0.0 {
+            // Out of any zoom: sit on the subject so the next zoom heads straight for it.
+            gx = subject.0
+            gy = subject.1
+            cx = gx
+            cy = gy
+            vx = 0.0
+            vy = 0.0
+        } else {
+            let room = half * DEAD_ZONE
+            if focus is .Point { .. } {
+                gx = subject.0
+                gy = subject.1
+            } else {
+                if subject.0 > gx + room { gx = subject.0 - room }
+                if subject.0 < gx - room { gx = subject.0 + room }
+                if subject.1 > gy + room { gy = subject.1 - room }
+                if subject.1 < gy - room { gy = subject.1 + room }
+            }
+            reel.math.spring_step(mut cx, mut vx, gx, w, dt)
+            reel.math.spring_step(mut cy, mut vy, gy, w, dt)
+        }
+        zs.push(zoom)
+        xs.push(keep_inside(cx, half))
+        ys.push(keep_inside(cy, half))
+    }
+    Path {
+        zoom: reel.math.Track { hz: HZ, v: zs }
+        x: reel.math.Track { hz: HZ, v: xs }
+        y: reel.math.Track { hz: HZ, v: ys }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Idle stretches (candidates for speeding up)
+// ---------------------------------------------------------------------------------------------
+
+/// Quiet stretches at least this long are idle...
+pub const IDLE_MIN: f64 = 3.0
+/// ...minus this much at each edge, so speed-ups start and end after the action settles.
+const IDLE_MARGIN: f64 = 0.5
+
+/// Stretches with no pointer movement, clicks or typing.
+pub fn idle_spans(r: reel.rec.Recording) -> Vec<reel.timeline.Span> {
+    let times: Vec<f64> = [0.0]
+    let aspect = r.aspect()
+    for i in 1..r.moves.len() {
+        let a = r.moves[i - 1]
+        let b = r.moves[i]
+        if reel.math.dist(a.x * aspect, a.y, b.x * aspect, b.y) > 0.002 { times.push(b.t) }
+    }
+    for c in r.clicks {
+        times.push(c.t)
+        times.push(c.up)
+    }
+    for k in r.keys { times.push(k) }
+    times.push(r.meta.duration)
+    times.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let out: Vec<reel.timeline.Span> = []
+    for i in 1..times.len() {
+        let a = times[i - 1]
+        let b = times[i]
+        // The very start and end need no settling margin.
+        let lead = if a <= 0.0 { 0.0 } else { IDLE_MARGIN }
+        let tail = if b >= r.meta.duration { 0.0 } else { IDLE_MARGIN }
+        if b - a >= IDLE_MIN + lead + tail { out.push(reel.timeline.Span { start: a + lead, end: b - tail }) }
+    }
+    out
+}
+
+priv fn click(t: f64, x: f64, y: f64) -> reel.rec.Click { reel.rec.Click { t, up: t + 0.1, x, y, button: 0 } }
+
+priv fn rec_clicks(move clicks: Vec<reel.rec.Click>, move keys: Vec<f64>, duration: f64) -> reel.rec.Recording {
+    reel.rec.Recording { meta: reel.rec.Meta { duration, width: 1600, height: 1000 }, clicks, keys }
+}
+
+test "nearby clicks share one zoom and far ones split" {
+    let clicks: Vec<reel.rec.Click> = [click(2.0, 0.3, 0.3), click(3.0, 0.32, 0.35), click(4.0, 0.9, 0.9), click(12.0, 0.9, 0.9)]
+    let r = rec_clicks(move clicks, [], 20.0)
+    let z = auto_zooms(r, 2.0)
+    // 2 and 3 join. 4 is too far away to share their view, but its zoom starts within the merge
+    // gap, so the camera stays in and follows the cursor over. 12 is far away in time.
+    assert z.len() == 2
+    assert reel.math.abs(z[0].start - 1.45) < 1e-9
+    assert z[1].start == 11.45
+}
+
+test "typing bursts zoom at the last click" {
+    let keys: Vec<f64> = [5.0, 5.2, 5.4, 5.6, 5.8, 6.0]
+    let clicks: Vec<reel.rec.Click> = [click(1.0, 0.2, 0.7)]
+    let r = rec_clicks(move clicks, move keys, 20.0)
+    let z = auto_zooms(r, 2.0)
+    assert z.len() == 2
+    assert z[1].start == 4.45
+}
+
+test "manual zooms survive an auto refresh" {
+    let current: Vec<Zoom> = [Zoom { start: 1.0, end: 3.0, manual: true }, Zoom { start: 5.0, end: 7.0 }]
+    let proposal: Vec<Zoom> = [Zoom { start: 2.0, end: 4.0 }, Zoom { start: 8.0, end: 9.0 }]
+    let z = refresh_auto(current, proposal)
+    assert z.len() == 2
+    assert z[0].manual && z[1].start == 8.0
+}
+
+test "camera zooms in and out and stays inside the canvas" {
+    let r = rec_clicks([], [], 6.0)
+    let cursor = reel.cursor.build(r, reel.cursor.Params {})
+    let zooms: Vec<Zoom> = [Zoom { start: 1.0, end: 4.0, scale: 2.0, focus: .Point { x: 0.95, y: 0.05 } }]
+    let p = build(zooms, cursor, Content {}, 6.0, .Medium)
+    assert p.zoom.at(0.5) == 1.0
+    assert reel.math.abs(p.zoom.at(2.5) - 2.0) < 1e-9
+    assert p.zoom.at(5.0) == 1.0
+    // At 2x the view is half the canvas, so its center stays within 0.25..0.75.
+    assert reel.math.abs(p.x.at(2.5) - 0.75) < 1e-3
+    assert reel.math.abs(p.y.at(2.5) - 0.25) < 1e-3
+}
+
+test "idle spans skip busy stretches" {
+    let clicks: Vec<reel.rec.Click> = [click(1.0, 0.5, 0.5), click(10.0, 0.5, 0.5)]
+    let r = rec_clicks(move clicks, [], 12.0)
+    let s = idle_spans(r)
+    assert s.len() == 1
+    assert reel.math.abs(s[0].start - 1.6) < 1e-9 && reel.math.abs(s[0].end - 9.5) < 1e-9
+}

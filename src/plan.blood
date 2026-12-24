@@ -1,0 +1,154 @@
+/// Everything the renderer needs per frame, derived from a project and its recording.
+///
+/// `Model` caches the expensive parts (the cursor and camera paths) and rebuilds each one only
+/// when the settings it depends on change. `Model.spec` fills one frame's numbers; the native
+/// renderer reads them by the field indexes below.
+namespace reel.plan
+
+/// Numbers per frame.
+pub const SPEC: u64 = 24
+pub const F_SRC_T: u64 = 0
+pub const F_ZOOM: u64 = 1
+pub const F_CAM_X: u64 = 2
+pub const F_CAM_Y: u64 = 3
+pub const F_CUR_X: u64 = 4
+pub const F_CUR_Y: u64 = 5
+pub const F_CUR_SCALE: u64 = 6
+pub const F_CUR_ALPHA: u64 = 7
+pub const F_CUR_SHAPE: u64 = 8
+pub const F_CUR_VX: u64 = 9
+pub const F_CUR_VY: u64 = 10
+/// Ripples: `x, y, progress` each; progress below zero marks an empty slot.
+pub const F_RIPPLES: u64 = 11
+
+pub struct Model {
+    pub duration: f64 = 0.0
+    pub pieces: Vec<reel.timeline.Piece> = []
+    pub cursor: reel.cursor.Path = reel.cursor.Path {}
+    pub camera: reel.camera.Path = reel.camera.Path {}
+    pub content: reel.camera.Content = reel.camera.Content {}
+    /// The settings each cache was built from.
+    priv cursor_key: Option<reel.cursor.Params> = .None
+    priv camera_key: str = ""
+}
+
+/// Brings every cache up to date with `p`. Cheap when nothing relevant changed.
+pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording) {
+    m.duration = r.meta.duration
+    m.pieces = p.pieces(m.duration)
+    let params = p.cursor_params()
+    let cursor_changed = !(m.cursor_key == .Some(params))
+    if cursor_changed {
+        m.cursor = reel.cursor.build(r, params)
+        m.cursor_key = .Some(params)
+    }
+    m.content = reel.project.content(p.look, r.aspect())
+    // The camera depends on the zooms, their pace, the layout and the cursor path.
+    let key = std.json.encode(p.edits.zooms)
+    key.push("|${p.zoom.pace.ramp_in()}|${m.content.x}|${m.content.y}|${m.content.w}|${m.content.h}")
+    if cursor_changed || !(key == m.camera_key) {
+        m.camera = reel.camera.build(p.edits.zooms, m.cursor, m.content, m.duration, p.zoom.pace)
+        m.camera_key = key
+    }
+}
+
+/// The length of the edited video.
+pub fn Model.out_duration(m: Model) -> f64 { reel.timeline.out_duration(m.pieces) }
+
+/// Writes the numbers for output time `t` into `out[at..at + SPEC]`.
+pub fn Model.spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, t: f64, mut out: Vec<f64>, at: u64) {
+    let src = reel.timeline.src_at(m.pieces, t)
+    write_spec(m, p, r, src, mut out, at)
+}
+
+/// Writes the numbers for source time `src` into `out[at..at + SPEC]`.
+pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src: f64, mut out: Vec<f64>, at: u64) {
+    while out.len() < at + SPEC { out.push(0.0) }
+    out[at + F_SRC_T] = src
+    out[at + F_ZOOM] = m.camera.zoom.at(src)
+    out[at + F_CAM_X] = m.camera.x.at(src)
+    out[at + F_CAM_Y] = m.camera.y.at(src)
+    out[at + F_CUR_X] = m.cursor.x.at(src)
+    out[at + F_CUR_Y] = m.cursor.y.at(src)
+    let press = if p.cursor.press { reel.cursor.press_scale(r.clicks, src, 0) } else { 1.0 }
+    out[at + F_CUR_SCALE] = p.cursor.size * press
+    out[at + F_CUR_ALPHA] = if p.cursor.show { m.cursor.alpha.at(src) } else { 0.0 }
+    out[at + F_CUR_SHAPE] = m.cursor.shape_at(src).to_f64()
+    let h = 1.0 / reel.cursor.HZ
+    out[at + F_CUR_VX] = (m.cursor.x.at(src + h) - m.cursor.x.at(src - h)) / (2.0 * h)
+    out[at + F_CUR_VY] = (m.cursor.y.at(src + h) - m.cursor.y.at(src - h)) / (2.0 * h)
+    let rp: Vec<reel.cursor.Ripple> = if p.cursor.ripples && p.cursor.show { reel.cursor.ripples(r.clicks, src) } else { [] }
+    for k in 0..reel.cursor.MAX_RIPPLES {
+        let base = at + F_RIPPLES + k * 3
+        if rp.get_view(k) is .Some(q) {
+            out[base] = q.x
+            out[base + 1] = q.y
+            out[base + 2] = q.progress
+        } else {
+            out[base] = 0.0
+            out[base + 1] = 0.0
+            out[base + 2] = -1.0
+        }
+    }
+}
+
+/// Specs for every frame of the edited video at `fps`.
+pub fn Model.frames(m: Model, p: reel.project.Project, r: reel.rec.Recording, fps: u64) -> Vec<f64> {
+    let total = m.out_duration()
+    let count = std.f64.ceil(total * fps.to_f64() - 1e-6).to_u64()
+    let out: Vec<f64> = Vec.with_capacity(count * SPEC)
+    for i in 0..count {
+        m.spec(p, r, i.to_f64() / fps.to_f64(), mut out, i * SPEC)
+    }
+    out
+}
+
+priv fn sample_rec() -> reel.rec.Recording {
+    let r = reel.rec.Recording { meta: reel.rec.Meta { duration: 10.0, width: 1920, height: 1080 } }
+    r.moves.push(reel.rec.Move { t: 0.0, x: 0.2, y: 0.2, cursor: 1 })
+    r.moves.push(reel.rec.Move { t: 2.0, x: 0.6, y: 0.5, cursor: 1 })
+    r.clicks.push(reel.rec.Click { t: 3.0, up: 3.1, x: 0.6, y: 0.5, button: 0 })
+    r
+}
+
+test "frames cover the edited length" {
+    let r = sample_rec()
+    let p = reel.project.Project {}
+    p.edits.cuts.push(reel.timeline.Span { start: 4.0, end: 6.0 })
+    let m = Model {}
+    m.update(p, r)
+    assert reel.math.abs(m.out_duration() - 8.0) < 1e-9
+    let f = m.frames(p, r, 30)
+    assert f.len() == 240 * SPEC
+    // Output 4.0 s shows source 6.0 s.
+    assert reel.math.abs(f[120 * SPEC + F_SRC_T] - 6.0) < 1e-9
+}
+
+test "a click shows a ripple and presses the cursor" {
+    let r = sample_rec()
+    let p = reel.project.Project {}
+    let m = Model {}
+    m.update(p, r)
+    let out: Vec<f64> = []
+    m.spec(p, r, 3.05, mut out, 0)
+    assert out.len() == SPEC
+    assert out[F_RIPPLES + 2] > 0.0
+    assert out[F_RIPPLES + 5] == -1.0
+    assert out[F_CUR_SCALE] < p.cursor.size
+    assert out[F_ZOOM] == 1.0
+}
+
+test "model caches rebuild only on relevant changes" {
+    let r = sample_rec()
+    let p = reel.project.Project {}
+    let m = Model {}
+    m.update(p, r)
+    let before = m.cursor.x.at(1.0)
+    p.look.padding = 0.2
+    m.update(p, r)
+    assert m.cursor.x.at(1.0) == before
+    p.cursor.smoothing = 0.0
+    p.cursor.glide = false
+    m.update(p, r)
+    assert reel.math.abs(m.cursor.x.at(1.0) - 0.4) < 1e-9
+}

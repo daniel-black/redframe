@@ -1,0 +1,319 @@
+/// The editable project saved beside each recording (`project.json`): edits and every look
+/// setting. Changing a project never changes the recording.
+namespace reel.project
+
+/// The shape of the output canvas.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Aspect { Auto, Wide, Classic, Square, Tall }
+
+pub const ASPECT_LABELS: [str; 5] = ["Auto", "16:9", "4:3", "1:1", "9:16"]
+
+pub fn Aspect.index(a: Aspect) -> u64 {
+    match a {
+        .Auto => 0
+        .Wide => 1
+        .Classic => 2
+        .Square => 3
+        .Tall => 4
+    }
+}
+
+pub fn Aspect.from_index(i: u64) -> Aspect {
+    match i {
+        1 => .Wide
+        2 => .Classic
+        3 => .Square
+        4 => .Tall
+        _ => .Auto
+    }
+}
+
+/// Width over height, with `Auto` following the recording.
+pub fn Aspect.ratio(a: Aspect, source: f64) -> f64 {
+    match a {
+        .Auto => source
+        .Wide => 16.0 / 9.0
+        .Classic => 4.0 / 3.0
+        .Square => 1.0
+        .Tall => 9.0 / 16.0
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Look {
+    /// Index into `BACKGROUNDS`.
+    pub background: u64 = 0
+    /// Space around the recording, as a fraction of the canvas's shorter side.
+    pub padding: f64 = 0.07
+    /// Corner radius in points on a 1080-pixel-tall canvas.
+    pub radius: f64 = 14.0
+    /// Shadow strength, 0 to 1.
+    pub shadow: f64 = 0.65
+    pub aspect: Aspect = .Auto
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct CursorLook {
+    pub show: bool = true
+    /// Cursor size relative to the real one.
+    pub size: f64 = 1.8
+    /// 0 to 1: how soft the cursor's movement is.
+    pub smoothing: f64 = 0.55
+    /// Straight, eased travel between where the pointer rests.
+    pub glide: bool = true
+    pub ripples: bool = true
+    /// Index into `RIPPLE_COLORS`.
+    pub ripple_color: u64 = 0
+    pub press: bool = true
+    pub hide_idle: bool = false
+    /// Motion blur on fast cursor moves, 0 to 1.
+    pub blur: f64 = 0.5
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct ZoomLook {
+    /// The scale new and automatic zooms use.
+    pub scale: f64 = 2.0
+    pub pace: reel.camera.Pace = .Medium
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Format { Mp4, Gif }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Output {
+    pub format: Format = .Mp4
+    /// Index into `HEIGHTS` (0 is the recording's own size).
+    pub height: u64 = 2
+    pub fps: u64 = 60
+    /// GIF width in pixels and frame rate.
+    pub gif_width: u64 = 960
+    pub gif_fps: u64 = 15
+}
+
+/// Output heights; 0 means "the recording's own height".
+pub const HEIGHTS: [u64; 5] = [0, 720, 1080, 1440, 2160]
+pub const HEIGHT_LABELS: [str; 5] = ["Original", "720p", "1080p", "1440p", "4K"]
+pub const GIF_WIDTHS: [u64; 4] = [480, 640, 960, 1280]
+
+@derive(Show, std.Json)
+pub struct Edits {
+    pub trim_start: f64 = 0.0
+    /// The trim end; a negative value means "the end of the recording".
+    pub trim_end: f64 = -1.0
+    pub cuts: Vec<reel.timeline.Span> = []
+    pub speeds: Vec<reel.timeline.SpeedSpan> = []
+    pub zooms: Vec<reel.camera.Zoom> = []
+}
+
+@derive(Show, std.Json)
+pub struct Project {
+    pub version: u64 = 1
+    pub edits: Edits = Edits {}
+    pub look: Look = Look {}
+    pub cursor: CursorLook = CursorLook {}
+    pub zoom: ZoomLook = ZoomLook {}
+    pub output: Output = Output {}
+    pub system_volume: f64 = 1.0
+    pub mic_volume: f64 = 1.0
+    /// True once automatic zooms were proposed (so reopening does not propose them again).
+    pub auto_zoomed: bool = false
+}
+
+pub fn Project.trim_end(p: Project, duration: f64) -> f64 {
+    if p.edits.trim_end < 0.0 { duration } else { reel.math.min(p.edits.trim_end, duration) }
+}
+
+pub fn Project.pieces(p: Project, duration: f64) -> Vec<reel.timeline.Piece> {
+    reel.timeline.build(duration, p.edits.trim_start, p.trim_end(duration), p.edits.cuts, p.edits.speeds)
+}
+
+pub fn Project.cursor_params(p: Project) -> reel.cursor.Params {
+    reel.cursor.Params { smoothing: p.cursor.smoothing, glide: p.cursor.glide, hide_idle: p.cursor.hide_idle }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Backgrounds
+// ---------------------------------------------------------------------------------------------
+
+/// How the native renderer paints a background.
+pub const BG_LINEAR: u64 = 0
+pub const BG_MESH: u64 = 1
+pub const BG_SOLID: u64 = 2
+
+pub struct Background {
+    pub name: str
+    pub kind: u64
+    /// Up to four `0xRRGGBB` colors.
+    pub colors: [u32; 4]
+    /// Gradient angle in degrees (0 is left to right, 90 is top to bottom).
+    pub angle: f64 = 135.0
+}
+
+pub const BACKGROUNDS: [Background; 12] = [
+    Background { name: "Dusk", kind: BG_MESH, colors: [0x2B1055, 0x7597DE, 0xC471ED, 0x12C2E9] }
+    Background { name: "Ember", kind: BG_MESH, colors: [0x3A0CA3, 0xF72585, 0xFF9E00, 0x7209B7] }
+    Background { name: "Lagoon", kind: BG_MESH, colors: [0x003049, 0x00B4D8, 0x90E0EF, 0x0077B6] }
+    Background { name: "Meadow", kind: BG_MESH, colors: [0x0B3D2E, 0x2DC653, 0xB7E4C7, 0x1B4332] }
+    Background { name: "Peach", kind: BG_MESH, colors: [0xFFB4A2, 0xFFCDB2, 0xE5989B, 0xB5838D] }
+    Background { name: "Nebula", kind: BG_MESH, colors: [0x0D0221, 0x6A00F4, 0xDB00B6, 0x0F084B] }
+    Background { name: "Sunrise", kind: BG_LINEAR, colors: [0xF6D365, 0xFDA085, 0, 0], angle: 120.0 }
+    Background { name: "Ocean", kind: BG_LINEAR, colors: [0x2E3192, 0x1BFFFF, 0, 0], angle: 135.0 }
+    Background { name: "Orchid", kind: BG_LINEAR, colors: [0xA18CD1, 0xFBC2EB, 0, 0], angle: 90.0 }
+    Background { name: "Graphite", kind: BG_LINEAR, colors: [0x434343, 0x000000, 0, 0], angle: 90.0 }
+    Background { name: "Snow", kind: BG_SOLID, colors: [0xF2F2F5, 0, 0, 0] }
+    Background { name: "Ink", kind: BG_SOLID, colors: [0x0B0B0F, 0, 0, 0] }
+]
+
+pub const RIPPLE_COLORS: [u32; 5] = [0xFFFFFF, 0x0A84FF, 0xFFD60A, 0xFF375F, 0x30D158]
+
+// ---------------------------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------------------------
+
+/// Round to an even pixel count (video encoders need even sizes).
+pub fn even(x: f64) -> u64 {
+    let n = std.f64.round(reel.math.max(x, 2.0)).to_u64()
+    if n % 2 == 1 { n + 1 } else { n }
+}
+
+/// Canvas size in pixels for an output height (0 = the recording's height).
+pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
+    let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
+    let ratio = look.aspect.ratio(src_aspect)
+    let h = if height == 0 { reel.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
+    // Tall canvases keep the chosen size on their width instead (a 1080p portrait video is
+    // 1080 wide).
+    if ratio < 1.0 {
+        let w = h
+        (even(w), even(w / ratio))
+    } else {
+        (even(h * ratio), even(h))
+    }
+}
+
+/// Where the recording sits on a canvas of the given aspect (fractions of the canvas).
+pub fn content(look: Look, src_aspect: f64) -> reel.camera.Content {
+    let ratio = look.aspect.ratio(src_aspect)
+    // Padding is a share of the shorter side; express it per axis.
+    let pad = reel.math.clamp(look.padding, 0.0, 0.3)
+    let px = if ratio >= 1.0 { pad / ratio } else { pad }
+    let py = if ratio >= 1.0 { pad } else { pad * ratio }
+    let aw = 1.0 - 2.0 * px
+    let ah = 1.0 - 2.0 * py
+    // Fit the recording inside the padded area, in canvas units (width counts `ratio` times).
+    let w = aw
+    let h = w * ratio / src_aspect
+    if h > ah {
+        h = ah
+        w = h * src_aspect / ratio
+    }
+    reel.camera.Content { x: (1.0 - w) * 0.5, y: (1.0 - h) * 0.5, w, h }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the native renderer needs
+// ---------------------------------------------------------------------------------------------
+
+/// The look of every frame, in canvas pixels. Sent to the native renderer as JSON.
+@derive(Show, std.Json)
+pub struct RenderStyle {
+    pub out_w: u64
+    pub out_h: u64
+    pub content_x: f64
+    pub content_y: f64
+    pub content_w: f64
+    pub content_h: f64
+    pub radius: f64
+    pub shadow: f64
+    pub bg_kind: u64
+    pub bg_colors: Vec<u32>
+    pub bg_angle: f64
+    pub src_w: u64
+    pub src_h: u64
+    pub src_scale: f64
+    pub cursor_dir: str
+    pub cursors: Vec<reel.rec.CursorImage>
+    pub show_cursor: bool
+    pub ripples: bool
+    pub ripple_color: u32
+    /// Largest ripple radius in canvas pixels.
+    pub ripple_size: f64
+    pub blur: f64
+}
+
+pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
+    let src_aspect = if meta.height == 0 { 16.0 / 9.0 } else { meta.width.to_f64() / meta.height.to_f64() }
+    let c = content(p.look, src_aspect)
+    let w = out_w.to_f64()
+    let h = out_h.to_f64()
+    let unit = reel.math.min(w, h) / 1080.0
+    let bg = BACKGROUNDS[reel.math.min(p.look.background.to_f64(), (BACKGROUNDS.len() - 1).to_f64()).to_u64()]
+    let colors: Vec<u32> = []
+    for col in bg.colors { colors.push(col) }
+    let cursors: Vec<reel.rec.CursorImage> = []
+    for ci in meta.cursors { cursors.push(ci.clone()) }
+    let content_px_w = c.w * w
+    RenderStyle {
+        out_w
+        out_h
+        content_x: c.x * w
+        content_y: c.y * h
+        content_w: content_px_w
+        content_h: c.h * h
+        radius: if p.look.padding < 0.001 { 0.0 } else { p.look.radius * unit }
+        shadow: if p.look.padding < 0.001 { 0.0 } else { p.look.shadow }
+        bg_kind: bg.kind
+        bg_colors: colors
+        bg_angle: bg.angle
+        src_w: meta.width
+        src_h: meta.height
+        src_scale: meta.scale
+        cursor_dir: std.path.join(dir, "cursors")
+        cursors
+        show_cursor: p.cursor.show
+        ripples: p.cursor.ripples
+        ripple_color: RIPPLE_COLORS[reel.math.min(p.cursor.ripple_color.to_f64(), (RIPPLE_COLORS.len() - 1).to_f64()).to_u64()]
+        // About a fingertip on the recording, grown with the cursor size.
+        ripple_size: content_px_w / meta.width.to_f64() * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
+        blur: p.cursor.blur
+    }
+}
+
+test "aspect indexes round trip" {
+    for i in 0..5u64 { assert Aspect.from_index(i).index() == i }
+}
+
+test "canvas sizes are even and follow the aspect" {
+    let look = Look { aspect: .Wide }
+    assert canvas_size(look, 3024, 1964, 1080) == (1920, 1080)
+    assert canvas_size(Look { aspect: .Tall }, 3024, 1964, 1080) == (1080, 1920)
+    let auto = canvas_size(Look {}, 3024, 1964, 0)
+    assert auto.1 == 1964 && auto.0 % 2 == 0
+}
+
+test "content fits inside the padding and keeps the recording's shape" {
+    let look = Look { padding: 0.1, aspect: .Wide }
+    let c = content(look, 16.0 / 9.0)
+    assert reel.math.abs(c.y - 0.1) < 1e-9
+    assert reel.math.abs(c.h - 0.8) < 1e-9
+    assert reel.math.abs(c.w - 0.8) < 1e-9
+    let tall = content(Look { padding: 0.1, aspect: .Square }, 16.0 / 9.0)
+    // A wide recording on a square canvas is limited by width.
+    assert reel.math.abs(tall.w - 0.8) < 1e-9
+    assert tall.h < tall.w
+    let none = content(Look { padding: 0.0 }, 1.5)
+    assert none.w == 1.0 && none.h == 1.0
+}
+
+test "projects round trip through json" {
+    let p = Project {}
+    p.edits.cuts.push(reel.timeline.Span { start: 1.0, end: 2.0 })
+    p.edits.zooms.push(reel.camera.Zoom { start: 3.0, end: 5.0, focus: .Point { x: 0.2, y: 0.3 } })
+    let text = std.json.encode(p)
+    let back: Project = std.json.decode(text)?
+    assert back.edits.cuts.len() == 1
+    assert back.edits.zooms[0].focus == .Point { x: 0.2, y: 0.3 }
+    let empty: Project = std.json.decode("{}")?
+    assert empty.look.padding == Look {}.padding
+}

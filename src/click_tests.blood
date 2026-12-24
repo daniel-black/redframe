@@ -121,6 +121,12 @@ test "export finished: title and file name share a left edge, right of the icon"
     assert title.x == name.x
     assert icon.x + icon.w < title.x
     assert icon.x - card.x < 30.0
+    // All four buttons sit inside the card.
+    let b = ui.key("root").child("sheet").child("card").child("b")
+    let first = rect_of(w, b.child("close"))
+    let last = rect_of(w, b.child("open"))
+    assert first.x >= card.x + 20.0 && last.x + last.w <= card.x + card.w - 20.0
+    assert has(w, b.child("copy"))
 }
 
 test "export tab shows the file name field" {

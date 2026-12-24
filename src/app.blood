@@ -185,6 +185,7 @@ pub enum Msg {
     Export
     ExportCancel
     RevealExport
+    CopyExport
     OpenExport
     DismissExport
     Undo
@@ -2100,6 +2101,15 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .ExportCancel => reel.native.Native.export_cancel()
         .RevealExport => {
             if s.export_path.len() > 0 { reel.native.Native.reveal(bytes(s.export_path)) }
+        }
+        .CopyExport => {
+            if s.export_path.len() == 0 { return }
+            if reel.native.Native.copy_file(bytes(s.export_path)) == 1 {
+                say(mut s, "Copied. Paste the file into any app.")
+                s.export = .Idle
+            } else {
+                say(mut s, "Reel could not copy the file.")
+            }
         }
         .OpenExport => {
             if s.export_path.len() > 0 { reel.native.Native.open_file(bytes(s.export_path)) }

@@ -166,11 +166,11 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: dim, align: .Center, justify: .Center }) { mut v =>
         let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) })
-        v.col("card", ui.Box { w: .Fixed(380.0), style: card, gap: 12.0, pad: ui.Insets.all(22.0) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(420.0), style: card, gap: 12.0, pad: ui.Insets.all(22.0) }) { mut v =>
             match s.export {
                 .Running => {
                     text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-                    reel.widgets.progress(mut v, "p", s.export_progress, 336.0)
+                    reel.widgets.progress(mut v, "p", s.export_progress, 376.0)
                     v.row("r", ui.Box { w: .Fill, align: .Center }) { mut v =>
                         let pc = std.f64.round(s.export_progress * 100.0).to_u64()
                         text(mut v, "pc", "$pc%", 12.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
@@ -196,6 +196,7 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>
                         reel.widgets.button(mut v, "close", "Done", .Ghost, .DismissExport)
                         reel.widgets.button(mut v, "reveal", "Show in Finder", .Plain, .RevealExport)
+                        reel.widgets.button(mut v, "copy", "Copy", .Plain, .CopyExport)
                         reel.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
                     }
                 }

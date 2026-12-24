@@ -245,6 +245,10 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("shot_drag ${std.text.from_utf8_lossy(path)}") })
     }
+    fn copy_file(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_file ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
     fn pin(path: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pin ${std.text.from_utf8_lossy(path)}") })
         1
@@ -600,5 +604,15 @@ test "screenshots and recordings carry the capture settings" {
             if c.starts_with("still_capture ") && c.contains("\"hide_desktop\":true") && c.contains("\"cursor\":true") { sent = true }
         }
         assert sent
+    }
+}
+
+test "Copy on the finished export puts the file on the clipboard and closes the sheet" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.export = .Done
+        s.export_path = "/lib/Exports/a.mp4"
+        send(mut s, .CopyExport)
+        assert called("copy_file /lib/Exports/a.mp4") && s.export == .Idle
     }
 }

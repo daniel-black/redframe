@@ -172,3 +172,13 @@ uint64_t reel_pin(const uint8_t *p, size_t n) {
     [w makeKeyAndOrderFront:nil];
     return 1;
 }
+
+// Puts a file on the clipboard, so it pastes into Messages, Slack, Mail or Finder.
+// Runs only when the user clicks Copy. Returns 1 on success.
+uint64_t reel_copy_file(const uint8_t *p, size_t n) {
+    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return 0;
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    return [pb writeObjects:@[url]] ? 1 : 0;
+}

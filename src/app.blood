@@ -286,7 +286,7 @@ pub const TRANSPORT_H: f32 = 46.0
 pub const TIMELINE_H: f32 = 180.0
 /// The Camera track and its gap, added below the others for recordings with a camera.
 pub const FACE_TRACK_H: f32 = 40.0
-pub const LABEL_W: f32 = 58.0
+pub const LABEL_W: f32 = 66.0
 
 pub struct State {
     // Sources and options

@@ -18,6 +18,8 @@
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <Vision/Vision.h>
+#include <os/lock.h>
 #include <stdatomic.h>
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -90,6 +92,12 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic, strong) NSArray<NSDictionary *> *marks;
 @property(nonatomic, strong) CIImage *markOver, *markHi;
 @property(nonatomic) CGSize markSize;
+// The facecam bubble ("face" in the JSON; absent or null draws no camera). `faceSize` is the
+// bubble's height as a fraction of the canvas height; `faceBorderW` a fraction of the bubble's.
+@property(nonatomic) BOOL faceOn, faceMirror, faceBorder, faceShadow;
+@property(nonatomic) int faceShape, faceBg;
+@property(nonatomic) double faceSize, faceBlur, faceBorderW, faceZoom, faceFX, faceFY;
+@property(nonatomic) uint32_t faceBorderColor;
 @end
 
 @implementation ReelStyle
@@ -235,6 +243,32 @@ static CIImage *rounded(CGRect r, double radius, CIColor *color) {
     return f.outputImage;
 }
 
+static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// A number from the face object, or `def` when the key is missing (or null).
+static double face_num(NSDictionary *f, NSString *key, double def) {
+    id v = f[key];
+    return [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : def;
+}
+
+// Reads the facecam look. Blood sends null for "no facecam"; only an object turns it on.
+static void parse_face(ReelStyle *s, id f) {
+    s.faceOn = [f isKindOfClass:[NSDictionary class]];
+    if (!s.faceOn) return;
+    s.faceShape = (int)clampd(face_num(f, @"shape", 0), 0, 2);
+    s.faceSize = clampd(face_num(f, @"size", 0.28), 0.02, 1);
+    s.faceMirror = face_num(f, @"mirror", 1) != 0;
+    s.faceBg = (int)clampd(face_num(f, @"bg", 0), 0, 2);
+    s.faceBlur = clampd(face_num(f, @"blur", 0.6), 0, 1);
+    s.faceBorder = face_num(f, @"border", 0) != 0;
+    s.faceBorderColor = (uint32_t)face_num(f, @"border_color", 0xFFFFFF);
+    s.faceBorderW = clampd(face_num(f, @"border_w", 0.015), 0, 0.2);
+    s.faceShadow = face_num(f, @"shadow", 0) != 0;
+    s.faceZoom = clampd(face_num(f, @"frame_zoom", 1), 1, 2.5);
+    s.faceFX = clampd(face_num(f, @"frame_x", 0.5), 0, 1);
+    s.faceFY = clampd(face_num(f, @"frame_y", 0.5), 0, 1);
+}
+
 static ReelStyle *parse_style(NSString *json) {
     NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![j isKindOfClass:[NSDictionary class]]) return nil;
@@ -257,6 +291,7 @@ static ReelStyle *parse_style(NSString *json) {
     s.ripples = [j[@"ripples"] boolValue];
     s.rippleColor = [j[@"ripple_color"] unsignedIntValue];
     s.rippleSize = [j[@"ripple_size"] doubleValue];
+    parse_face(s, j[@"face"]);
     CGRect canvas = CGRectMake(0, 0, s.W, s.H);
     CIImage *base = background(j, s.W, s.H);
     if (s.shadow > 0.001) {
@@ -566,7 +601,217 @@ static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
     return out;
 }
 
-static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec) {
+// ---------------------------------------------------------------------------------------------
+// The facecam
+// ---------------------------------------------------------------------------------------------
+
+// Person segmentation for one stream of camera frames (the preview, or one export). Vision's
+// sequence handler keeps state between frames, so each stream has its own.
+@interface ReelSeg : NSObject
+@property(nonatomic, strong) VNSequenceRequestHandler *handler;
+@property(nonatomic, strong) VNGeneratePersonSegmentationRequest *req;
+// The last result, keyed by buffer and time: a paused preview redraws often with one frame.
+@property(nonatomic) const void *lastPB;
+@property(nonatomic) double lastT;
+@property(nonatomic, strong) CIImage *lastMask;
+// The smoothed mask (8-bit, accW x accH) and the time of the frame it belongs to.
+@property(nonatomic, strong) NSMutableData *acc;
+@property(nonatomic) size_t accW, accH;
+@property(nonatomic) double accT;
+@end
+
+@implementation ReelSeg
+@end
+
+// Measured on an M2 for a 1080p frame: .accurate takes about 44 ms and .balanced about 12 ms.
+// Exports would use .accurate only under ~25 ms a frame, so they use .balanced too.
+static const BOOL SEG_EXPORT_ACCURATE = NO;
+
+static ReelSeg *seg_new(BOOL accurate) {
+    ReelSeg *s = [[ReelSeg alloc] init];
+    s.handler = [[VNSequenceRequestHandler alloc] init];
+    s.req = [[VNGeneratePersonSegmentationRequest alloc] init];
+    s.req.qualityLevel = accurate ? VNGeneratePersonSegmentationRequestQualityLevelAccurate : VNGeneratePersonSegmentationRequestQualityLevelBalanced;
+    s.req.outputPixelFormat = kCVPixelFormatType_OneComponent8;
+    s.accT = -1;
+    return s;
+}
+
+// The person mask for one camera frame (`pb`, or `cg` when there is no buffer) at time `t`, in
+// the frame's own pixel coordinates (`extent`): white is the person. Consecutive frames are
+// averaged with the previous mask, so the edge does not flicker. nil when Vision fails.
+static CIImage *seg_mask(ReelSeg *seg, CVPixelBufferRef pb, CGImageRef cg, double t, CGRect extent) {
+    const void *key = pb ? (const void *)pb : (const void *)cg;
+    // The same buffer again within a camera frame's time is the same frame (the preview composes
+    // at 60 fps from a 30 fps camera; a paused preview redraws one frame). Decoders reuse
+    // buffers, so a buffer seen much earlier may hold a new frame.
+    if (seg.lastMask && key == seg.lastPB && fabs(t - seg.lastT) < 0.034) return seg.lastMask;
+    NSError *err = nil;
+    BOOL ok = pb ? [seg.handler performRequests:@[seg.req] onCVPixelBuffer:pb error:&err]
+                 : [seg.handler performRequests:@[seg.req] onCGImage:cg error:&err];
+    CVPixelBufferRef m = ok ? seg.req.results.firstObject.pixelBuffer : NULL;
+    if (!m || CVPixelBufferGetPixelFormatType(m) != kCVPixelFormatType_OneComponent8) return nil;
+    size_t w = CVPixelBufferGetWidth(m), h = CVPixelBufferGetHeight(m);
+    BOOL blend = seg.acc && seg.accW == w && seg.accH == h && t > seg.accT && t - seg.accT <= 0.12;
+    if (!blend) seg.acc = [NSMutableData dataWithLength:w * h];
+    uint8_t *acc = seg.acc.mutableBytes;
+    CVPixelBufferLockBaseAddress(m, kCVPixelBufferLock_ReadOnly);
+    const uint8_t *base = CVPixelBufferGetBaseAddress(m);
+    size_t row = CVPixelBufferGetBytesPerRow(m);
+    for (size_t y = 0; y < h; y++) {
+        const uint8_t *s = base + y * row;
+        uint8_t *d = acc + y * w;
+        if (blend) for (size_t x = 0; x < w; x++) d[x] = (uint8_t)((d[x] + s[x] + 1) >> 1);
+        else memcpy(d, s, w);
+    }
+    CVPixelBufferUnlockBaseAddress(m, kCVPixelBufferLock_ReadOnly);
+    seg.accW = w;
+    seg.accH = h;
+    seg.accT = t;
+    // A copy: Core Image reads the bytes lazily, and the next frame changes `acc`.
+    CIImage *small = [CIImage imageWithBitmapData:[NSData dataWithData:seg.acc] bytesPerRow:w size:CGSizeMake(w, h) format:kCIFormatL8 colorSpace:nil];
+    // Feather a little at the mask's size, then scale it up to the frame.
+    small = [[small imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:0.8];
+    CIImage *mask = [[small imageByApplyingTransform:CGAffineTransformConcat(
+        CGAffineTransformMakeScale(extent.size.width / w, extent.size.height / h),
+        CGAffineTransformMakeTranslation(extent.origin.x, extent.origin.y))] imageByCroppingToRect:extent];
+    seg.lastPB = key;
+    seg.lastT = t;
+    seg.lastMask = mask;
+    return mask;
+}
+
+// The orientation that displays a track with `t` as its preferred transform upright.
+static CGImagePropertyOrientation orientation_of(CGAffineTransform t) {
+    if (t.a == 0 && t.b == 1 && t.c == -1 && t.d == 0) return kCGImagePropertyOrientationRight;
+    if (t.a == 0 && t.b == -1 && t.c == 1 && t.d == 0) return kCGImagePropertyOrientationLeft;
+    if (t.a == -1 && t.d == -1) return kCGImagePropertyOrientationDown;
+    return kCGImagePropertyOrientationUp;
+}
+
+static CIImage *upright(CIImage *img, CGImagePropertyOrientation o) {
+    if (o != kCGImagePropertyOrientationUp) img = [img imageByApplyingCGOrientation:o];
+    CGRect e = img.extent;
+    if (e.origin.x != 0 || e.origin.y != 0) img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-e.origin.x, -e.origin.y)];
+    return img;
+}
+
+// The camera frame for one output frame, upright with its origin at (0, 0), and in `mask` the
+// person mask in the same coordinates when the style blurs or removes the background (`seg` set).
+// nil when no bubble shows: no facecam in the style, hidden, or no camera frame at this moment.
+// `ready`, when set, is the mask already made for this frame (in stored coordinates).
+static CIImage *face_input(ReelStyle *st, const double *spec, CVPixelBufferRef pb, CGImageRef cg, double t,
+    CGImagePropertyOrientation o, ReelSeg *seg, CIImage *ready, CIImage **mask) {
+    *mask = nil;
+    if (!st.faceOn || spec[F_FACE_SHOW] < 0.002 || (!pb && !cg)) return nil;
+    CIImage *raw = pb ? [CIImage imageWithCVPixelBuffer:pb] : [CIImage imageWithCGImage:cg];
+    if (st.faceBg && (ready || seg)) {
+        // Vision sees the frame as stored; its mask turns upright with the frame.
+        CIImage *m = ready ?: seg_mask(seg, pb, cg, t, raw.extent);
+        if (m) *mask = upright(m, o);
+    }
+    return upright(raw, o);
+}
+
+static CIImage *with_alpha(CIImage *img, double a) {
+    if (a >= 0.999) return img;
+    CIFilter *f = [CIFilter filterWithName:@"CIColorMatrix"];
+    [f setValue:img forKey:kCIInputImageKey];
+    [f setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:a] forKey:@"inputAVector"];
+    return f.outputImage;
+}
+
+static CIImage *masked(CIImage *img, CIImage *mask, CIImage *under) {
+    CIFilter *b = [CIFilter filterWithName:@"CIBlendWithMask"];
+    [b setValue:img forKey:kCIInputImageKey];
+    [b setValue:under ?: [CIImage emptyImage] forKey:kCIInputBackgroundImageKey];
+    [b setValue:mask forKey:kCIInputMaskImageKey];
+    return b.outputImage;
+}
+
+// A soft shadow of `shape` (anything with alpha), drawn at a quarter size like the content's.
+static CIImage *soft_shadow(CIImage *shape, double sigma, double dy, double alpha, CGRect canvas) {
+    const double k = 0.25;
+    CIFilter *black = [CIFilter filterWithName:@"CIColorMatrix"];
+    [black setValue:[shape imageByApplyingTransform:CGAffineTransformMakeScale(k, k)] forKey:kCIInputImageKey];
+    [black setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputRVector"];
+    [black setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputGVector"];
+    [black setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputBVector"];
+    [black setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:alpha] forKey:@"inputAVector"];
+    CIImage *s = [black.outputImage imageByApplyingGaussianBlurWithSigma:MAX(sigma * k, 0.5)];
+    s = [s imageByApplyingTransform:CGAffineTransformConcat(CGAffineTransformMakeScale(1 / k, 1 / k), CGAffineTransformMakeTranslation(0, -dy))];
+    return [s imageByCroppingToRect:canvas];
+}
+
+// The facecam layer on the canvas (Core Image coordinates), or nil. `cam` comes from face_input.
+static CIImage *face_layer(ReelStyle *st, const double *spec, CIImage *cam, CIImage *mask) {
+    double show = clampd(spec[F_FACE_SHOW], 0, 1);
+    if (!cam || !st.faceOn || show < 0.002) return nil;
+    double W = st.W, H = st.H, full = clampd(spec[F_FACE_FULL], 0, 1);
+    CGRect canvas = CGRectMake(0, 0, W, H);
+    // The bubble grows in gently as it appears, around its center.
+    double grow = 0.92 + 0.08 * show;
+    double bh = st.faceSize * H * grow, bw = st.faceShape == 2 ? bh * 4.0 / 3.0 : bh;
+    double cx = spec[F_FACE_X] * W, cy = (1 - spec[F_FACE_Y]) * H;
+    double r0 = st.faceShape == 0 ? bh / 2 : st.faceShape == 1 ? 0.22 * bh : 0.12 * bh;
+    // Toward the whole canvas as it fills.
+    CGRect box = CGRectMake((cx - bw / 2) * (1 - full), (cy - bh / 2) * (1 - full), bw + (W - bw) * full, bh + (H - bh) * full);
+    double radius = r0 * (1 - full);
+    if (box.size.width < 1 || box.size.height < 1) return nil;
+    // The part of the camera image to show: 1/zoom of it around the chosen point, kept inside
+    // the image, then aspect-filled into the box.
+    CGRect e = cam.extent;
+    double rw = e.size.width / st.faceZoom, rh = e.size.height / st.faceZoom;
+    double rx = clampd(st.faceFX * e.size.width - rw / 2, 0, e.size.width - rw);
+    double ry = clampd((1 - st.faceFY) * e.size.height - rh / 2, 0, e.size.height - rh);
+    double k = MAX(box.size.width / rw, box.size.height / rh);
+    CGAffineTransform t = CGAffineTransformMakeTranslation(-rx, -ry);
+    t = CGAffineTransformConcat(t, CGAffineTransformMakeScale(k, k));
+    t = CGAffineTransformConcat(t, CGAffineTransformMakeTranslation(box.origin.x + (box.size.width - rw * k) / 2, box.origin.y + (box.size.height - rh * k) / 2));
+    if (st.faceMirror) {
+        double mx = CGRectGetMidX(box);
+        t = CGAffineTransformConcat(t, CGAffineTransformMake(-1, 0, 0, 1, 2 * mx, 0));
+    }
+    CIImage *img = [[cam imageByApplyingTransform:t] imageByCroppingToRect:box];
+    CIImage *m = mask ? [[mask imageByApplyingTransform:t] imageByCroppingToRect:box] : nil;
+    if (st.faceBg == 1 && m) {
+        // The person stays sharp over a blurred room; the blur follows the bubble's size.
+        double sigma = MAX(st.faceBlur * 0.08 * box.size.height, 0.5);
+        CIImage *room = [[[img imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:sigma] imageByCroppingToRect:box];
+        img = [masked(img, m, room) imageByCroppingToRect:box];
+    }
+    CIImage *layer = nil;
+    double shadowA = st.faceShadow ? 0.45 * (1 - full) : 0;
+    if (st.faceBg == 2 && m) {
+        // The cutout floats over the screen: no shape, no border; the shadow follows the person.
+        // The mask fades out near the box's edges, so a shoulder or an arm that leaves the
+        // camera's view dissolves instead of ending in a straight line.
+        double f = 0.10 * MIN(box.size.width, box.size.height);
+        CIImage *edge = [[[[CIImage imageWithColor:[CIColor colorWithRed:1 green:1 blue:1 alpha:1 colorSpace:srgb()]]
+            imageByCroppingToRect:CGRectInset(box, f, f)] imageByApplyingGaussianBlurWithSigma:f * 0.45] imageByCroppingToRect:box];
+        CIFilter *mul = [CIFilter filterWithName:@"CIMultiplyCompositing"];
+        [mul setValue:m forKey:kCIInputImageKey];
+        [mul setValue:edge forKey:kCIInputBackgroundImageKey];
+        layer = [masked(img, [mul.outputImage imageByCroppingToRect:box], nil) imageByCroppingToRect:box];
+        if (shadowA > 0.002) layer = [layer imageByCompositingOverImage:soft_shadow(layer, 0.05 * bh, 0.02 * bh, shadowA, canvas)];
+    } else {
+        CIColor *white = [CIColor colorWithRed:1 green:1 blue:1 alpha:1 colorSpace:srgb()];
+        CIImage *shape = rounded(box, radius, white);
+        layer = [masked(img, shape, nil) imageByCroppingToRect:box];
+        double bwid = st.faceBorder ? st.faceBorderW * bh : 0;
+        if (bwid >= 0.3) {
+            // An inside stroke: the shape minus the shape inset by the border width.
+            CIFilter *out = [CIFilter filterWithName:@"CISourceOutCompositing"];
+            [out setValue:rounded(box, radius, rgb(st.faceBorderColor, 1)) forKey:kCIInputImageKey];
+            [out setValue:rounded(CGRectInset(box, bwid, bwid), MAX(radius - bwid, 0), white) forKey:kCIInputBackgroundImageKey];
+            layer = [[out.outputImage imageByCroppingToRect:box] imageByCompositingOverImage:layer];
+        }
+        if (shadowA > 0.002) layer = [layer imageByCompositingOverImage:soft_shadow(shape, 0.06 * bh, 0.025 * bh, shadowA, canvas)];
+    }
+    return with_alpha(layer, show);
+}
+
+static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage *cam, CIImage *camMask) {
     double W = st.W, H = st.H;
     CGRect canvas = CGRectMake(0, 0, W, H);
     CGRect c = st.content;
@@ -657,6 +902,9 @@ static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec) {
         scene = [scene imageByApplyingTransform:CGAffineTransformConcat(
             CGAffineTransformMakeTranslation(-x0, -y0), CGAffineTransformMakeScale(z, z))];
     }
+    // The facecam goes over the zoomed picture, so it keeps its size while the screen zooms.
+    CIImage *face = face_layer(st, spec, cam, camMask);
+    if (face) scene = [face imageByCompositingOverImage:scene];
     return [scene imageByCroppingToRect:canvas];
 }
 
@@ -669,6 +917,10 @@ typedef struct {
     AVMutableAudioMix *mix;
     AVMutableCompositionTrack *video;
     NSArray<AVMutableCompositionTrack *> *audio;
+    // The facecam (camera.mov) on the same timeline, or nil when there is none, and the output
+    // stretches where it has frames. Readers fill the holes with blank frames, so these decide.
+    AVMutableCompositionTrack *camera;
+    NSArray<NSValue *> *cameraSpans;
 } Built;
 
 static AVURLAsset *g_asset;
@@ -677,6 +929,32 @@ static NSString *g_asset_path;
 // is kept too: a track does not keep its asset alive.
 static AVURLAsset *g_voice_asset;
 static AVAssetTrack *g_voice;
+// The facecam (`camera.mov` next to the recording), its asset kept alive the same way, and the
+// orientation that shows it upright. Its time t is the recording's time t.
+static AVURLAsset *g_cam_asset;
+static AVAssetTrack *g_cam;
+static CGImagePropertyOrientation g_cam_orient = kCGImagePropertyOrientationUp;
+// The stretches of the camera track that hold frames (CMTimeRange values, in order). The track
+// starts with an empty edit when the camera came up after the screen; inserting that edit as
+// part of a time range would show the first frame early, so only these stretches are used.
+static NSArray<NSValue *> *g_cam_spans;
+
+// The stretches of `t` that hold media, in track time.
+static NSArray<NSValue *> *track_spans(AVAssetTrack *t) {
+    NSMutableArray<NSValue *> *spans = [NSMutableArray array];
+    for (AVAssetTrackSegment *s in t.segments) {
+        if (!s.empty && s.timeMapping.target.duration.value > 0) [spans addObject:[NSValue valueWithCMTimeRange:s.timeMapping.target]];
+    }
+    return spans;
+}
+
+static BOOL spans_have(NSArray<NSValue *> *spans, CMTime t) {
+    for (NSValue *v in spans) if (CMTimeRangeContainsTime(v.CMTimeRangeValue, t)) return YES;
+    return NO;
+}
+
+// 1 when the facecam has a frame at recording time `t`.
+static BOOL cam_has(CMTime t) { return spans_have(g_cam_spans, t); }
 
 // Uses the audio file at `path` in place of the open recording's microphone track in the preview
 // and exports (it starts where the microphone track starts). An empty path uses the microphone
@@ -714,6 +992,10 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     NSUInteger micIx = NSNotFound;
     for (NSUInteger k = 0; k < srcAudio.count; k++) if (is_mic_track(srcAudio[k])) { micIx = k; break; }
     if (micIx == NSNotFound) voice = nil;
+    AVAssetTrack *srcCam = g_cam;
+    NSArray<NSValue *> *camSpans = g_cam_spans;
+    AVMutableCompositionTrack *cam = srcCam ? [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid] : nil;
+    BOOL camUsed = NO;
     const int32_t TS = 600000;
     CMTime at = kCMTimeZero;
     NSMutableArray<NSValue *> *mutes = [NSMutableArray array];
@@ -740,10 +1022,27 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
                 }
             }
         }
+        if (cam) {
+            // The camera may start late, end early or have holes. Empty edits fill the rest of
+            // the piece, so the track stays exactly in step with the screen and scales with it.
+            CMTime filled = kCMTimeZero; // into the piece
+            for (NSValue *span in camSpans) {
+                CMTimeRange clip = CMTimeRangeGetIntersection(src, span.CMTimeRangeValue);
+                if (clip.duration.value <= 0) continue;
+                CMTime off = CMTimeSubtract(clip.start, src.start);
+                if (CMTimeGetSeconds(CMTimeSubtract(off, filled)) > 1e-6)
+                    [cam insertEmptyTimeRange:CMTimeRangeMake(CMTimeAdd(at, filled), CMTimeSubtract(off, filled))];
+                if ([cam insertTimeRange:clip ofTrack:srcCam atTime:CMTimeAdd(at, off) error:nil]) camUsed = YES;
+                filled = CMTimeAdd(off, clip.duration);
+            }
+            if (CMTimeGetSeconds(CMTimeSubtract(src.duration, filled)) > 1e-6)
+                [cam insertEmptyTimeRange:CMTimeRangeMake(CMTimeAdd(at, filled), CMTimeSubtract(src.duration, filled))];
+        }
         CMTime outLen = CMTimeMakeWithSeconds((s1 - s0) / speed, TS);
         if (fabs(speed - 1.0) > 1e-6) {
             CMTimeRange range = CMTimeRangeMake(at, src.duration);
             [v scaleTimeRange:range toDuration:outLen];
+            [cam scaleTimeRange:range toDuration:outLen];
             for (AVMutableCompositionTrack *a in audio) [a scaleTimeRange:range toDuration:outLen];
             if (speed >= 2.5) [mutes addObject:[NSValue valueWithCMTimeRange:CMTimeRangeMake(at, outLen)]];
         }
@@ -770,6 +1069,11 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     b.mix = mix;
     b.video = v;
     b.audio = audio;
+    // A camera track with no frames in the edit only costs work: drop it.
+    if (cam && !camUsed) { [comp removeTrack:cam]; cam = nil; }
+    if (cam) cam.preferredTransform = srcCam.preferredTransform;
+    b.camera = cam;
+    b.cameraSpans = cam ? track_spans(cam) : nil;
     return b;
 }
 
@@ -777,8 +1081,213 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
 static AVPlayerItemVideoOutput *g_output;
 static CVPixelBufferRef g_last_src;
 
+// ---------------------------------------------------------------------------------------------
+// The facecam in the preview
+// ---------------------------------------------------------------------------------------------
+//
+// With a camera track, the player item gets a video composition whose compositor passes the
+// screen frame through untouched and keeps the camera frame it was handed for the same
+// composition time. reel_preview_render then takes the camera frame for the exact time of the
+// screen frame it shows, so the two never drift apart, during playback or seeks.
+
+// The player composes frames about 0.2 s ahead of the screen (12 to 15 frames at 60 fps), so
+// the ring has room for well over that. Frames already shown are dropped on every lookup, so it
+// only holds the frames in flight, not 48 camera frames.
+enum { CAM_RING = 48 };
+typedef struct {
+    CMTime t;
+    CVPixelBufferRef pb; // NULL: no camera frame at this time
+    CFTypeRef mask;      // its person mask (a retained CIImage), when the look wanted one
+    uint64_t seq;        // insertion order; 0 = free
+} CamSlot;
+static CamSlot g_cam_ring[CAM_RING];
+static uint64_t g_cam_seq;
+static os_unfair_lock g_cam_lock = OS_UNFAIR_LOCK_INIT;
+// Bumped for every new player item, so a late frame from the old item is not kept.
+static _Atomic(uint64_t) g_cam_gen;
+// The last camera frame matched to the shown screen frame, its time and its person mask.
+static CVPixelBufferRef g_last_cam;
+static double g_last_cam_t;
+static CIImage *g_last_cam_mask;
+// The preview look's background mode (0 none, 1 blur, 2 remove): the compositor makes the
+// person masks ahead of time, on its own thread, when it is not 0.
+static _Atomic(int) g_preview_face_bg;
+// The current item composites the camera, at this frame duration (seconds); 0 when it does not.
+static double g_cam_fd;
+static ReelSeg *g_preview_seg;
+
+static void cam_slot_free(CamSlot *s) {
+    if (s->pb) CVPixelBufferRelease(s->pb);
+    if (s->mask) CFRelease(s->mask);
+    *s = (CamSlot){0};
+}
+
+static void cam_ring_clear(void) {
+    os_unfair_lock_lock(&g_cam_lock);
+    for (int i = 0; i < CAM_RING; i++) cam_slot_free(&g_cam_ring[i]);
+    os_unfair_lock_unlock(&g_cam_lock);
+}
+
+static void cam_ring_put(uint64_t gen, CMTime t, CVPixelBufferRef pb, CIImage *mask) {
+    os_unfair_lock_lock(&g_cam_lock);
+    if (gen == atomic_load(&g_cam_gen)) {
+        // A frame drawn again (a seek back to the same time) replaces its old entry; else a free
+        // slot, else the oldest entry (after a seek, the frames composed for the old position).
+        int at = -1, oldest = 0;
+        for (int i = 0; i < CAM_RING && at < 0; i++) if (g_cam_ring[i].seq && CMTimeCompare(g_cam_ring[i].t, t) == 0) at = i;
+        for (int i = 0; i < CAM_RING && at < 0; i++) if (!g_cam_ring[i].seq) at = i;
+        for (int i = 1; i < CAM_RING && at < 0; i++) if (g_cam_ring[i].seq < g_cam_ring[oldest].seq) oldest = i;
+        if (at < 0) at = oldest;
+        cam_slot_free(&g_cam_ring[at]);
+        g_cam_ring[at] = (CamSlot){t, pb ? CVPixelBufferRetain(pb) : NULL, pb && mask ? CFBridgingRetain(mask) : NULL, ++g_cam_seq};
+    }
+    os_unfair_lock_unlock(&g_cam_lock);
+}
+
+// The camera frame stashed for composition time `t` (retained, or NULL for none): the exact
+// time, else the newest one at or before it within one frame duration. Entries more than two
+// frames older than `t` are shown already and dropped.
+static CVPixelBufferRef cam_ring_get(CMTime t, double fd, CIImage **mask) {
+    CVPixelBufferRef out = NULL;
+    double want = CMTimeGetSeconds(t), best = -1;
+    os_unfair_lock_lock(&g_cam_lock);
+    int hit = -1;
+    for (int i = 0; i < CAM_RING; i++) {
+        if (!g_cam_ring[i].seq) continue;
+        if (CMTimeCompare(g_cam_ring[i].t, t) == 0) { hit = i; best = want; continue; }
+        double at = CMTimeGetSeconds(g_cam_ring[i].t);
+        if (best != want && at <= want + 1e-6 && want - at < fd && at > best) { best = at; hit = i; }
+    }
+    *mask = nil;
+    if (hit >= 0 && g_cam_ring[hit].pb) {
+        out = CVPixelBufferRetain(g_cam_ring[hit].pb);
+        if (g_cam_ring[hit].mask) *mask = (__bridge CIImage *)g_cam_ring[hit].mask;
+    }
+    for (int i = 0; i < CAM_RING; i++) {
+        if (g_cam_ring[i].seq && CMTimeGetSeconds(g_cam_ring[i].t) < want - 2 * fd) cam_slot_free(&g_cam_ring[i]);
+    }
+    os_unfair_lock_unlock(&g_cam_lock);
+    return out;
+}
+
+// The one instruction of a camera composition: which track is the screen, which the camera.
+@interface ReelFaceInstruction : NSObject <AVVideoCompositionInstruction>
+@property(nonatomic) CMTimeRange timeRange;
+@property(nonatomic) BOOL enablePostProcessing;
+@property(nonatomic) BOOL containsTweening;
+@property(nonatomic, strong) NSArray<NSValue *> *requiredSourceTrackIDs;
+@property(nonatomic) CMPersistentTrackID passthroughTrackID;
+@property(nonatomic) CMPersistentTrackID screenID, cameraID;
+// Where the camera track has frames (composition time); elsewhere it hands over blank ones.
+@property(nonatomic, strong) NSArray<NSValue *> *cameraSpans;
+@property(nonatomic) uint64_t gen;
+@end
+
+@implementation ReelFaceInstruction
+@end
+
+static NSDictionary *bgra_attrs(void) {
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
+}
+
+// Passes the screen frame through and stashes the camera frame for the same time.
+@interface ReelFaceCompositor : NSObject <AVVideoCompositing>
+@end
+
+@implementation ReelFaceCompositor {
+    // The last screen frame, shown again where the screen track has a hole.
+    CVPixelBufferRef _lastScreen;
+    // Person segmentation for this item's camera frames.
+    ReelSeg *_seg;
+}
+
+- (void)dealloc {
+    if (_lastScreen) CVPixelBufferRelease(_lastScreen);
+}
+
+- (NSDictionary *)sourcePixelBufferAttributes { return bgra_attrs(); }
+
+- (NSDictionary *)requiredPixelBufferAttributesForRenderContext { return bgra_attrs(); }
+
+- (void)renderContextChanged:(AVVideoCompositionRenderContext *)newRenderContext {}
+
+- (void)startVideoCompositionRequest:(AVAsynchronousVideoCompositionRequest *)r {
+    ReelFaceInstruction *ins = (ReelFaceInstruction *)r.videoCompositionInstruction;
+    CVPixelBufferRef screen = [r sourceFrameByTrackID:ins.screenID];
+    // Stashed before the frame is finished, so it is there when the output hands the frame on.
+    CVPixelBufferRef cam = spans_have(ins.cameraSpans, r.compositionTime) ? [r sourceFrameByTrackID:ins.cameraID] : NULL;
+    // The person mask is made here, off the main thread and ahead of display, so it matches its
+    // frame exactly and the preview's redraws never wait for Vision.
+    CIImage *mask = nil;
+    if (cam && atomic_load(&g_preview_face_bg)) {
+        @synchronized (self) {
+            if (!_seg) _seg = seg_new(NO);
+            mask = seg_mask(_seg, cam, NULL, CMTimeGetSeconds(r.compositionTime),
+                CGRectMake(0, 0, CVPixelBufferGetWidth(cam), CVPixelBufferGetHeight(cam)));
+        }
+    }
+    cam_ring_put(ins.gen, r.compositionTime, cam, mask);
+    @synchronized (self) {
+        if (screen) {
+            if (_lastScreen) CVPixelBufferRelease(_lastScreen);
+            _lastScreen = CVPixelBufferRetain(screen);
+        }
+        CVPixelBufferRef out = _lastScreen;
+        if (out) {
+            [r finishWithComposedVideoFrame:out];
+            return;
+        }
+    }
+    // Nothing shown yet: a black frame.
+    CVPixelBufferRef blank = [r.renderContext newPixelBuffer];
+    if (!blank) { [r finishWithError:[NSError errorWithDomain:@"reel" code:1 userInfo:nil]]; return; }
+    CVPixelBufferLockBaseAddress(blank, 0);
+    memset(CVPixelBufferGetBaseAddress(blank), 0, CVPixelBufferGetBytesPerRow(blank) * CVPixelBufferGetHeight(blank));
+    CVPixelBufferUnlockBaseAddress(blank, 0);
+    [r finishWithComposedVideoFrame:blank];
+    CVPixelBufferRelease(blank);
+}
+
+- (void)cancelAllPendingVideoCompositionRequests {}
+@end
+
+// Forgets the camera frames the preview holds.
+static void cam_preview_clear(void) {
+    cam_ring_clear();
+    if (g_last_cam) { CVPixelBufferRelease(g_last_cam); g_last_cam = NULL; }
+    g_last_cam_mask = nil;
+    g_cam_fd = 0;
+    g_preview_seg = nil;
+}
+
+// Forgets the open facecam (a still, or a recording without one).
+static void cam_close(void) {
+    g_cam = nil;
+    g_cam_asset = nil;
+    g_cam_spans = nil;
+    g_cam_orient = kCGImagePropertyOrientationUp;
+    cam_preview_clear();
+}
+
+// Opens `camera.mov` next to the recording at `path`, if there is one.
+static void cam_open(NSString *path) {
+    cam_close();
+    NSString *cp = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"camera.mov"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:cp]) return;
+    AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:cp] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+    AVAssetTrack *t = [a tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    if (!t || t.timeRange.duration.value <= 0) return;
+    NSArray<NSValue *> *spans = track_spans(t);
+    if (!spans.count) return;
+    g_cam_spans = spans;
+    g_cam_asset = a;
+    g_cam = t;
+    g_cam_orient = orientation_of(t.preferredTransform);
+}
+
 // Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
-// the number of audio tracks.
+// the number of audio tracks; with room for six, also 1 when a facecam (`camera.mov`) is there
+// (else 0) and the facecam's aspect (width / height, upright; 0 without one).
 uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
     @autoreleasepool {
     NSString *path = reel_str(p, n);
@@ -792,11 +1301,17 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
     g_voice_asset = nil;
     g_asset = asset;
     g_asset_path = path;
+    cam_open(path);
     if (info && info_n >= 4) {
         info[0] = CMTimeGetSeconds(asset.duration);
         info[1] = v.naturalSize.width;
         info[2] = v.naturalSize.height;
         info[3] = [asset tracksWithMediaType:AVMediaTypeAudio].count;
+    }
+    if (info && info_n >= 6) {
+        info[4] = g_cam ? 1 : 0;
+        CGSize cs = g_cam ? CGRectApplyAffineTransform(CGRectMake(0, 0, g_cam.naturalSize.width, g_cam.naturalSize.height), g_cam.preferredTransform).size : CGSizeZero;
+        info[5] = cs.height > 0 ? fabs(cs.width) / fabs(cs.height) : 0;
     }
     return 1;
     }
@@ -860,6 +1375,31 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:b.comp];
     item.audioMix = b.mix;
     item.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
+    // A new item: camera frames stashed for the old one no longer apply.
+    atomic_fetch_add(&g_cam_gen, 1);
+    cam_ring_clear();
+    g_cam_fd = 0;
+    if (b.camera && b.video) {
+        // Without a camera the item stays exactly as before: no video composition at all.
+        AVAssetTrack *sv = [g_asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        double fps = sv.nominalFrameRate > 61 ? 120 : 60;
+        ReelFaceInstruction *ins = [[ReelFaceInstruction alloc] init];
+        ins.timeRange = CMTimeRangeMake(kCMTimeZero, b.comp.duration);
+        ins.containsTweening = YES;
+        ins.passthroughTrackID = kCMPersistentTrackID_Invalid;
+        ins.requiredSourceTrackIDs = @[@(b.video.trackID), @(b.camera.trackID)];
+        ins.screenID = b.video.trackID;
+        ins.cameraID = b.camera.trackID;
+        ins.cameraSpans = b.cameraSpans;
+        ins.gen = atomic_load(&g_cam_gen);
+        AVMutableVideoComposition *vc = [AVMutableVideoComposition videoComposition];
+        vc.customVideoCompositorClass = [ReelFaceCompositor class];
+        vc.frameDuration = CMTimeMake(1, (int32_t)fps);
+        vc.renderSize = sv.naturalSize;
+        vc.instructions = @[ins];
+        item.videoComposition = vc;
+        g_cam_fd = 1.0 / fps;
+    }
     NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
     g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:attrs];
@@ -924,6 +1464,7 @@ uint64_t reel_preview_style(const uint8_t *p, size_t n) {
     ReelStyle *s = parse_style(reel_str(p, n));
     if (!s) return 0;
     g_preview_style = s;
+    atomic_store(&g_preview_face_bg, s.faceOn ? s.faceBg : 0);
     return 1;
     }
 }
@@ -981,6 +1522,7 @@ static CIImage *load_image(NSString *path) {
 uint64_t reel_still_open(const uint8_t *p, size_t n) {
     @autoreleasepool {
     [g_player pause];
+    cam_close();
     g_still = load_image(reel_str(p, n));
     return g_still ? 1 : 0;
     }
@@ -999,6 +1541,7 @@ void reel_preview_release(void) {
     [g_player replaceCurrentItemWithPlayerItem:nil];
     g_output = nil;
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
+    cam_preview_clear();
     g_still = nil;
     g_preview_style = nil;
     g_view = CGRectMake(0, 0, 1, 1);
@@ -1060,7 +1603,7 @@ uint64_t reel_still_export(const uint8_t *sp, size_t sn, const uint8_t *jp, size
     if (!src) return 0;
     double spec[SPEC_LEN];
     still_spec(spec);
-    return deliver(compose(st, src, spec), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    return deliver(compose(st, src, spec, nil, nil), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
     }
 }
 
@@ -1076,8 +1619,22 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
     CGImageRef frame = [gen copyCGImageAtTime:CMTimeMakeWithSeconds(src_t, 600000) actualTime:NULL error:nil];
     if (!frame) return 0;
     CIImage *src = [CIImage imageWithCGImage:frame];
-    uint64_t ok = deliver(compose(st, src, spec), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    // The facecam frame at the same moment, when the camera was running then.
+    CGImageRef camFrame = NULL;
+    CMTime at = CMTimeMakeWithSeconds(src_t, 600000);
+    if (st.faceOn && g_cam && spec[F_FACE_SHOW] >= 0.002 && cam_has(at)) {
+        AVAssetImageGenerator *cgen = [AVAssetImageGenerator assetImageGeneratorWithAsset:g_cam_asset];
+        cgen.requestedTimeToleranceBefore = kCMTimeZero;
+        cgen.requestedTimeToleranceAfter = kCMTimeZero;
+        // Stored orientation: face_input turns the frame (and its mask) upright itself.
+        cgen.appliesPreferredTrackTransform = NO;
+        camFrame = [cgen copyCGImageAtTime:at actualTime:NULL error:nil];
+    }
+    CIImage *mask = nil;
+    CIImage *cam = face_input(st, spec, NULL, camFrame, src_t, g_cam_orient, st.faceBg ? seg_new(YES) : nil, nil, &mask);
+    uint64_t ok = deliver(compose(st, src, spec, cam, mask), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
     CGImageRelease(frame);
+    if (camFrame) CGImageRelease(camFrame);
     return ok;
     }
 }
@@ -1101,15 +1658,30 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     if (g_output) {
         CMTime it = CMTimeMakeWithSeconds(t, 600000);
         if ([g_output hasNewPixelBufferForItemTime:it]) {
-            CVPixelBufferRef pb = [g_output copyPixelBufferForItemTime:it itemTimeForDisplay:NULL];
+            CMTime shownAt = kCMTimeInvalid;
+            CVPixelBufferRef pb = [g_output copyPixelBufferForItemTime:it itemTimeForDisplay:g_cam_fd > 0 ? &shownAt : NULL];
             if (pb) {
                 if (g_last_src) CVPixelBufferRelease(g_last_src);
                 g_last_src = pb;
+                if (g_cam_fd > 0) {
+                    // The camera frame the compositor saw with this very screen frame.
+                    if (g_last_cam) CVPixelBufferRelease(g_last_cam);
+                    CIImage *m = nil;
+                    g_last_cam = CMTIME_IS_NUMERIC(shownAt) ? cam_ring_get(shownAt, g_cam_fd, &m) : NULL;
+                    g_last_cam_mask = m;
+                    g_last_cam_t = CMTIME_IS_NUMERIC(shownAt) ? CMTimeGetSeconds(shownAt) : t;
+                }
             }
         }
     }
     CIImage *src = g_still ?: (g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil);
-    CIImage *frame = compose(st, src, spec);
+    CIImage *cam = nil, *camMask = nil;
+    if (!g_still && g_cam_fd > 0 && g_last_cam && st.faceOn) {
+        if (st.faceBg && !g_preview_seg) g_preview_seg = seg_new(NO);
+        // The compositor's mask when it made one; else (the look changed while paused) here.
+        cam = face_input(st, spec, g_last_cam, NULL, g_last_cam_t, g_cam_orient, st.faceBg ? g_preview_seg : nil, g_last_cam_mask, &camMask);
+    }
+    CIImage *frame = compose(st, src, spec, cam, camMask);
     size_t ow = (size_t)st.W, oh = (size_t)st.H;
     if (view_zoomed()) {
         // Cut the view out of the canvas (Core Image's origin is the bottom left) and scale it
@@ -1169,6 +1741,10 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
     NSData *pcs = [NSData dataWithBytes:pieces length:pieces_n * sizeof(double)];
     size_t count = frames_n / SPEC_LEN;
     AVAsset *asset = g_asset;
+    // Decode the camera only when some frame shows the bubble.
+    BOOL faceShown = NO;
+    for (size_t i = 0; st.faceOn && g_cam && i < count && !faceShown; i++) faceShown = frames[i * SPEC_LEN + F_FACE_SHOW] >= 0.002;
+    CGImagePropertyOrientation camOrient = g_cam_orient;
     atomic_store(&g_exporting, true);
     atomic_store(&g_export_cancel, false);
     atomic_store(&g_export_progress, 0.0);
@@ -1185,6 +1761,18 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             vout.alwaysCopiesSampleData = NO;
             [vreader addOutput:vout];
             if (![vreader startReading]) { export_fail(path, vreader.error.localizedDescription ?: @"cannot read the recording"); return; }
+            // The facecam has its own reader too: the screen can go seconds without a new frame
+            // while the camera runs at a steady rate, and one reader would make them wait.
+            AVAssetReader *creader = nil;
+            AVAssetReaderTrackOutput *cout = nil;
+            if (faceShown && b.camera) {
+                creader = [AVAssetReader assetReaderWithAsset:b.comp error:nil];
+                cout = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:b.camera outputSettings:bgra_attrs()];
+                cout.alwaysCopiesSampleData = NO;
+                if (creader && [creader canAddOutput:cout]) [creader addOutput:cout]; else { creader = nil; cout = nil; }
+                if (creader && ![creader startReading]) { creader = nil; cout = nil; }
+            }
+            ReelSeg *seg = cout && st.faceBg ? seg_new(SEG_EXPORT_ACCURATE) : nil;
             AVAssetReader *areader = nil;
             AVAssetReaderAudioMixOutput *aout = nil;
             if (format == 0 && b.audio.count) {
@@ -1202,6 +1790,9 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             double end = (double)count / fps;
             __block CVPixelBufferRef cur = NULL;
             __block CMSampleBufferRef next = [vout copyNextSampleBuffer];
+            __block CVPixelBufferRef camCur = NULL;
+            __block double camCurT = 0;
+            __block CMSampleBufferRef camNext = [cout copyNextSampleBuffer];
             __block _Atomic(bool) aborted = false;
             // Advances the source to the newest frame at or before output time `t`.
             void (^advance)(double) = ^(double t) {
@@ -1212,6 +1803,33 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                     CFRelease(next);
                     next = [vout copyNextSampleBuffer];
                 }
+                while (camNext && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(camNext)) <= t + 1e-4) {
+                    CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(camNext);
+                    if (pb) {
+                        if (camCur) CVPixelBufferRelease(camCur);
+                        camCur = CVPixelBufferRetain(pb);
+                        camCurT = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(camNext));
+                    }
+                    CFRelease(camNext);
+                    camNext = [cout copyNextSampleBuffer];
+                }
+            };
+            // The camera frame for output time `t` and its person mask, or nil. A frame far
+            // behind `t` with the next one far ahead (or none) means the camera was not running.
+            CIImage *(^faceAt)(double, const double *, CIImage **) = ^CIImage *(double t, const double *sp, CIImage **mask) {
+                *mask = nil;
+                if (!camCur || !spans_have(b.cameraSpans, CMTimeMakeWithSeconds(t, 600000))) return nil;
+                double nextT = camNext ? CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(camNext)) : INFINITY;
+                if (t - camCurT > 0.1 && nextT - camCurT > 0.5) return nil;
+                return face_input(st, sp, camCur, NULL, camCurT, camOrient, seg, nil, mask);
+            };
+            void (^releaseAll)(void) = ^{
+                if (next) { CFRelease(next); next = NULL; }
+                if (cur) { CVPixelBufferRelease(cur); cur = NULL; }
+                if (camNext) { CFRelease(camNext); camNext = NULL; }
+                if (camCur) { CVPixelBufferRelease(camCur); camCur = NULL; }
+                [vreader cancelReading];
+                [creader cancelReading];
             };
             __block BOOL ok = YES;
             if (format == 1) {
@@ -1221,7 +1839,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 size_t gifCount = (count + step - 1) / step;
                 CGImageDestinationRef dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
                     (__bridge CFStringRef)UTTypeGIF.identifier, gifCount, NULL);
-                if (!dest) { export_fail(path, @"cannot create the GIF file"); return; }
+                if (!dest) { releaseAll(); export_fail(path, @"cannot create the GIF file"); return; }
                 CGImageDestinationSetProperties(dest, (__bridge CFDictionaryRef)@{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFLoopCount: @0}});
                 double exactT = 0, delayErr = 0;
                 for (size_t i = 0; i < gifCount && ok; i++) {
@@ -1240,7 +1858,9 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                         (id)kCGImagePropertyGIFUnclampedDelayTime: @(delay)}};
                     advance((double)fi / fps);
                     @autoreleasepool {
-                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + fi * SPEC_LEN);
+                        CIImage *mask = nil;
+                        CIImage *cam = faceAt((double)fi / fps, spec + fi * SPEC_LEN, &mask);
+                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + fi * SPEC_LEN, cam, mask);
                         CGImageRef cg = [ctx() createCGImage:img fromRect:CGRectMake(0, 0, W, H) format:kCIFormatRGBA8 colorSpace:srgb()];
                         if (cg) { CGImageDestinationAddImage(dest, cg, (__bridge CFDictionaryRef)frameProps); CGImageRelease(cg); }
                     }
@@ -1250,7 +1870,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 CFRelease(dest);
             } else {
                 AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:path] fileType:AVFileTypeMPEG4 error:&err];
-                if (!writer) { export_fail(path, err.localizedDescription ?: @"cannot create the video file"); return; }
+                if (!writer) { releaseAll(); export_fail(path, err.localizedDescription ?: @"cannot create the video file"); return; }
                 double bits = (double)W * H * fps * 0.12;
                 NSDictionary *vset = @{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(W), AVVideoHeightKey: @(H),
                     AVVideoColorPropertiesKey: @{AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
@@ -1271,7 +1891,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                         AVChannelLayoutKey: [NSData dataWithBytes:&stereo length:sizeof stereo]}];
                     [writer addInput:ain];
                 }
-                if (![writer startWriting]) { export_fail(path, writer.error.localizedDescription ?: @"cannot write the video"); return; }
+                if (![writer startWriting]) { releaseAll(); export_fail(path, writer.error.localizedDescription ?: @"cannot write the video"); return; }
                 [writer startSessionAtSourceTime:kCMTimeZero];
                 // Each input pulls data when the writer wants it, on its own queue.
                 dispatch_group_t group = dispatch_group_create();
@@ -1287,7 +1907,9 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                                 CVPixelBufferRef pb = NULL;
                                 CVPixelBufferPoolCreatePixelBuffer(NULL, ad.pixelBufferPool, &pb);
                                 if (pb) {
-                                    CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
+                                    CIImage *mask = nil;
+                                    CIImage *cam = faceAt((double)i / fps, spec + i * SPEC_LEN, &mask);
+                                    CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN, cam, mask);
                                     [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, W, H) colorSpace:srgb()];
                                     if (![ad appendPixelBuffer:pb withPresentationTime:CMTimeMake((int64_t)i, (int32_t)fps)]) ok = NO;
                                     CVPixelBufferRelease(pb);
@@ -1367,9 +1989,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                     if (!groupAborted) [writer cancelWriting];
                 }
                 if (!ok && !atomic_load(&g_export_cancel)) {
-                    if (next) CFRelease(next);
-                    if (cur) CVPixelBufferRelease(cur);
-                    [vreader cancelReading];
+                    releaseAll();
                     [areader cancelReading];
                     NSString *why = writer.error.localizedDescription ?: vreader.error.localizedDescription
                         ?: areader.error.localizedDescription ?: @"the video could not be saved";
@@ -1377,9 +1997,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                     return;
                 }
             }
-            if (next) CFRelease(next);
-            if (cur) CVPixelBufferRelease(cur);
-            [vreader cancelReading];
+            releaseAll();
             [areader cancelReading];
             if (!ok) {
                 BOOL cancelled = atomic_load(&g_export_cancel);

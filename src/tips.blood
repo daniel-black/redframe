@@ -36,6 +36,7 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
     let main = ui.key("root").child("main")
     out.push(tip(main.child("bar").child("undo"), "Undo (⌘Z)"))
     out.push(tip(main.child("bar").child("redo"), "Redo (⇧⌘Z)"))
+    out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
     let tr = main.child("bottom").child("transport")
     out.push(tip(tr.child("start"), "Go to the start"))
     out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))

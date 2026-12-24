@@ -85,6 +85,8 @@ pub enum Msg {
     OpenItem { i: u64 }
     RevealItem { i: u64 }
     TrashItem { i: u64 }
+    /// Moves the open document to the Trash and goes back to Home.
+    TrashDoc
     OpenPrivacy { i: u64 }
     HomeClosed
     ShowHome
@@ -1421,6 +1423,15 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                 let _ = reel.native.Native.trash(bytes(it.dir))
                 s.refresh_library()
             }
+        }
+        .TrashDoc => {
+            if !s.has_doc { return }
+            let dir = s.doc.dir.clone()
+            if s.shot_dir == dir { s.shot_dir = "" }
+            close_doc(mut s)
+            let _ = reel.native.Native.trash(bytes(dir))
+            s.refresh_library()
+            s.home_hidden = false
         }
         .OpenPrivacy { i } => reel.native.Native.open_privacy(i)
         .HomeClosed => {

@@ -152,7 +152,7 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.swatch(mut v, "b$i", from, to, !l.none && i == l.background, .Background { i })
             }
         }
-        let name = if l.none { "None: the video is the recording alone, with no padding, corners or shadow." } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
+        let name = if l.none { if s.is_still() { "None: the screenshot alone, with no padding, corners or shadow." } else { "None: the video is the recording alone, with no padding, corners or shadow." } } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
         let nst = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
         v.text_box("name", name, .Fill, .Hug, nst)
     v.end(move g5)

@@ -24,13 +24,14 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             reel.widgets.button_sized(mut v, "ccancel", "Cancel", .Plain, .Fixed(80.0), 30.0, 13.0, .CropCancel)
             reel.widgets.button_sized(mut v, "cdone", "Done", .Primary, .Fixed(80.0), 30.0, 13.0, .CropDone)
         } else {
+            reel.widgets.icon_button(mut v, "trash", "trash", 30.0, false, false, .TrashDoc)
             if s.is_still() {
                 reel.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
                 reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
             } else {
                 reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
             }
-            reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
+            reel.widgets.tool_button(mut v, "home", "house", "Home", false, .ShowHome)
             reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
         }
     }

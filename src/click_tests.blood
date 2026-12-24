@@ -240,6 +240,7 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     let tabs = main.child("mid").child("inspector").child("tabs")
     assert has(w, tabs.child("t0")) && has(w, tabs.child("t4")) && !has(w, tabs.child("t1"))
     assert has(w, main.child("bar").child("copy")) && !has(w, main.child("bar").child("frame"))
+    assert has(w, main.child("bar").child("home")) && has(w, main.child("bar").child("trash"))
     // The preview takes the room the timeline left.
     let (_, rh) = s.preview_room()
     assert rh > 600.0
@@ -255,7 +256,11 @@ test "the video editor offers Save Frame" {
     let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    assert has(w, ui.key("root").child("main").child("bar").child("frame"))
+    let bar = ui.key("root").child("main").child("bar")
+    assert has(w, bar.child("frame")) && has(w, bar.child("home")) && has(w, bar.child("trash"))
+    // The toolbar fits: Export ends inside the window.
+    let e = rect_of(w, bar.child("export"))
+    assert e.x + e.w <= 1200.0
 }
 
 priv fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.hud.draw_shot(s, mut v) }

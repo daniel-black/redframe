@@ -148,6 +148,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
             CGRect region = CGRectZero;
             NSString *name = sourceName;
             NSString *metaMode = mode;
+            NSString *bundle = @"";
             if ([mode isEqualToString:@"window"] || [mode isEqualToString:@"front"]) {
                 SCWindow *win = nil;
                 for (SCWindow *w in content.windows) if (w.windowID == wantWindow) win = w;
@@ -155,6 +156,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:win];
                 region = win.frame;
                 metaMode = @"window";
+                bundle = win.owningApplication.bundleIdentifier ?: @"";
                 if (name.length == 0) {
                     NSString *app = win.owningApplication.applicationName ?: @"";
                     NSString *title = win.title ?: @"";
@@ -228,7 +230,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                         NSDictionary *meta = @{
                             @"version": @1, @"kind": @"still", @"duration": @0,
                             @"width": @(CGImageGetWidth(image)), @"height": @(CGImageGetHeight(image)), @"scale": @(scale),
-                            @"mode": metaMode, @"source_name": name ?: @"", @"created": created,
+                            @"mode": metaMode, @"source_name": name ?: @"", @"source_bundle": bundle, @"created": created,
                         };
                         CGImageRelease(image);
                         if (!ok) { still_fail(dir, @"Bloodshot could not save the screenshot."); return; }

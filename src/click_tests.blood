@@ -515,3 +515,77 @@ test "settings rows are evenly spaced" {
     // Every card fits without scrolling.
     assert k.y + k.h <= reel.settings.H - 12.0
 }
+
+test "Home has no Refresh button" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let brand = ui.key("root").child("side").child("brand")
+    assert has(w, brand.child("settings"))
+    assert !has(w, brand.child("refresh"))
+}
+
+priv fn source_state(mode: u64) -> reel.app.State {
+    let s = reel.app.State {}
+    s.screen_ok = true
+    s.mode = mode
+    s.sources.displays.push(reel.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
+    for i in 0..8u64 {
+        s.sources.windows.push(reel.store.Window { id: 10 + i, app: "App $i", title: "Window $i", bundle: "com.example.app$i", w: 900.0, h: 700.0 })
+    }
+    s
+}
+
+test "the source preview fits below the list, and the window list keeps room" {
+    for mode in [0u64, 1u64] {
+        let s = source_state(mode)
+        let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+        w.prefer(.Full)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let src = rect_of(w, ui.key("root").child("side").child("src"))
+        let p = rect_of(w, ui.key("root").child("side").child("src").child("preview"))
+        assert p.h == reel.sources.box_h(s) && p.w == reel.sources.PREVIEW_W
+        assert p.y + p.h <= src.y + src.h + 0.5 && p.x >= src.x - 0.5
+        if mode == 1 {
+            let list = rect_of(w, ui.key("root").child("side").child("src").child("wins"))
+            assert list.h >= 3.0 * 38.0 && list.y + list.h <= p.y
+        }
+    }
+    // A short Home has no room: the list keeps the whole area.
+    let s = source_state(1)
+    s.home_h = 540.0
+    let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, 540.0)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert !has(w, ui.key("root").child("side").child("src").child("preview"))
+    // Area mode keeps its card and has no preview.
+    let a = source_state(2)
+    let wa = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+    wa.prefer(.Full)
+    let _ = wa.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert has(wa, ui.key("root").child("side").child("src").child("area"))
+    assert !has(wa, ui.key("root").child("side").child("src").child("preview"))
+}
+
+test "a window row shows its app icon once bound, and the symbol until then" {
+    let s = source_state(1)
+    let wins = ui.key("root").child("side").child("src").child("wins")
+    let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, wins.child("w10").child("i")) && !has(w, wins.child("w10").child("ic"))
+    s.icons = reel.sources.wanted_icons(s)
+    s.icons_bound = []
+    for _ in 0..s.icons.len() { s.icons_bound.push(true) }
+    s.icons_bound[1] = false
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, wins.child("w10").child("ic")) && !has(w, wins.child("w10").child("i"))
+    // The second app's icon did not load: its row keeps the symbol.
+    assert has(w, wins.child("w11").child("i"))
+}

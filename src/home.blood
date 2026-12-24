@@ -33,8 +33,9 @@ priv fn mode_card(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: st
     v.end(move cg1)
 }
 
-/// One row in a source list.
-priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: str, detail: str, on: bool, move msg: reel.app.Msg) {
+/// One row in a source list. With an icon slot (not 0) the row shows that image (an app icon)
+/// in place of the symbol.
+priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, icon: u32, title: str, detail: str, on: bool, move msg: reel.app.Msg) {
     let st = v.style(ui.Style {
         radius: 7.0
         bg: if on { .Some(reel.theme.c(0x2E2349)) } else { .None }
@@ -43,7 +44,12 @@ priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: s
     })
     let cg2 = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) })
         v.on_click(move msg)
-        v.system_symbol("i", symbol, 18.0, 14.0, 1, .StyleInk)
+        if icon > 0u32 {
+            let slot = ui.ExternalSlot.new(icon) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
+            v.image("ic", ui.Size { w: 20.0, h: 20.0 }, ui.ImageId.external(slot))
+        } else {
+            v.system_symbol("i", symbol, 18.0, 14.0, 1, .StyleInk)
+        }
         v.col("t", ui.Box { w: .Fill, gap: 1.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let t = v.style(ui.Style { font: reel.theme.medium(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
             v.text_box("a", title, .Fill, .Fixed(16.0), t)
@@ -93,19 +99,27 @@ priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         }
         for i in 0..s.sources.displays.len() {
             let d = s.sources.displays[i]
-            source_row(mut v, "d$i", "display", d.name, dims(d.w, d.h), i == s.display, .PickDisplay { i })
+            source_row(mut v, "d$i", "display", 0u32, d.name, dims(d.w, d.h), i == s.display, .PickDisplay { i })
+        }
+        if reel.sources.box_h(s) > 0.0 {
+            v.spacer("sp", .Fill, .Fill)
+            source_preview(s, mut v)
         }
     } else if s.mode == 1 {
         let list = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0 })
         v.scroll("wins", ui.Box { w: .Fill, h: .Fill, style: list, gap: 2.0, pad: ui.Insets.all(4.0) }) { mut v =>
             if s.sources.windows.len() == 0 {
-                text(mut v, "none", "No windows found. Refresh after opening one.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "none", "No windows found. Open a window and it shows up here.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
             }
             for i in 0..s.sources.windows.len() {
                 let w = s.sources.windows[i]
                 let title = if w.title.len() > 0 { w.title.clone() } else { w.app.clone() }
-                source_row(mut v, "w${w.id}", "macwindow", title, w.app, i == s.window, .PickWindow { i })
+                source_row(mut v, "w${w.id}", "macwindow", reel.sources.icon_slot(s, reel.sources.window_key(w)), title, w.app, i == s.window, .PickWindow { i })
             }
+        }
+        if reel.sources.box_h(s) > 0.0 {
+            v.spacer("sp", .Fill, .Fixed(reel.sources.PREVIEW_GAP - 2.0))
+            source_preview(s, mut v)
         }
     } else {
         let has = s.area.len() == 4
@@ -114,6 +128,23 @@ priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             let label = if has { "Area ${dims(s.area[2], s.area[3])} at ${dims(s.area[0], s.area[1]).replace(" × ", ", ")}" } else { "Drag on the screen to choose the area when you record." }
             text(mut v, "t", label, 12.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT2)
             reel.widgets.button(mut v, "pick", if has { "Choose Again" } else { "Choose Area…" }, .Plain, .PickArea)
+        }
+    }
+}
+
+/// A small live picture of the selected display or window. Until a frame of the current
+/// selection arrives, the box shows the source's symbol.
+priv fn source_preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let bh = reel.sources.box_h(s)
+    let frame = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(0x0C0A0A)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    v.col("preview", ui.Box { w: .Fixed(reel.sources.PREVIEW_W), h: .Fixed(bh), style: frame, align: .Center, justify: .Center }) { mut v =>
+        let t = reel.sources.target(s)
+        let (w, h) = reel.sources.fit(s)
+        if t.len() > 0 && t == s.src_preview_key && w > 0.0 {
+            let slot = ui.ExternalSlot.new(reel.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: reel.sources.PREVIEW_SLOT }
+            v.image("img", ui.Size { w, h }, ui.ImageId.external(slot))
+        } else {
+            v.system_symbol("i", if s.mode == 1 { "macwindow" } else { "display" }, 28.0, 22.0, 1, .StyleInk)
         }
     }
 }
@@ -151,7 +182,6 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
             text(mut v, "name", "Bloodshot", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
-            reel.widgets.icon_button(mut v, "refresh", "arrow.clockwise", 28.0, false, false, .RefreshSources)
             reel.widgets.icon_button(mut v, "settings", "gearshape", 28.0, false, false, .OpenSettings)
         }
         reel.widgets.heading(mut v, "h1", "CAPTURE")
@@ -283,7 +313,16 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
             v.col("txt", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
                 let title = if it.source.len() > 0 { it.source.clone() } else { "Recording" }
-                v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                let icon = reel.sources.icon_slot(s, reel.sources.item_key(it))
+                if icon > 0u32 {
+                    v.row("ar", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+                        let slot = ui.ExternalSlot.new(icon) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
+                        v.image("ic", ui.Size { w: 16.0, h: 16.0 }, ui.ImageId.external(slot))
+                        v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                    }
+                } else {
+                    v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                }
                 let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
                 v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Fixed(14.0), d)
             }

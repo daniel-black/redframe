@@ -9,6 +9,8 @@ pub struct FakeState {
     pub fail_record: bool = false
     pub now: f64 = 1000.0
     pub duration: f64 = 10.0
+    /// The Home window is covered or minimized.
+    pub home_covered: bool = false
 }
 
 /// Steers the fake.
@@ -16,6 +18,7 @@ pub service FakeCtrl {
     fn push_event(line: str)
     fn set_fail_open(on: bool)
     fn set_fail_record(on: bool)
+    fn set_home_covered(on: bool)
     fn advance(secs: f64)
     fn calls() -> Vec<str>
     fn clear_calls()
@@ -38,6 +41,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn set_fail_record(on: bool) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.fail_record = on })
+    }
+    fn set_home_covered(on: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.home_covered = on })
     }
     fn advance(secs: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.now = st.now + secs })
@@ -269,6 +275,24 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn login_item(set: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("login_item ${set}") })
         if set == 1 { 1 } else { 0 }
+    }
+    fn app_icon(bundle: [u8], name: [u8], px: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("app_icon ${std.text.from_utf8_lossy(bundle)}|${std.text.from_utf8_lossy(name)}") })
+        1
+    }
+    fn source_preview_start(kind: u64, id: u64, max_w: u64, max_h: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("source_preview_start ${kind} ${id}") })
+        1
+    }
+    fn source_preview_image() -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("source_preview_image") })
+        1
+    }
+    fn window_visible(title: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("window_visible ${std.text.from_utf8_lossy(title)}"); if st.home_covered { 0 } else { 1 } })
+    }
+    fn watch_active() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("watch_active") })
     }
 }
 
@@ -720,5 +744,123 @@ test "Copy on a screenshot thumbnail copies it and shows a checkmark" {
         let copied = false
         for c in FakeCtrl.calls() { if c.starts_with("still_export /lib/s/still.png") { copied = true } }
         assert copied && s.copied_dir == "/lib/s" && s.copied_until > 0.0
+    }
+}
+
+/// A Home state with one display and one window, ready for a preview.
+priv fn home_with_sources() -> reel.app.State {
+    let s = reel.app.State {}
+    s.screen_ok = true
+    s.sources.displays.push(reel.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
+    s.sources.windows.push(reel.store.Window { id: 7, app: "Safari", title: "Home", bundle: "com.apple.Safari", w: 900.0, h: 700.0 })
+    s
+}
+
+test "the source list refreshes when Bloodshot becomes active and when Home shows again" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = home_with_sources()
+        event(mut s, "app-active")
+        assert called("sources_refresh")
+        // Hidden Home: activation does not fetch sources.
+        FakeCtrl.clear_calls()
+        send(mut s, .HomeClosed)
+        assert s.home_hidden
+        FakeCtrl.clear_calls()
+        event(mut s, "app-active")
+        assert !called("sources_refresh")
+        // Home coming back fetches them.
+        send(mut s, .ShowHome)
+        assert !s.home_hidden && called("sources_refresh")
+        // So does the end of a recording, when Home returns.
+        s.library_root = "/lib"
+        s.phase = .Recording
+        FakeCtrl.clear_calls()
+        send(mut s, .DismissError)
+        assert !called("sources_refresh")
+        event(mut s, "rec-discarded")
+        assert s.phase == .Idle && called("sources_refresh")
+    }
+}
+
+test "init watches for app activation" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        reel.app.init(mut s)
+        assert called("watch_active") && called("sources_refresh")
+    }
+}
+
+test "Window mode polls the source list; other modes and a hidden Home do not" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = home_with_sources()
+        s.mode = 1
+        assert reel.sources.wants_poll(s)
+        send(mut s, .SourcesTick)
+        assert called("sources_refresh")
+        FakeCtrl.clear_calls()
+        s.mode = 0
+        assert !reel.sources.wants_poll(s)
+        send(mut s, .SourcesTick)
+        assert !called("sources_refresh")
+        s.mode = 1
+        s.home_hidden = true
+        assert !reel.sources.wants_poll(s)
+        s.home_hidden = false
+        s.phase = .Recording
+        assert !reel.sources.wants_poll(s)
+    }
+}
+
+test "the preview updates while Home shows and Bloodshot is idle, and stops otherwise" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = home_with_sources()
+        assert reel.sources.wants_preview(s)
+        send(mut s, .PreviewTick)
+        assert called("source_preview_start 0 1")
+        // Picking a window grabs it right away.
+        FakeCtrl.clear_calls()
+        send(mut s, .SetMode { i: 1 })
+        assert called("source_preview_start 1 7")
+        // A frame arrives: Home binds it, then shows it for the selection it belongs to.
+        event(mut s, "source-preview 1 7")
+        assert s.src_preview_ready == "1 7"
+        // Hidden Home, a recording, missing permission, Area mode or a covered window: no grabs.
+        FakeCtrl.clear_calls()
+        s.home_hidden = true
+        assert !reel.sources.wants_preview(s)
+        send(mut s, .PreviewTick)
+        s.home_hidden = false
+        s.phase = .Recording
+        assert !reel.sources.wants_preview(s)
+        send(mut s, .PreviewTick)
+        s.phase = .Countdown
+        assert !reel.sources.wants_preview(s)
+        s.phase = .Idle
+        s.screen_ok = false
+        send(mut s, .PreviewTick)
+        s.screen_ok = true
+        s.mode = 2
+        send(mut s, .PreviewTick)
+        s.mode = 1
+        FakeCtrl.set_home_covered(true)
+        send(mut s, .PreviewTick)
+        assert !called("source_preview_start")
+        FakeCtrl.set_home_covered(false)
+        send(mut s, .PreviewTick)
+        assert called("source_preview_start 1 7")
+    }
+}
+
+test "the library reads the window app's bundle id from meta.json" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib/2026-01-01 a")
+        write("/lib/2026-01-01 a/meta.json", "{\"kind\":\"still\",\"mode\":\"window\",\"source_name\":\"Safari — Home\",\"source_bundle\":\"com.apple.Safari\"}")
+        mkdir("/lib/2026-01-02 b")
+        write("/lib/2026-01-02 b/meta.json", "{\"kind\":\"still\",\"mode\":\"window\",\"source_name\":\"Google Chrome — Pixel Sunrise\"}")
+        let items = reel.store.library("/lib")
+        assert items.len() == 2
+        assert reel.sources.item_key(items[0]) == "n:Google Chrome"
+        assert reel.sources.item_key(items[1]) == "b:com.apple.Safari"
     }
 }

@@ -34,7 +34,6 @@ pub fn rect<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32, f32, f32)> {
 pub fn home(s: reel.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let side = ui.key("root").child("side")
-    out.push(tip(side.child("brand").child("refresh"), "Refresh the displays, windows and recordings"))
     out.push(tip(side.child("brand").child("settings"), "Settings (⌘,)"))
     out.push(tip(side.child("acts").child("record"), "Record the chosen display, window or area. ⌥⇧2 picks a window and records it from any app; press it again to stop."))
     out.push(tip(side.child("acts").child("shot"), "Shortcuts work in any app: ⌥⇧3 the screen under the pointer, ⌥⇧4 an area you drag, ⌥⇧5 the front window"))

@@ -43,6 +43,8 @@ pub struct Meta {
     /// "display", "window" or "area".
     pub mode: str = "display"
     pub source_name: str = ""
+    /// The bundle id of the recorded window's app (window mode; empty in older recordings).
+    pub source_bundle: str = ""
     pub has_system_audio: bool = false
     pub has_mic: bool = false
     /// Local time the recording started, "YYYY-MM-DD HH:MM:SS".

@@ -217,12 +217,22 @@ pub fn envelope(z: Zoom, t: f64, pace: Pace) -> f64 {
     reel.math.min(rin, rout)
 }
 
-/// The view half-size limits keep the view inside the canvas.
+/// Keeps a view center `half` away from the canvas edges.
 priv fn keep_inside(c: f64, half: f64) -> f64 {
     if half >= 0.5 { 0.5 } else { reel.math.clamp(c, half, 1.0 - half) }
 }
 
 /// Builds the camera path over `duration` seconds of source time.
+///
+/// The camera plans in "full zoom" space: `aim` is where the view center sits once the zoom is
+/// all the way in. While the zoom ramps, the real center is the point on the straight line from
+/// the canvas center to `aim`, scaled by how far the zoom has come. So zooming in and out is one
+/// straight glide toward the subject, never a pan along one axis and then the other, and the view
+/// stays inside the canvas without clamping each axis on its own.
+///
+/// While zoomed, the aim follows the subject through an elliptical dead zone shaped like the
+/// view. When the subject leaves it, the goal moves along the line to the subject, so a diagonal
+/// cursor move gives a diagonal pan. A 2D spring then glides the aim to the goal.
 pub fn build(zooms: [Zoom], cursor: reel.cursor.Path, content: Content, duration: f64, pace: Pace) -> Path {
     let n = reel.math.sample_count(duration, HZ)
     let zs: Vec<f64> = Vec.with_capacity(n)
@@ -230,13 +240,13 @@ pub fn build(zooms: [Zoom], cursor: reel.cursor.Path, content: Content, duration
     let ys: Vec<f64> = Vec.with_capacity(n)
     let dt = 1.0 / HZ
     let w = pace.follow()
-    let cx: f64 = 0.5
-    let cy: f64 = 0.5
+    let ax: f64 = 0.5
+    let ay: f64 = 0.5
     let vx: f64 = 0.0
     let vy: f64 = 0.0
-    // The center the spring is heading for (moves only when the subject leaves the dead zone).
     let gx: f64 = 0.5
     let gy: f64 = 0.5
+    let was_in = false
     for i in 0..n {
         let t = i.to_f64() * dt
         let env: f64 = 0.0
@@ -250,34 +260,55 @@ pub fn build(zooms: [Zoom], cursor: reel.cursor.Path, content: Content, duration
                 focus = z.focus
             }
         }
-        let zoom = std.f64.exp(std.f64.ln(reel.math.max(scale, 1.0)) * env)
+        let full = reel.math.max(scale, 1.0)
+        let zoom = std.f64.exp(std.f64.ln(full) * env)
         let subject = match focus {
             .Cursor => content.to_canvas(cursor.x.at(t), cursor.y.at(t))
             .Point { x, y } => content.to_canvas(x, y)
         }
-        let half = 0.5 / zoom
-        if env <= 0.0 {
-            // Out of any zoom: sit on the subject so the next zoom heads straight for it.
-            gx = subject.0
-            gy = subject.1
-            cx = gx
-            cy = gy
-            vx = 0.0
-            vy = 0.0
+        // The view's half-size once fully zoomed in.
+        let big_half = 0.5 / full
+        let cx: f64 = 0.5
+        let cy: f64 = 0.5
+        if env <= 0.0 || full <= 1.0 {
+            was_in = false
         } else {
-            let room = half * DEAD_ZONE
+            if !was_in {
+                // Entering a zoom: aim straight at the subject. The view is still at full size
+                // here, so this jump does not show.
+                gx = keep_inside(subject.0, big_half)
+                gy = keep_inside(subject.1, big_half)
+                ax = gx
+                ay = gy
+                vx = 0.0
+                vy = 0.0
+                was_in = true
+            }
             if focus is .Point { .. } {
                 gx = subject.0
                 gy = subject.1
             } else {
-                if subject.0 > gx + room { gx = subject.0 - room }
-                if subject.0 < gx - room { gx = subject.0 + room }
-                if subject.1 > gy + room { gy = subject.1 - room }
-                if subject.1 < gy - room { gy = subject.1 + room }
+                let room = big_half * DEAD_ZONE
+                let dx = (subject.0 - gx) / room
+                let dy = (subject.1 - gy) / room
+                let d = std.f64.hypot(dx, dy)
+                if d > 1.0 {
+                    // Pull the goal along the line to the subject until it sits on the edge.
+                    let k = (d - 1.0) / d
+                    gx += (subject.0 - gx) * k
+                    gy += (subject.1 - gy) * k
+                }
             }
-            reel.math.spring_step(mut cx, mut vx, gx, w, dt)
-            reel.math.spring_step(mut cy, mut vy, gy, w, dt)
+            gx = keep_inside(gx, big_half)
+            gy = keep_inside(gy, big_half)
+            reel.math.spring_step(mut ax, mut vx, gx, w, dt)
+            reel.math.spring_step(mut ay, mut vy, gy, w, dt)
+            // How far the zoom has come, as the share of its full travel from the center.
+            let along = (1.0 - 1.0 / zoom) / (1.0 - 1.0 / full)
+            cx = 0.5 + (ax - 0.5) * along
+            cy = 0.5 + (ay - 0.5) * along
         }
+        let half = 0.5 / zoom
         zs.push(zoom)
         xs.push(keep_inside(cx, half))
         ys.push(keep_inside(cy, half))
@@ -379,4 +410,56 @@ test "idle spans skip busy stretches" {
     let s = idle_spans(r)
     assert s.len() == 1
     assert reel.math.abs(s[0].start - 1.6) < 1e-9 && reel.math.abs(s[0].end - 9.5) < 1e-9
+}
+
+/// Largest distance of the camera center from the straight line between its positions at `t0`
+/// and `t1`, as a fraction of that line's length.
+priv fn bend(p: Path, t0: f64, t1: f64) -> f64 {
+    let ax = p.x.at(t0)
+    let ay = p.y.at(t0)
+    let bx = p.x.at(t1)
+    let by = p.y.at(t1)
+    let len = reel.math.dist(ax, ay, bx, by)
+    if len < 1e-9 { return 0.0 }
+    let worst: f64 = 0.0
+    let t = t0
+    while t <= t1 {
+        let px = p.x.at(t) - ax
+        let py = p.y.at(t) - ay
+        let d = reel.math.abs(px * (by - ay) - py * (bx - ax)) / len
+        worst = reel.math.max(worst, d / len)
+        t += 0.01
+    }
+    worst
+}
+
+priv fn glide(t0: f64, t1: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<reel.rec.Move> {
+    let out: Vec<reel.rec.Move> = [reel.rec.Move { t: 0.0, x: x0, y: y0, cursor: 0 }]
+    let t = t0
+    while t <= t1 {
+        let u = reel.math.smooth((t - t0) / (t1 - t0))
+        out.push(reel.rec.Move { t, x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, cursor: 0 })
+        t += 1.0 / 60.0
+    }
+    out
+}
+
+test "a diagonal cursor move pans the camera on a straight line" {
+    let r = reel.rec.Recording { meta: reel.rec.Meta { duration: 8.0, width: 1600, height: 1000 }, moves: glide(3.0, 3.6, 0.3, 0.55, 0.72, 0.4) }
+    let cursor = reel.cursor.build(r, reel.cursor.Params {})
+    let zooms: Vec<Zoom> = [Zoom { start: 1.0, end: 7.0, scale: 2.0 }]
+    let p = build(zooms, cursor, Content {}, 8.0, .Medium)
+    let b = bend(p, 3.0, 5.5)
+    dbg("pan bend $b")
+    assert b < 0.005
+}
+
+test "zooming in toward a corner moves on a straight line" {
+    let r = reel.rec.Recording { meta: reel.rec.Meta { duration: 6.0, width: 1600, height: 1000 }, moves: glide(0.0, 0.1, 0.9, 0.7, 0.9, 0.7) }
+    let cursor = reel.cursor.build(r, reel.cursor.Params {})
+    let zooms: Vec<Zoom> = [Zoom { start: 1.0, end: 5.0, scale: 2.5 }]
+    let p = build(zooms, cursor, Content {}, 6.0, .Medium)
+    let b = bend(p, 1.0, 2.5)
+    dbg("zoom-in bend $b")
+    assert b < 0.01
 }

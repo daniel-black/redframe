@@ -130,13 +130,13 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         }
         // Trimmed-off ends.
         let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 8.0 })
-        if x0 > 0.5 { place(mut v, "trim0", 0.0, x0, CLIP_H, dim) { mut v => {} } }
+        if x0 > 0.5 { place(mut v, "trim0", 0.0, x0, CLIP_H, dim) { mut _v => {} } }
         let w = s.track_width()
-        if x1 < w - 0.5 { place(mut v, "trim1", x1, w - x1, CLIP_H, dim) { mut v => {} } }
+        if x1 < w - 0.5 { place(mut v, "trim1", x1, w - x1, CLIP_H, dim) { mut _v => {} } }
         // Trim handles.
         let handle = v.style(ui.Style { bg: .Some(reel.theme.c(0xF2F2F5)), radius: 4.0, color: .Some(reel.theme.c(0x2A52B8)) })
-        place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut v => {} }
-        place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut v => {} }
+        place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut _v => {} }
+        place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut _v => {} }
         hit(mut v, reel.app.TRACK_CLIP)
     }
 }

@@ -429,6 +429,7 @@ static BOOL g_seeking;
 static double g_seek_pending = -1;
 static double g_seek_target = 0;
 static id g_end_observer;
+static double g_pending_rate;
 
 static void seek_now(double t);
 
@@ -478,15 +479,16 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
     g_seek_pending = -1;
     seek_now(at);
     if (wasPlaying) [g_player play];
+    if (g_pending_rate > 0) { g_player.rate = g_pending_rate; g_pending_rate = 0; }
     return 1;
 }
 
 void reel_player_play(double rate) {
-    if (!g_player) return;
+    if (!g_player) { g_pending_rate = rate > 0 ? rate : 1.0; return; }
     g_player.rate = rate > 0 ? rate : 1.0;
 }
 
-void reel_player_pause(void) { [g_player pause]; }
+void reel_player_pause(void) { g_pending_rate = 0; [g_player pause]; }
 
 uint64_t reel_player_playing(void) { return g_player && g_player.rate != 0 ? 1 : 0; }
 

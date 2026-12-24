@@ -64,7 +64,7 @@ pub struct Drag {
     pub moved: bool = false
 }
 
-@derive(Show)
+@derive(Copy, Show)
 pub enum Msg {
     Wake
     Tick
@@ -814,7 +814,12 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         return
     }
     let folder = std.path.join(s.library_root, "Exports")
-    let _ = try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { .. } => {} }
+    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
+    if !made {
+        s.export = .Failed
+        s.export_error = "Reel could not create the folder $folder."
+        return
+    }
     let base = std.path.join(folder, s.doc.dir.split("/").get_cloned(s.doc.dir.split("/").len() - 1) ?? "Reel")
     let path = if gif { "$base.gif" } else { "$base.mp4" }
     let pieces = reel.timeline.flat(s.model.pieces)

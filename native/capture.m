@@ -84,6 +84,16 @@ static NSSet<NSString *> *ignored_apps(void) {
     return set;
 }
 
+// Finder's desktop icon windows sit below normal windows. The wallpaper window (desktop level)
+// and normal Finder windows stay in the capture.
+static BOOL is_desktop_icon_window(SCWindow *w) {
+    SCRunningApplication *app = w.owningApplication;
+    if (![app.bundleIdentifier isEqualToString:@"com.apple.finder"]) return NO;
+    NSInteger layer = w.windowLayer;
+    if (layer == kCGDesktopWindowLevel) return NO;
+    return layer < kCGNormalWindowLevel || layer == kCGDesktopIconWindowLevel;
+}
+
 // Starts fetching displays and windows. Posts `sources` when `reel_sources_json` is ready, or
 // `sources-error MESSAGE`.
 void reel_sources_refresh(void) {
@@ -748,7 +758,7 @@ static uint64_t g_start_token;
 // Starts recording. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
 //    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
-//    "mic": bool, "system_audio": bool, "source_name": "..."}
+//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "..."}
 // Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
 // `rec-error MESSAGE`.
 uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
@@ -764,6 +774,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.fps = [cfg[@"fps"] intValue] ?: 60;
     rec.wantMic = [cfg[@"mic"] boolValue];
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
+    BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
     [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
     g_rec = rec;
     uint64_t start_token = ++g_start_token;
@@ -815,7 +826,15 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                 }
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
-                filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
+                if (hideDesktop) {
+                    NSMutableArray<SCWindow *> *excluded = [NSMutableArray array];
+                    for (SCWindow *w in content.windows) {
+                        if (w.owningApplication.processID == me || is_desktop_icon_window(w)) [excluded addObject:w];
+                    }
+                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingWindows:excluded];
+                } else {
+                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
+                }
                 region = disp.frame;
                 if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {
                     CGRect a = CGRectMake([rect[0] doubleValue], [rect[1] doubleValue], [rect[2] doubleValue], [rect[3] doubleValue]);

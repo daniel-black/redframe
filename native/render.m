@@ -85,6 +85,11 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic, strong) CIImage *base;  // background + shadow, rendered once
 @property(nonatomic, strong) CIImage *mask;  // rounded content mask
 @property(nonatomic, strong) NSDictionary<NSNumber *, ReelCursorSprite *> *cursors;
+// Markup (screenshots): the marks as parsed JSON, and the layers drawn from them for one source
+// size. `markOver` holds arrows, boxes, text and steps; `markHi` the highlights (multiplied).
+@property(nonatomic, strong) NSArray<NSDictionary *> *marks;
+@property(nonatomic, strong) CIImage *markOver, *markHi;
+@property(nonatomic) CGSize markSize;
 @end
 
 @implementation ReelStyle
@@ -149,6 +154,7 @@ static ReelStyle *parse_style(NSString *json) {
     s.radius = [j[@"radius"] doubleValue];
     s.shadow = [j[@"shadow"] doubleValue];
     s.blur = [j[@"blur"] doubleValue];
+    s.marks = [j[@"marks"] isKindOfClass:[NSArray class]] ? j[@"marks"] : @[];
     s.srcW = MAX([j[@"src_w"] doubleValue], 1);
     s.srcH = MAX([j[@"src_h"] doubleValue], 1);
     s.srcScale = MAX([j[@"src_scale"] doubleValue], 1);
@@ -271,11 +277,205 @@ static CIImage *ripple(CGPoint c, double r, double alpha, uint32_t color) {
 }
 
 // The finished frame for `spec`, with `src` (the recording's frame, or nil) at its size.
+// ---------------------------------------------------------------------------------------------
+// Markup
+// ---------------------------------------------------------------------------------------------
+
+// Mark kinds and colors; they match src/markup.blood.
+enum { MK_ARROW = 0, MK_RECT = 1, MK_TEXT = 2, MK_HIGHLIGHT = 3, MK_REDACT = 4, MK_STEP = 5 };
+static const uint32_t MK_COLORS[8] = {0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0x8C5CFF, 0xFFFFFF, 0x1C1C1E};
+
+static CGColorRef mk_color(uint32_t c, double a) {
+    return CGColorCreateSRGB(((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0, a);
+}
+
+// Sizes in image pixels; src/markup.blood uses the same numbers for hit testing.
+static double mk_unit(double w, double h) { return MAX(MAX(w, h) / 1000.0, 1.0); }
+static double mk_stroke(int size, double unit) { return (size == 0 ? 3.0 : size == 2 ? 8.0 : 5.0) * unit; }
+static double mk_step_r(int size, double unit) { return (size == 0 ? 11.0 : size == 2 ? 22.0 : 15.0) * unit; }
+static double mk_text_h(int size, double unit) { return (size == 0 ? 16.0 : size == 2 ? 40.0 : 26.0) * unit; }
+
+// Light text on dark colors, dark text on light ones.
+static BOOL mk_is_light(uint32_t c) {
+    double r = ((c >> 16) & 255) / 255.0, g = ((c >> 8) & 255) / 255.0, b = (c & 255) / 255.0;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6;
+}
+
+// Draws one mark into a context whose origin is the image's top left (y grows down), in pixels.
+static void mk_draw(CGContextRef g, NSDictionary *m, double W, double H) {
+    int kind = [m[@"kind"] intValue];
+    int size = [m[@"size"] intValue];
+    uint32_t col = MK_COLORS[MIN(MAX([m[@"color"] intValue], 0), 7)];
+    double unit = mk_unit(W, H);
+    double x0 = [m[@"x0"] doubleValue] * W, y0 = [m[@"y0"] doubleValue] * H;
+    double x1 = [m[@"x1"] doubleValue] * W, y1 = [m[@"y1"] doubleValue] * H;
+    double lw = mk_stroke(size, unit);
+    CGColorRef ink = mk_color(col, 1);
+    CGContextSaveGState(g);
+    // A soft shadow lifts marks off busy screenshots.
+    CGColorRef sh = mk_color(0x000000, 0.35);
+    CGContextSetShadowWithColor(g, CGSizeMake(0, -1.5 * unit), 4 * unit, sh);
+    CGColorRelease(sh);
+    CGContextSetStrokeColorWithColor(g, ink);
+    CGContextSetFillColorWithColor(g, ink);
+    CGContextSetLineCap(g, kCGLineCapRound);
+    CGContextSetLineJoin(g, kCGLineJoinRound);
+    if (kind == MK_ARROW) {
+        double dx = x1 - x0, dy = y1 - y0, len = sqrt(dx * dx + dy * dy);
+        if (len > 1) {
+            double ux = dx / len, uy = dy / len;
+            double head = MIN(lw * 4.2, len * 0.6), half = head * 0.62;
+            double bx = x1 - ux * head, by = y1 - uy * head;
+            // The shaft stops inside the head so its round cap does not poke out of the tip.
+            CGContextSetLineWidth(g, lw);
+            CGContextMoveToPoint(g, x0, y0);
+            CGContextAddLineToPoint(g, bx + ux * head * 0.3, by + uy * head * 0.3);
+            CGContextStrokePath(g);
+            CGContextMoveToPoint(g, x1, y1);
+            CGContextAddLineToPoint(g, bx - uy * half, by + ux * half);
+            CGContextAddLineToPoint(g, bx + uy * half, by - ux * half);
+            CGContextClosePath(g);
+            CGContextFillPath(g);
+        }
+    } else if (kind == MK_RECT) {
+        CGRect r = CGRectStandardize(CGRectMake(x0, y0, x1 - x0, y1 - y0));
+        CGPathRef path = CGPathCreateWithRoundedRect(r, MIN(4 * unit, r.size.width / 2), MIN(4 * unit, r.size.height / 2), NULL);
+        CGContextSetLineWidth(g, lw);
+        CGContextAddPath(g, path);
+        CGContextStrokePath(g);
+        CGPathRelease(path);
+    } else if (kind == MK_STEP) {
+        double r = mk_step_r(size, unit);
+        CGContextFillEllipseInRect(g, CGRectMake(x0 - r, y0 - r, r * 2, r * 2));
+        CGContextSetShadowWithColor(g, CGSizeZero, 0, NULL);
+        NSString *num = [NSString stringWithFormat:@"%d", MAX([m[@"n"] intValue], 1)];
+        NSFont *font = [NSFont monospacedDigitSystemFontOfSize:r * 1.15 weight:NSFontWeightBold];
+        NSColor *tc = mk_is_light(col) ? [NSColor blackColor] : [NSColor whiteColor];
+        NSAttributedString *a = [[NSAttributedString alloc] initWithString:num attributes:@{(id)kCTFontAttributeName: font, (id)kCTForegroundColorAttributeName: (id)tc.CGColor}];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)a);
+        // Center by the font's metrics: the advance width across, the cap height up and down.
+        double adv = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        // The context is flipped (y down); text needs y up, so flip it locally.
+        CGContextSaveGState(g);
+        CGContextTranslateCTM(g, x0 - adv / 2, y0 + font.capHeight / 2);
+        CGContextScaleCTM(g, 1, -1);
+        CGContextSetTextPosition(g, 0, 0);
+        CTLineDraw(line, g);
+        CGContextRestoreGState(g);
+        CFRelease(line);
+    } else if (kind == MK_TEXT) {
+        NSString *text = m[@"text"] ?: @"";
+        if (text.length) {
+            double h = mk_text_h(size, unit);
+            NSFont *font = [NSFont systemFontOfSize:h weight:NSFontWeightBold];
+            // A thin outline in the opposite tone keeps text readable on any background.
+            NSColor *edge = mk_is_light(col) ? [NSColor colorWithWhite:0 alpha:0.8] : [NSColor colorWithWhite:1 alpha:0.9];
+            NSColor *fill = [NSColor colorWithSRGBRed:((col >> 16) & 255) / 255.0 green:((col >> 8) & 255) / 255.0 blue:(col & 255) / 255.0 alpha:1];
+            NSArray *lines = [text componentsSeparatedByString:@"\n"];
+            double y = y0;
+            for (NSString *one in lines) {
+                for (int pass = 0; pass < 2; pass++) {
+                    NSDictionary *attrs = pass == 0
+                        ? @{(id)kCTFontAttributeName: font, (id)kCTForegroundColorAttributeName: (id)edge.CGColor, (id)kCTStrokeWidthAttributeName: @(9.0), (id)kCTStrokeColorAttributeName: (id)edge.CGColor}
+                        : @{(id)kCTFontAttributeName: font, (id)kCTForegroundColorAttributeName: (id)fill.CGColor};
+                    NSAttributedString *a = [[NSAttributedString alloc] initWithString:one attributes:attrs];
+                    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)a);
+                    CGContextSaveGState(g);
+                    if (pass == 1) CGContextSetShadowWithColor(g, CGSizeZero, 0, NULL);
+                    CGContextTranslateCTM(g, x0, y + h * 0.95);
+                    CGContextScaleCTM(g, 1, -1);
+                    CGContextSetTextPosition(g, 0, 0);
+                    CTLineDraw(line, g);
+                    CGContextRestoreGState(g);
+                    CFRelease(line);
+                }
+                y += h * 1.25;
+            }
+        }
+    }
+    CGContextRestoreGState(g);
+    CGColorRelease(ink);
+}
+
+// Draws marks of the kinds in `want` into a new transparent image the size of the source.
+static CIImage *mk_layer(NSArray<NSDictionary *> *marks, double W, double H, BOOL highlights) {
+    size_t w = (size_t)W, h = (size_t)H;
+    if (w < 2 || h < 2) return nil;
+    CGContextRef g = CGBitmapContextCreate(NULL, w, h, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    if (!g) return nil;
+    // Top-left origin, y down, like the marks.
+    CGContextTranslateCTM(g, 0, H);
+    CGContextScaleCTM(g, 1, -1);
+    BOOL any = NO;
+    for (NSDictionary *m in marks) {
+        int kind = [m[@"kind"] intValue];
+        if (kind == MK_REDACT) continue;
+        if ((kind == MK_HIGHLIGHT) != highlights) continue;
+        any = YES;
+        if (kind == MK_HIGHLIGHT) {
+            uint32_t col = MK_COLORS[MIN(MAX([m[@"color"] intValue], 0), 7)];
+            CGColorRef c = mk_color(col, 1);
+            CGContextSetFillColorWithColor(g, c);
+            double x0 = [m[@"x0"] doubleValue] * W, y0 = [m[@"y0"] doubleValue] * H, x1 = [m[@"x1"] doubleValue] * W, y1 = [m[@"y1"] doubleValue] * H;
+            CGContextFillRect(g, CGRectStandardize(CGRectMake(x0, y0, x1 - x0, y1 - y0)));
+            CGColorRelease(c);
+        } else {
+            mk_draw(g, m, W, H);
+        }
+    }
+    CGImageRef cg = any ? CGBitmapContextCreateImage(g) : NULL;
+    CGContextRelease(g);
+    if (!cg) return nil;
+    CIImage *img = [CIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    return img;
+}
+
+// The source with its marks: redactions pixelate the real pixels, highlights multiply, and the
+// other marks go on top. `src` is the whole image (before the crop), origin at (0, 0).
+static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
+    if (!st.marks.count || !src) return src;
+    CGRect e = src.extent;
+    double W = e.size.width, H = e.size.height;
+    if (!CGSizeEqualToSize(st.markSize, e.size)) {
+        st.markOver = mk_layer(st.marks, W, H, NO);
+        st.markHi = mk_layer(st.marks, W, H, YES);
+        st.markSize = e.size;
+    }
+    CIImage *out = src;
+    for (NSDictionary *m in st.marks) {
+        if ([m[@"kind"] intValue] != MK_REDACT) continue;
+        double x0 = [m[@"x0"] doubleValue] * W, y0 = [m[@"y0"] doubleValue] * H, x1 = [m[@"x1"] doubleValue] * W, y1 = [m[@"y1"] doubleValue] * H;
+        CGRect r = CGRectIntegral(CGRectStandardize(CGRectMake(e.origin.x + MIN(x0, x1), e.origin.y + H - MAX(y0, y1), fabs(x1 - x0), fabs(y1 - y0))));
+        if (r.size.width < 2 || r.size.height < 2) continue;
+        // Big blocks, so nothing underneath can be read back.
+        double block = MAX(MAX(W, H) / 70.0, 8.0);
+        CIFilter *px = [CIFilter filterWithName:@"CIPixellate"];
+        [px setValue:[[src imageByCroppingToRect:r] imageByClampingToExtent] forKey:kCIInputImageKey];
+        [px setValue:@(block) forKey:kCIInputScaleKey];
+        [px setValue:[CIVector vectorWithX:r.origin.x Y:r.origin.y] forKey:kCIInputCenterKey];
+        out = [[px.outputImage imageByCroppingToRect:r] imageByCompositingOverImage:out];
+    }
+    if (st.markHi) {
+        CIImage *hi = [st.markHi imageByApplyingTransform:CGAffineTransformMakeTranslation(e.origin.x, e.origin.y)];
+        CIFilter *mul = [CIFilter filterWithName:@"CIMultiplyBlendMode"];
+        [mul setValue:hi forKey:kCIInputImageKey];
+        [mul setValue:out forKey:kCIInputBackgroundImageKey];
+        out = [mul.outputImage imageByCroppingToRect:e];
+    }
+    if (st.markOver) {
+        CIImage *ov = [st.markOver imageByApplyingTransform:CGAffineTransformMakeTranslation(e.origin.x, e.origin.y)];
+        out = [ov imageByCompositingOverImage:out];
+    }
+    return out;
+}
+
 static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec) {
     double W = st.W, H = st.H;
     CGRect canvas = CGRectMake(0, 0, W, H);
     CGRect c = st.content;
     CIImage *scene = st.base;
+    src = apply_marks(st, src);
     CGRect k = st.crop;
     if (src && (k.origin.x > 0.0005 || k.origin.y > 0.0005 || k.size.width < 0.9995 || k.size.height < 0.9995)) {
         // Crop the source first (Core Image's origin is the bottom left).
@@ -586,6 +786,21 @@ uint64_t reel_preview_style(const uint8_t *p, size_t n) {
     ReelStyle *s = parse_style(reel_str(p, n));
     if (!s) return 0;
     g_preview_style = s;
+    return 1;
+    }
+}
+
+// Sets the preview's marks (a JSON array, as in the style's "marks"), without rebuilding the
+// rest of the look, so dragging a mark stays smooth. Returns 1 on success.
+uint64_t reel_preview_marks(const uint8_t *p, size_t n) {
+    @autoreleasepool {
+    if (!g_preview_style) return 0;
+    NSData *d = [reel_str(p, n) dataUsingEncoding:NSUTF8StringEncoding];
+    id marks = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    g_preview_style.marks = [marks isKindOfClass:[NSArray class]] ? marks : @[];
+    g_preview_style.markOver = nil;
+    g_preview_style.markHi = nil;
+    g_preview_style.markSize = CGSizeZero;
     return 1;
     }
 }

@@ -183,6 +183,10 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline") })
         1
     }
+    fn preview_marks(json: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_marks ${std.text.from_utf8_lossy(json)}") })
+        1
+    }
     fn preview_style(json: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_style ${std.text.from_utf8_lossy(json)}") })
         1

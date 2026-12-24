@@ -122,6 +122,8 @@ pub struct Project {
     pub auto_zoomed: bool = false
     /// The part of the source to show (screenshots; the whole image by default).
     pub crop: reel.crop.Crop = reel.crop.Crop {}
+    /// Markup on a screenshot, in fractions of the full image (before the crop).
+    pub marks: Vec<reel.markup.Mark> = []
 }
 
 /// The source size in pixels after the crop.
@@ -260,6 +262,7 @@ pub struct RenderStyle {
     /// Largest ripple radius in canvas pixels.
     pub ripple_size: f64
     pub blur: f64
+    pub marks: Vec<reel.markup.Mark>
 }
 
 pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
@@ -301,6 +304,7 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         // About a fingertip on the recording, grown with the cursor size.
         ripple_size: content_px_w / reel.math.max(sw.to_f64(), 1.0) * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
         blur: p.cursor.blur
+        marks: p.marks.clone()
     }
 }
 

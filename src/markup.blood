@@ -1,0 +1,332 @@
+/// Markup on screenshots: arrows, boxes, text, highlights, redactions and numbered steps.
+///
+/// Each mark is stored in the project in fractions of the full image (before the crop), so it
+/// stays on the same pixels when the crop or the framing changes. The native renderer draws the
+/// marks onto the image before it crops and frames it.
+namespace reel.markup
+
+/// What a mark is.
+pub const ARROW: u64 = 0
+pub const RECT: u64 = 1
+pub const TEXT: u64 = 2
+pub const HIGHLIGHT: u64 = 3
+pub const REDACT: u64 = 4
+pub const STEP: u64 = 5
+
+/// The tools: Select plus one per kind of mark.
+pub const TOOL_SELECT: u64 = 99
+
+/// One mark. For an arrow, (x0, y0) is the tail and (x1, y1) the tip. For the others the two
+/// points are opposite corners (a step and a text use only the first point).
+@derive(Show, Eq, std.Json)
+pub struct Mark {
+    pub kind: u64 = 0
+    pub x0: f64 = 0.0
+    pub y0: f64 = 0.0
+    pub x1: f64 = 0.0
+    pub y1: f64 = 0.0
+    /// Index into `COLORS`.
+    pub color: u64 = 0
+    /// 0 small, 1 medium, 2 large.
+    pub size: u64 = 1
+    pub text: str = ""
+    /// The number on a step.
+    pub n: u64 = 0
+}
+
+/// The colors a mark can have. Red first: arrows and boxes are usually red.
+pub const COLORS: [u32; 8] = [0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0x8C5CFF, 0xFFFFFF, 0x1C1C1E]
+pub const COLOR_NAMES: [str; 8] = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "White", "Black"]
+
+/// The default color for a new mark of `kind`: highlights are yellow, redactions black.
+pub fn default_color(kind: u64, chosen: u64) -> u64 {
+    if kind == HIGHLIGHT { 2 } else if kind == REDACT { 7 } else { chosen }
+}
+
+pub fn tool_symbol(tool: u64) -> str {
+    match tool {
+        0 => "arrow.up.right"
+        1 => "rectangle"
+        2 => "textformat"
+        3 => "highlighter"
+        4 => "eye.slash"
+        5 => "1.circle"
+        _ => "cursorarrow"
+    }
+}
+
+pub fn tool_name(tool: u64) -> str {
+    match tool {
+        0 => "Arrow"
+        1 => "Box"
+        2 => "Text"
+        3 => "Highlight"
+        4 => "Redact"
+        5 => "Step"
+        _ => "Select"
+    }
+}
+
+/// The tools in toolbar order.
+pub const TOOLS: [u64; 7] = [99, 0, 1, 2, 3, 4, 5]
+
+/// The keyboard key for each tool, like other editors: V select, A arrow, R box, T text,
+/// H highlight, B redact (blur), N numbered step.
+pub fn tool_key(tool: u64) -> str {
+    match tool {
+        0 => "A"
+        1 => "R"
+        2 => "T"
+        3 => "H"
+        4 => "B"
+        5 => "N"
+        _ => "V"
+    }
+}
+
+/// The next step number: one more than the highest so far.
+pub fn next_step(marks: Vec<Mark>) -> u64 {
+    let n: u64 = 0
+    for m in marks { if m.kind == STEP && m.n > n { n = m.n } }
+    n + 1
+}
+
+/// A mark made by dragging from (ax, ay) to (bx, by). Text and steps use the start point only.
+pub fn made(kind: u64, ax: f64, ay: f64, bx: f64, by: f64, color: u64, size: u64, n: u64) -> Mark {
+    Mark { kind, x0: ax, y0: ay, x1: bx, y1: by, color: default_color(kind, color), size, text: if kind == TEXT { "Text" } else { "" }, n }
+}
+
+/// True when a mark made by a drag of this length should be kept. A box needs some area; an
+/// arrow some length. A click (no drag) makes a step or a text.
+pub fn worth_keeping(m: Mark, px_w: f64, px_h: f64) -> bool {
+    if m.kind == STEP || m.kind == TEXT { return true }
+    let dx = (m.x1 - m.x0) * px_w
+    let dy = (m.y1 - m.y0) * px_h
+    if m.kind == ARROW { return dx * dx + dy * dy >= 12.0 * 12.0 }
+    dx.abs() >= 6.0 && dy.abs() >= 6.0
+}
+
+/// The size of a step circle's radius and a text's height, in image pixels, for the image's
+/// pixel size. The native renderer uses the same numbers.
+pub fn step_radius(m: Mark, px_w: f64, px_h: f64) -> f64 {
+    let unit = reel.math.max(px_w, px_h) / 1000.0
+    let k = if m.size == 0 { 11.0 } else if m.size == 2 { 22.0 } else { 15.0 }
+    k * reel.math.max(unit, 1.0)
+}
+
+pub fn text_height(m: Mark, px_w: f64, px_h: f64) -> f64 {
+    let unit = reel.math.max(px_w, px_h) / 1000.0
+    let k = if m.size == 0 { 16.0 } else if m.size == 2 { 40.0 } else { 26.0 }
+    k * reel.math.max(unit, 1.0)
+}
+
+/// A rough text width in image pixels (bold system font: about 0.6 of the height per character).
+pub fn text_width(m: Mark, px_w: f64, px_h: f64) -> f64 {
+    let n = reel.math.max(m.text.len().to_f64(), 1.0)
+    n * text_height(m, px_w, px_h) * 0.6
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hit testing, in image pixels
+// ---------------------------------------------------------------------------------------------
+
+priv fn seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    let t = if l2 <= 0.0 { 0.0 } else { reel.math.clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0.0, 1.0) }
+    let cx = ax + t * dx - px
+    let cy = ay + t * dy - py
+    std.f64.sqrt(cx * cx + cy * cy)
+}
+
+/// True when the point (x, y) (fractions of the image) touches mark `m`. `tol` is in image pixels.
+pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> bool {
+    let px = x * px_w
+    let py = y * px_h
+    let ax = m.x0 * px_w
+    let ay = m.y0 * px_h
+    let bx = m.x1 * px_w
+    let by = m.y1 * px_h
+    if m.kind == ARROW { return seg_dist(px, py, ax, ay, bx, by) <= tol }
+    if m.kind == STEP {
+        let r = step_radius(m, px_w, px_h) + tol
+        let dx = px - ax
+        let dy = py - ay
+        return dx * dx + dy * dy <= r * r
+    }
+    if m.kind == TEXT {
+        let w = text_width(m, px_w, px_h)
+        let h = text_height(m, px_w, px_h)
+        return px >= ax - tol && px <= ax + w + tol && py >= ay - tol && py <= ay + h * 1.25 + tol
+    }
+    let l = reel.math.min(ax, bx)
+    let r = reel.math.max(ax, bx)
+    let t = reel.math.min(ay, by)
+    let b = reel.math.max(ay, by)
+    let inside = px >= l - tol && px <= r + tol && py >= t - tol && py <= b + tol
+    if !inside { return false }
+    // A box is picked by its outline; filled marks anywhere inside.
+    if m.kind == RECT {
+        let near_edge = (px - l).abs() <= tol || (px - r).abs() <= tol || (py - t).abs() <= tol || (py - b).abs() <= tol
+        return near_edge
+    }
+    true
+}
+
+/// The topmost mark at (x, y), if any.
+pub fn hit_index(marks: Vec<Mark>, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> Option<u64> {
+    let i = marks.len()
+    while i > 0 {
+        i -= 1
+        if hits(marks[i], x, y, px_w, px_h, tol) { return .Some(i) }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------------------------
+// Handles: what a drag on a selected mark changes
+// ---------------------------------------------------------------------------------------------
+
+/// The whole mark moves.
+pub const GRAB_MOVE: u64 = 0
+/// The first point (tail, or a corner).
+pub const GRAB_P0: u64 = 1
+/// The second point (tip, or the opposite corner).
+pub const GRAB_P1: u64 = 2
+/// The other two corners of a box: (x1, y0) and (x0, y1).
+pub const GRAB_X1Y0: u64 = 3
+pub const GRAB_X0Y1: u64 = 4
+
+/// True when the mark has resize handles (text and steps only move).
+pub fn has_handles(m: Mark) -> bool { m.kind != TEXT && m.kind != STEP }
+
+/// The handle points of a mark, as (grab, x, y) in fractions of the image.
+pub fn handles(m: Mark) -> Vec<(u64, f64, f64)> {
+    let out: Vec<(u64, f64, f64)> = []
+    if !has_handles(m) { return out }
+    out.push((GRAB_P0, m.x0, m.y0))
+    out.push((GRAB_P1, m.x1, m.y1))
+    if m.kind != ARROW {
+        out.push((GRAB_X1Y0, m.x1, m.y0))
+        out.push((GRAB_X0Y1, m.x0, m.y1))
+    }
+    out
+}
+
+/// Which handle of `m` is at (x, y), or GRAB_MOVE. `tol` is in image pixels.
+pub fn grab_at(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> u64 {
+    for (g, hx, hy) in handles(m) {
+        let dx = (x - hx) * px_w
+        let dy = (y - hy) * px_h
+        if dx * dx + dy * dy <= tol * tol { return g }
+    }
+    GRAB_MOVE
+}
+
+/// The mark after dragging `grab` by (dx, dy) (fractions of the image) from where it was at the
+/// start of the drag. Moves keep the mark inside the image.
+pub fn dragged(start: Mark, grab: u64, dx: f64, dy: f64) -> Mark {
+    let m = start.clone()
+    if grab == GRAB_MOVE {
+        let lo_x = reel.math.min(start.x0, start.x1)
+        let hi_x = reel.math.max(start.x0, start.x1)
+        let lo_y = reel.math.min(start.y0, start.y1)
+        let hi_y = reel.math.max(start.y0, start.y1)
+        let mx = reel.math.clamp(dx, -lo_x, 1.0 - hi_x)
+        let my = reel.math.clamp(dy, -lo_y, 1.0 - hi_y)
+        m.x0 = start.x0 + mx
+        m.x1 = start.x1 + mx
+        m.y0 = start.y0 + my
+        m.y1 = start.y1 + my
+        return m
+    }
+    if grab == GRAB_P0 || grab == GRAB_X0Y1 { m.x0 = clamp01(start.x0 + dx) }
+    if grab == GRAB_P1 || grab == GRAB_X1Y0 { m.x1 = clamp01(start.x1 + dx) }
+    if grab == GRAB_P0 || grab == GRAB_X1Y0 { m.y0 = clamp01(start.y0 + dy) }
+    if grab == GRAB_P1 || grab == GRAB_X0Y1 { m.y1 = clamp01(start.y1 + dy) }
+    m
+}
+
+priv fn clamp01(x: f64) -> f64 { reel.math.clamp(x, 0.0, 1.0) }
+
+// ---------------------------------------------------------------------------------------------
+// Mapping between the preview and the image
+// ---------------------------------------------------------------------------------------------
+
+/// Where the image shows in the preview: the content box (fractions of the canvas) and the crop
+/// (fractions of the image). A point on the canvas maps to the image through both.
+@derive(Copy, Show)
+pub struct View {
+    pub cx: f64 = 0.0
+    pub cy: f64 = 0.0
+    pub cw: f64 = 1.0
+    pub ch: f64 = 1.0
+    pub kx: f64 = 0.0
+    pub ky: f64 = 0.0
+    pub kw: f64 = 1.0
+    pub kh: f64 = 1.0
+}
+
+/// A canvas point (fractions) to an image point (fractions of the full image).
+pub fn View.to_image(v: View, x: f64, y: f64) -> (f64, f64) {
+    let u = (x - v.cx) / reel.math.max(v.cw, 0.0001)
+    let w = (y - v.cy) / reel.math.max(v.ch, 0.0001)
+    (v.kx + u * v.kw, v.ky + w * v.kh)
+}
+
+/// An image point (fractions) to a canvas point (fractions).
+pub fn View.to_canvas(v: View, x: f64, y: f64) -> (f64, f64) {
+    let u = (x - v.kx) / reel.math.max(v.kw, 0.0001)
+    let w = (y - v.ky) / reel.math.max(v.kh, 0.0001)
+    (v.cx + u * v.cw, v.cy + w * v.ch)
+}
+
+test "a canvas point maps to the image and back" {
+    let v = View { cx: 0.1, cy: 0.1, cw: 0.8, ch: 0.8, kx: 0.25, ky: 0.0, kw: 0.5, kh: 1.0 }
+    let (ix, iy) = v.to_image(0.5, 0.5)
+    assert (ix - 0.5).abs() < 1e-9 && (iy - 0.5).abs() < 1e-9
+    let (cx, cy) = v.to_canvas(ix, iy)
+    assert (cx - 0.5).abs() < 1e-9 && (cy - 0.5).abs() < 1e-9
+    // The content's top-left corner is the crop's top-left corner.
+    let (ax, ay) = v.to_image(0.1, 0.1)
+    assert (ax - 0.25).abs() < 1e-9 && ay.abs() < 1e-9
+}
+
+test "hit testing finds the topmost mark; a box is picked by its outline" {
+    let marks: Vec<Mark> = []
+    marks.push(Mark { kind: RECT, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 })
+    marks.push(Mark { kind: ARROW, x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 })
+    // On the arrow's line, inside the box: the arrow (on top) wins.
+    assert hit_index(marks, 0.3, 0.3, 1000.0, 1000.0, 6.0) == .Some(1)
+    // Inside the box but away from its outline and the arrow: nothing.
+    assert hit_index(marks, 0.2, 0.4, 1000.0, 1000.0, 6.0) is .None
+    // On the box's left edge.
+    assert hit_index(marks, 0.1, 0.3, 1000.0, 1000.0, 6.0) == .Some(0)
+    // A highlight is picked anywhere inside.
+    let hl: Vec<Mark> = [Mark { kind: HIGHLIGHT, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 }]
+    assert hit_index(hl, 0.3, 0.3, 1000.0, 1000.0, 6.0) == .Some(0)
+}
+
+test "steps count up; tiny drags are dropped" {
+    let marks: Vec<Mark> = []
+    assert next_step(marks) == 1
+    marks.push(Mark { kind: STEP, n: 1 })
+    marks.push(Mark { kind: STEP, n: 4 })
+    assert next_step(marks) == 5
+    assert !worth_keeping(made(ARROW, 0.5, 0.5, 0.501, 0.501, 0, 1, 0), 1000.0, 1000.0)
+    assert worth_keeping(made(ARROW, 0.1, 0.1, 0.3, 0.3, 0, 1, 0), 1000.0, 1000.0)
+    assert worth_keeping(made(STEP, 0.5, 0.5, 0.5, 0.5, 0, 1, 1), 1000.0, 1000.0)
+    assert made(HIGHLIGHT, 0.0, 0.0, 0.1, 0.1, 0, 1, 0).color == 2
+    assert made(TEXT, 0.0, 0.0, 0.0, 0.0, 4, 1, 0).text == "Text"
+}
+
+test "dragging a handle resizes; dragging the body moves and stays inside" {
+    let m = Mark { kind: RECT, x0: 0.2, y0: 0.2, x1: 0.6, y1: 0.6 }
+    assert grab_at(m, 0.6, 0.2, 1000.0, 1000.0, 8.0) == GRAB_X1Y0
+    assert grab_at(m, 0.4, 0.4, 1000.0, 1000.0, 8.0) == GRAB_MOVE
+    let r = dragged(m, GRAB_X1Y0, 0.1, -0.1)
+    assert (r.x1 - 0.7).abs() < 1e-9 && (r.y0 - 0.1).abs() < 1e-9 && r.x0 == 0.2 && r.y1 == 0.6
+    let mv = dragged(m, GRAB_MOVE, 0.9, 0.0)
+    assert (mv.x1 - 1.0).abs() < 1e-9 && (mv.x0 - 0.6).abs() < 1e-9
+}

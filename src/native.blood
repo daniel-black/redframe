@@ -55,6 +55,7 @@ pub extern service NativeSys {
     fn media_open(path: [u8], mut info: [f64]) -> u64 = "reel_media_open"
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 = "reel_preview_timeline"
     fn preview_style(json: [u8]) -> u64 = "reel_preview_style"
+    fn preview_marks(json: [u8]) -> u64 = "reel_preview_marks"
     fn preview_render(t: f64, spec: [f64]) -> u64 = "reel_preview_render"
     fn preview_ready() -> u64 = "reel_preview_ready"
     fn player_play(rate: f64) = "reel_player_play"
@@ -124,6 +125,7 @@ pub service Native {
     fn media_open(path: [u8], mut info: [f64]) -> u64
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64
     fn preview_style(json: [u8]) -> u64
+    fn preview_marks(json: [u8]) -> u64
     fn preview_render(t: f64, spec: [f64]) -> u64
     fn preview_ready() -> u64
     fn player_play(rate: f64)
@@ -189,6 +191,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn media_open(path: [u8], mut info: [f64]) -> u64 { NativeSys.media_open(path, mut info) }
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 { NativeSys.preview_timeline(pieces, system_volume, mic_volume, at) }
     fn preview_style(json: [u8]) -> u64 { NativeSys.preview_style(json) }
+    fn preview_marks(json: [u8]) -> u64 { NativeSys.preview_marks(json) }
     fn preview_render(t: f64, spec: [f64]) -> u64 { NativeSys.preview_render(t, spec) }
     fn preview_ready() -> u64 { NativeSys.preview_ready() }
     fn player_play(rate: f64) { NativeSys.player_play(rate) }

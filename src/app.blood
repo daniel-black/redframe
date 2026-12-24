@@ -334,6 +334,8 @@ pub struct State {
     pub preview_bound: bool = false
     pub style_key: str = ""
     pub timeline_key: str = ""
+    /// The marks last sent to the preview (JSON).
+    pub marks_key: str = ""
     pub dirty: bool = false
     pub save_at: f64 = 0.0
     pub undo: Vec<str> = []
@@ -922,6 +924,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.redo = []
     s.style_key = ""
     s.timeline_key = ""
+    s.marks_key = ""
     s.preview_dirty = true
     s.preview_bound = false
     s.hot = 90
@@ -1561,9 +1564,20 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     let k = s.ed_scale
     let w = reel.project.even((pw * k).to_f64())
     let h = reel.project.even((ph * k).to_f64())
-    let style = std.json.encode(reel.project.render_style(s.preview_project(), s.doc.rec.meta, s.doc.dir, w, h))
+    // Marks go separately: a new style rebuilds the background layer, which is too slow to
+    // redo on every step of a mark drag.
+    let pp = s.preview_project()
+    let marks = std.json.encode(pp.marks)
+    pp.marks = []
+    let style = std.json.encode(reel.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h))
     if !(style == s.style_key) {
         if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
+        // A new style starts with no marks.
+        s.marks_key = "[]"
+        s.hot = std.num.max<u64>(s.hot, 4)
+    }
+    if !(marks == s.marks_key) {
+        if reel.native.Native.preview_marks(bytes(marks)) == 1 { s.marks_key = marks }
         s.hot = std.num.max<u64>(s.hot, 4)
     }
     if s.is_still() { return }

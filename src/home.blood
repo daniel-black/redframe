@@ -20,8 +20,8 @@ priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8
 priv fn mode_card(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, move msg: reel.app.Msg) {
     let st = v.style(ui.Style {
         radius: 10.0, border_w: 1.0
-        bg: .Some(reel.theme.c(if on { 0x231D3D } else { reel.theme.RAISED }))
-        hover_bg: .Some(reel.theme.c(if on { 0x2A2349 } else { reel.theme.CONTROL }))
+        bg: .Some(reel.theme.c(if on { 0x261D3D } else { reel.theme.RAISED }))
+        hover_bg: .Some(reel.theme.c(if on { 0x2E2349 } else { reel.theme.CONTROL }))
         border: .Some(reel.theme.c(if on { reel.theme.ACCENT } else { reel.theme.LINE_SOFT }))
         color: .Some(reel.theme.c(if on { 0xFFFFFF } else { reel.theme.TEXT2 }))
     })
@@ -37,8 +37,8 @@ priv fn mode_card(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: st
 priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: str, detail: str, on: bool, move msg: reel.app.Msg) {
     let st = v.style(ui.Style {
         radius: 7.0
-        bg: if on { .Some(reel.theme.c(0x2A2349)) } else { .None }
-        hover_bg: .Some(reel.theme.c(if on { 0x2F2752 } else { reel.theme.CONTROL }))
+        bg: if on { .Some(reel.theme.c(0x2E2349)) } else { .None }
+        hover_bg: .Some(reel.theme.c(if on { 0x332752 } else { reel.theme.CONTROL }))
         color: .Some(reel.theme.c(if on { reel.theme.ACCENT_HOVER } else { reel.theme.TEXT3 }))
     })
     let cg2 = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) })

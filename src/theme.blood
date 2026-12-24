@@ -1,5 +1,6 @@
 /// Bloodshot's look: one dark palette and the text sizes every window shares. The grays carry a
-/// faint wine tint (hue 345°, low saturation) that echoes the icon; the accent stays purple.
+/// faint wine tint (hue 345°, low saturation) that echoes the icon; the accent is a warm violet,
+/// kept apart from red, which means recording, the playhead and danger (Trash, Cut).
 namespace reel.theme
 
 pub const BG: u32 = 0x110D0E
@@ -13,9 +14,9 @@ pub const LINE_SOFT: u32 = 0x261F21
 pub const TEXT: u32 = 0xF0EDEE
 pub const TEXT2: u32 = 0xACA4A6
 pub const TEXT3: u32 = 0x95898C
-pub const ACCENT: u32 = 0x7C5CFF
-pub const ACCENT_HOVER: u32 = 0x8E72FF
-pub const ACCENT_PRESS: u32 = 0x6A4AEB
+pub const ACCENT: u32 = 0x8C5CFF
+pub const ACCENT_HOVER: u32 = 0x9C72FF
+pub const ACCENT_PRESS: u32 = 0x7A4AEB
 pub const RECORD: u32 = 0xFF3B30
 pub const RECORD_HOVER: u32 = 0xFF5247
 pub const RECORD_PRESS: u32 = 0xE0322A
@@ -27,12 +28,12 @@ pub const CLIP: u32 = 0x2F5FD0
 pub const CLIP_EDGE: u32 = 0x5B8CFF
 pub const CUT: u32 = 0x2A1416
 pub const CUT_EDGE: u32 = 0xC2414B
-pub const ZOOM: u32 = 0x5B45C9
-pub const ZOOM_SEL: u32 = 0x8E76FF
+pub const ZOOM: u32 = 0x6845C9
+pub const ZOOM_SEL: u32 = 0x9C76FF
 pub const SPEED: u32 = 0xB86B1F
 pub const SPEED_SEL: u32 = 0xF2A03D
 pub const PLAYHEAD: u32 = 0xFF453A
-pub const SELECT: u32 = 0x7C5CFF
+pub const SELECT: u32 = 0x8C5CFF
 
 pub fn c(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
 

@@ -35,3 +35,6 @@ enum {
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.
 void reel_still_close(void);
+
+// Drops cached library thumbnails for a file or folder that left the library (render.m).
+void reel_thumbs_forget_prefix(NSString *prefix);

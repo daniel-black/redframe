@@ -411,6 +411,10 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     return b;
 }
 
+// The preview's current item output and its last decoded source frame.
+static AVPlayerItemVideoOutput *g_output;
+static CVPixelBufferRef g_last_src;
+
 // Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
 // the number of audio tracks.
 uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
@@ -420,6 +424,8 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
     AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!v) return 0;
     reel_still_close();
+    if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
+    g_output = nil;
     g_asset = asset;
     g_asset_path = path;
     if (info && info_n >= 4) {
@@ -437,14 +443,13 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
 // ---------------------------------------------------------------------------------------------
 
 static AVPlayer *g_player;
-static AVPlayerItemVideoOutput *g_output;
 static ReelStyle *g_preview_style;
-static CVPixelBufferRef g_last_src;
 static CVPixelBufferPoolRef g_pool;
 static size_t g_pool_w, g_pool_h;
 static BOOL g_seeking;
 static double g_seek_pending = -1;
 static double g_seek_target = 0;
+static uint64_t g_seek_gen;
 static id g_end_observer;
 static double g_pending_rate;
 
@@ -464,8 +469,14 @@ static void seek_done(void) {
 static void seek_now(double t) {
     g_seeking = YES;
     g_seek_target = t;
+    uint64_t gen = ++g_seek_gen;
     [g_player seekToTime:CMTimeMakeWithSeconds(t, 600000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
-        dispatch_async(dispatch_get_main_queue(), ^{ seek_done(); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // Ignore a completion from an older seek: a newer one is in flight. The current seek
+            // clears the flag even when cancelled, so the preview never stays stuck.
+            if (gen != g_seek_gen) return;
+            seek_done();
+        });
     }];
 }
 
@@ -755,8 +766,10 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             double end = (double)count / fps;
             __block CVPixelBufferRef cur = NULL;
             __block CMSampleBufferRef next = [vout copyNextSampleBuffer];
+            __block _Atomic(bool) aborted = false;
             // Advances the source to the newest frame at or before output time `t`.
             void (^advance)(double) = ^(double t) {
+                if (atomic_load(&aborted)) return;
                 while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
                     CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
                     if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
@@ -766,21 +779,36 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             };
             __block BOOL ok = YES;
             if (format == 1) {
+                // Cap the GIF at 600 frames by keeping every `step`-th frame; each frame then
+                // lasts `step` output frames, so the total duration stays the same.
+                size_t step = count > 600 ? (count + 599) / 600 : 1;
+                size_t gifCount = (count + step - 1) / step;
                 CGImageDestinationRef dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
-                    (__bridge CFStringRef)UTTypeGIF.identifier, count, NULL);
+                    (__bridge CFStringRef)UTTypeGIF.identifier, gifCount, NULL);
                 if (!dest) { export_fail(path, @"cannot create the GIF file"); return; }
                 CGImageDestinationSetProperties(dest, (__bridge CFDictionaryRef)@{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFLoopCount: @0}});
-                NSDictionary *frameProps = @{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFDelayTime: @(1.0 / fps),
-                    (id)kCGImagePropertyGIFUnclampedDelayTime: @(1.0 / fps)}};
-                for (size_t i = 0; i < count && ok; i++) {
+                double exactT = 0, delayErr = 0;
+                for (size_t i = 0; i < gifCount && ok; i++) {
                     if (atomic_load(&g_export_cancel)) { ok = NO; break; }
-                    advance((double)i / fps);
+                    size_t fi = i * step;
+                    double frameEnd = (double)MIN(fi + step, count) / fps;
+                    double exact = frameEnd - exactT;
+                    exactT = frameEnd;
+                    // Round delays to centiseconds, carrying the error into the next frame.
+                    double cs = exact * 100.0 + delayErr;
+                    double used = floor(cs + 0.5);
+                    if (used < 1) used = 1;
+                    delayErr = cs - used;
+                    double delay = used / 100.0;
+                    NSDictionary *frameProps = @{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFDelayTime: @(delay),
+                        (id)kCGImagePropertyGIFUnclampedDelayTime: @(delay)}};
+                    advance((double)fi / fps);
                     @autoreleasepool {
-                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
+                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + fi * SPEC_LEN);
                         CGImageRef cg = [ctx() createCGImage:img fromRect:CGRectMake(0, 0, W, H) format:kCIFormatRGBA8 colorSpace:srgb()];
                         if (cg) { CGImageDestinationAddImage(dest, cg, (__bridge CFDictionaryRef)frameProps); CGImageRelease(cg); }
                     }
-                    atomic_store(&g_export_progress, (double)(i + 1) / MAX(count, 1));
+                    atomic_store(&g_export_progress, (double)(i + 1) / MAX(gifCount, 1));
                 }
                 if (ok && !CGImageDestinationFinalize(dest)) ok = NO;
                 CFRelease(dest);
@@ -816,7 +844,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 __block BOOL vdone = NO;
                 [vin requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.video", DISPATCH_QUEUE_SERIAL) usingBlock:^{
                     while (!vdone && vin.readyForMoreMediaData) {
-                        BOOL stop = i >= count || atomic_load(&g_export_cancel) || writer.status == AVAssetWriterStatusFailed;
+                        BOOL stop = i >= count || atomic_load(&g_export_cancel) || atomic_load(&aborted) || writer.status == AVAssetWriterStatusFailed;
                         if (!stop) {
                             @autoreleasepool {
                                 advance((double)i / fps);
@@ -848,6 +876,12 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                     __block BOOL adone = NO;
                     [ain requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.audio", DISPATCH_QUEUE_SERIAL) usingBlock:^{
                         while (!adone && ain.readyForMoreMediaData) {
+                            if (atomic_load(&aborted)) {
+                                adone = YES;
+                                [ain markAsFinished];
+                                dispatch_group_leave(group);
+                                break;
+                            }
                             CMSampleBufferRef buf = atomic_load(&g_export_cancel) ? NULL : [aout copyNextSampleBuffer];
                             BOOL past = buf && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buf)) >= end;
                             if (buf && !past) {
@@ -862,24 +896,48 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                         }
                     }];
                 }
-                dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+                // Wait in short slices so a failed writer/reader or a cancel is noticed promptly
+                // instead of waiting forever for the input blocks.
+                BOOL groupAborted = NO;
+                for (;;) {
+                    BOOL stop = atomic_load(&g_export_cancel) || writer.status == AVAssetWriterStatusFailed ||
+                        vreader.status == AVAssetReaderStatusFailed || (areader && areader.status == AVAssetReaderStatusFailed);
+                    if (stop) { groupAborted = YES; break; }
+                    if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC))) == 0) break;
+                }
+                if (groupAborted) {
+                    ok = NO;
+                    atomic_store(&aborted, true);
+                    [writer cancelWriting];
+                    [vreader cancelReading];
+                    [areader cancelReading];
+                    for (int n = 0; n < 20 && dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC))) != 0; n++) {}
+                }
                 RLOG("inputs done ok=%d frames=%zu/%zu status=%ld", ok, i, count, (long)writer.status);
-                if (ok && !atomic_load(&g_export_cancel) && writer.status != AVAssetWriterStatusFailed) {
+                if (!groupAborted && ok && !atomic_load(&g_export_cancel) && writer.status != AVAssetWriterStatusFailed) {
                     [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(end, 600000)];
                     dispatch_semaphore_t done = dispatch_semaphore_create(0);
                     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
-                    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+                    for (;;) {
+                        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC))) == 0) break;
+                        if (atomic_load(&g_export_cancel) || writer.status == AVAssetWriterStatusFailed) {
+                            [writer cancelWriting];
+                            break;
+                        }
+                    }
                     if (writer.status != AVAssetWriterStatusCompleted) ok = NO;
                 } else {
                     ok = NO;
-                    [writer cancelWriting];
+                    if (!groupAborted) [writer cancelWriting];
                 }
                 if (!ok && !atomic_load(&g_export_cancel)) {
                     if (next) CFRelease(next);
                     if (cur) CVPixelBufferRelease(cur);
                     [vreader cancelReading];
                     [areader cancelReading];
-                    export_fail(path, writer.error.localizedDescription ?: @"the video could not be saved");
+                    NSString *why = writer.error.localizedDescription ?: vreader.error.localizedDescription
+                        ?: areader.error.localizedDescription ?: @"the video could not be saved";
+                    export_fail(path, why);
                     return;
                 }
             }
@@ -937,6 +995,27 @@ uint64_t reel_image_rgba(const uint8_t *p, size_t n, uint64_t max_w, uint64_t ma
 // ---------------------------------------------------------------------------------------------
 
 static NSMutableDictionary<NSString *, id> *g_thumbs;
+static NSMutableArray<NSString *> *g_thumb_order;
+static const NSUInteger REEL_THUMB_MAX = 200;
+
+// Drops cached thumbnails for `prefix` (a trashed file or folder path).
+void reel_thumbs_forget_prefix(NSString *prefix) {
+    if (!prefix.length || !g_thumbs) return;
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ reel_thumbs_forget_prefix(prefix); });
+        return;
+    }
+    NSString *dirPrefix = [prefix hasSuffix:@"/"] ? prefix : [prefix stringByAppendingString:@"/"];
+    NSString *filePrefix = [prefix stringByAppendingString:@"|"];
+    NSMutableArray<NSString *> *drop = [NSMutableArray array];
+    for (NSString *key in g_thumbs) {
+        if ([key hasPrefix:dirPrefix] || [key hasPrefix:filePrefix] || [key isEqualToString:prefix]) [drop addObject:key];
+    }
+    for (NSString *key in drop) {
+        [g_thumbs removeObjectForKey:key];
+        [g_thumb_order removeObject:key];
+    }
+}
 
 // A BGRA CVPixelBufferRef of the image at `path`, filled to `w` x `h` pixels (cropped to keep
 // its shape). Cached per path; Reel keeps it alive. 0 when the file cannot be read.
@@ -944,9 +1023,17 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
     NSString *path = reel_str(p, n);
     NSString *key = [NSString stringWithFormat:@"%@|%llux%llu", path, w, h];
-    if (!g_thumbs) g_thumbs = [NSMutableDictionary dictionary];
+    if (!g_thumbs) {
+        g_thumbs = [NSMutableDictionary dictionary];
+        g_thumb_order = [NSMutableArray array];
+    }
     id known = g_thumbs[key];
-    if (known) return (uint64_t)(uintptr_t)(__bridge void *)known;
+    if (known) {
+        // Most recently used goes to the end of the eviction order.
+        [g_thumb_order removeObject:key];
+        [g_thumb_order addObject:key];
+        return (uint64_t)(uintptr_t)(__bridge void *)known;
+    }
     CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
     if (!img || w == 0 || h == 0) return 0;
     CGRect e = img.extent;
@@ -961,6 +1048,13 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, w, h) colorSpace:srgb()];
     id obj = (__bridge_transfer id)pb;
     g_thumbs[key] = obj;
+    [g_thumb_order addObject:key];
+    while (g_thumb_order.count > REEL_THUMB_MAX) {
+        NSString *old = g_thumb_order.firstObject;
+        if ([old isEqualToString:key]) break;
+        [g_thumb_order removeObjectAtIndex:0];
+        [g_thumbs removeObjectForKey:old];
+    }
     return (uint64_t)(uintptr_t)(__bridge void *)obj;
     }
 }

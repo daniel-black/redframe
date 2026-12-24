@@ -20,7 +20,7 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
         reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
-        reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Tab { i: reel.app.TAB_EXPORT })
+        reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
     }
 }
 

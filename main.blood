@@ -46,7 +46,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         })
     }
     if fd >= 0 { sh.fd(fd, .Wake) }
-    if recording || s.has_doc || s.phase == .PickingArea {
+    // Tick only while something moves; an idle window costs nothing.
+    if s.needs_tick() {
         sh.every("tick", std.time.millis(16), .Tick)
     }
 }
@@ -90,6 +91,7 @@ pub fn main() -> u8 {
                 }
             } else if !r.is_open(.Editor) {
                 s.preview_bound = false
+                s.preview_dirty = true
             }
             // Library thumbnails.
             if r.is_open(.Home) && s.thumbs_dirty {

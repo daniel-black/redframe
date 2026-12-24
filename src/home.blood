@@ -466,7 +466,8 @@ priv fn search_bar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                         text(mut v, "t", "Search", 12.5, ui.FACE_REGULAR, reel.theme.TEXT3)
                     }
                 }
-                let fst = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT)), font: reel.theme.font(12.5) })
+                // The field paints its own fill: match the row's, or its edge shows as a strip.
+                let fst = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), color: .Some(reel.theme.c(reel.theme.TEXT)), font: reel.theme.font(12.5) })
                 v.field("f", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, font: .Some(reel.theme.font(12.5)), style: fst }, { move value => .SearchText { value } })
                 v.on_key(.Escape, ui.Mods {}, .SearchClear)
             }

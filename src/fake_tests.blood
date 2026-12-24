@@ -227,6 +227,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline") })
         1
     }
+    fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_view $x $y $w $h $out_w $out_h") })
+    }
     fn preview_marks(json: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_marks ${std.text.from_utf8_lossy(json)}") })
         1
@@ -1399,4 +1402,54 @@ test "settings saved before Capture Previous Area still load" {
 
 test "the ⌥⇧6 shortcut has a label" {
     assert reel.app.hotkey_label(6) == "⌥⇧6"
+}
+
+test "preview zoom: zooms around a point, pans inside the canvas, and draws only the view" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        s.ed_w = 1300.0
+        s.ed_h = 800.0
+        // Zoom 2x around the top-left quarter point: that point stays under the pointer.
+        send(mut s, .PreviewZoom { factor: 2.0, at_x: 0.25, at_y: 0.25 })
+        assert s.pv_zoom == 2.0 && (s.pv_x - 0.125).abs() < 1e-9 && (s.pv_y - 0.125).abs() < 1e-9
+        // The marks map through the zoom: the canvas point (0.25, 0.25) is still at (0.25, 0.25).
+        let (px, py) = s.mark_view().to_canvas(0.25, 0.25)
+        assert (px - 0.25).abs() < 1e-9 && (py - 0.25).abs() < 1e-9
+        // Pans stop at the canvas edges.
+        send(mut s, .PreviewPan { dx: -5.0, dy: 0.0 })
+        assert s.pv_x == 0.0
+        send(mut s, .PreviewPan { dx: 5.0, dy: 5.0 })
+        assert (s.pv_x - 0.5).abs() < 1e-9 && (s.pv_y - 0.5).abs() < 1e-9
+        // The preview gets the view.
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_view 0.5 0.5 0.5 0.5")
+        // At most 8x; Fit goes back to the whole canvas.
+        for _ in 0..5u64 { send(mut s, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 }) }
+        assert s.pv_zoom == reel.app.PV_MAX_ZOOM
+        send(mut s, .PreviewFit)
+        assert s.pv_zoom == 1.0 && s.pv_x == 0.0 && s.pv_y == 0.0
+        FakeCtrl.clear_calls()
+        s.sync_preview()
+        assert called("preview_view 0.0 0.0 1.0 1.0")
+        // Fit: no pan.
+        send(mut s, .PreviewPan { dx: 1.0, dy: 1.0 })
+        assert s.pv_x == 0.0
+        // While cropping, no zoom.
+        s.cropping = true
+        send(mut s, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 })
+        assert s.pv_zoom == 1.0
+    }
+}
+
+test "the render scale steps by 2 and never passes the export size" {
+    assert reel.app.render_scale(1.0, 2000.0, 3000.0) == 1.0
+    assert reel.app.render_scale(1.5, 1000.0, 5000.0) == 2.0
+    assert reel.app.render_scale(3.0, 1000.0, 5000.0) == 4.0
+    // The export is 1.5x the preview: no more pixels than that.
+    assert reel.app.render_scale(4.0, 2000.0, 3000.0) == 1.5
+    // A tiny export never shrinks the preview.
+    assert reel.app.render_scale(4.0, 2000.0, 800.0) == 1.0
 }

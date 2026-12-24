@@ -57,6 +57,7 @@ pub extern service NativeSys {
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 = "reel_preview_timeline"
     fn preview_style(json: [u8]) -> u64 = "reel_preview_style"
     fn preview_marks(json: [u8]) -> u64 = "reel_preview_marks"
+    fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) = "reel_preview_view"
     fn preview_render(t: f64, spec: [f64]) -> u64 = "reel_preview_render"
     fn preview_ready() -> u64 = "reel_preview_ready"
     fn player_play(rate: f64) = "reel_player_play"
@@ -144,6 +145,8 @@ pub service Native {
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64
     fn preview_style(json: [u8]) -> u64
     fn preview_marks(json: [u8]) -> u64
+    /// The part of the canvas the preview shows (fractions), drawn at out_w x out_h pixels.
+    fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64)
     fn preview_render(t: f64, spec: [f64]) -> u64
     fn preview_ready() -> u64
     fn player_play(rate: f64)
@@ -226,6 +229,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 { NativeSys.preview_timeline(pieces, system_volume, mic_volume, at) }
     fn preview_style(json: [u8]) -> u64 { NativeSys.preview_style(json) }
     fn preview_marks(json: [u8]) -> u64 { NativeSys.preview_marks(json) }
+    fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) { NativeSys.preview_view(x, y, w, h, out_w, out_h) }
     fn preview_render(t: f64, spec: [f64]) -> u64 { NativeSys.preview_render(t, spec) }
     fn preview_ready() -> u64 { NativeSys.preview_ready() }
     fn player_play(rate: f64) { NativeSys.player_play(rate) }

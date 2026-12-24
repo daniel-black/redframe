@@ -165,6 +165,11 @@ pub enum Msg {
     MarkEscape
     /// Opens or closes the Copy button's menu (Copy Image, Copy Text).
     CopyMenu { open: bool }
+    // Preview zoom: by a factor around a point of the preview (fractions; negative: the middle),
+    // back to fit, and a pan by a share of the visible part.
+    PreviewZoom { factor: f64, at_x: f64, at_y: f64 }
+    PreviewFit
+    PreviewPan { dx: f64, dy: f64 }
     CopyStill
     SaveFrame
     // Recording
@@ -377,6 +382,12 @@ pub struct State {
     pub mark_start: reel.markup.Mark = reel.markup.Mark {}
     pub mark_ax: f64 = 0.0
     pub copy_menu: bool = false
+    /// The preview's zoom (1: the whole canvas) and the top-left of the part it shows (fractions).
+    pub pv_zoom: f64 = 1.0
+    pub pv_x: f64 = 0.0
+    pub pv_y: f64 = 0.0
+    /// The view last sent to the preview.
+    pub view_key: str = ""
     pub mark_ay: f64 = 0.0
     /// The crop when cropping began, for Cancel and for undo.
     pub crop_before: reel.crop.Crop = reel.crop.Crop {}
@@ -639,7 +650,49 @@ pub fn State.mark_view(s: State) -> reel.markup.View {
     let (sw, sh) = p.src_size(s.doc.rec.meta)
     let aspect = if sh == 0 { 1.0 } else { sw.to_f64() / sh.to_f64() }
     let c = reel.project.content(p.look, aspect)
-    reel.markup.View { cx: c.x, cy: c.y, cw: c.w, ch: c.h, kx: p.crop.x, ky: p.crop.y, kw: p.crop.w, kh: p.crop.h }
+    // The preview may show only part of the canvas: express the content box in preview fractions.
+    let vs = 1.0 / s.pv_zoom
+    reel.markup.View { cx: (c.x - s.pv_x) / vs, cy: (c.y - s.pv_y) / vs, cw: c.w / vs, ch: c.h / vs, kx: p.crop.x, ky: p.crop.y, kw: p.crop.w, kh: p.crop.h }
+}
+
+/// The largest preview zoom.
+pub const PV_MAX_ZOOM: f64 = 8.0
+
+/// Zoom applies to an open document while not cropping (the crop view shows the whole image).
+pub fn State.can_zoom(s: State) -> bool { s.has_doc && !s.cropping && s.export == .Idle }
+
+priv fn zoom_preview(mut s: State, factor: f64, at_x: f64, at_y: f64) {
+    if !s.can_zoom() { return }
+    let ax = if at_x < 0.0 { 0.5 } else { reel.math.clamp01(at_x) }
+    let ay = if at_y < 0.0 { 0.5 } else { reel.math.clamp01(at_y) }
+    let old = 1.0 / s.pv_zoom
+    // The canvas point under (ax, ay) stays put.
+    let px = s.pv_x + ax * old
+    let py = s.pv_y + ay * old
+    s.pv_zoom = reel.math.clamp(s.pv_zoom * factor, 1.0, PV_MAX_ZOOM)
+    // Near 1, snap to fit so the view is exactly the whole canvas.
+    if s.pv_zoom < 1.02 { s.pv_zoom = 1.0 }
+    let vs = 1.0 / s.pv_zoom
+    s.pv_x = px - ax * vs
+    s.pv_y = py - ay * vs
+    clamp_pv(mut s)
+}
+
+priv fn clamp_pv(mut s: State) {
+    let vs = 1.0 / s.pv_zoom
+    s.pv_x = reel.math.clamp(s.pv_x, 0.0, 1.0 - vs)
+    s.pv_y = reel.math.clamp(s.pv_y, 0.0, 1.0 - vs)
+    s.preview_dirty = true
+    s.hot = std.num.max<u64>(s.hot, 4)
+}
+
+/// The render scale for a zoom: steps of 2 (so the look is rebuilt only at 2x, 4x, 8x), and no
+/// more pixels than the export has, nor more than about 6000 across.
+pub fn render_scale(zoom: f64, preview_w: f64, export_w: f64) -> f64 {
+    if zoom <= 1.0 { return 1.0 }
+    let step = std.f64.exp(std.f64.ceil(std.f64.ln(zoom) / std.f64.ln(2.0) - 0.001) * std.f64.ln(2.0))
+    let cap = reel.math.min(reel.math.max(export_w, preview_w), 6000.0) / reel.math.max(preview_w, 1.0)
+    reel.math.max(1.0, reel.math.min(step, cap))
 }
 
 /// How near (in preview points) a click must be to grab a mark or a handle.
@@ -1237,6 +1290,10 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.tool = reel.markup.TOOL_SELECT
     s.mark_sel = NO_MARK
     s.mark_dragging = false
+    s.pv_zoom = 1.0
+    s.pv_x = 0.0
+    s.pv_y = 0.0
+    s.view_key = ""
     s.preview_dirty = true
     s.preview_bound = false
     s.hot = 90
@@ -1933,8 +1990,21 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     s.preview_dirty = false
     let (pw, ph) = s.preview_size()
     let k = s.ed_scale
-    let w = reel.project.even((pw * k).to_f64())
-    let h = reel.project.even((ph * k).to_f64())
+    let vw = reel.project.even((pw * k).to_f64())
+    let vh = reel.project.even((ph * k).to_f64())
+    // Zoomed in, the look is drawn bigger and the preview shows part of it.
+    let (ew, _) = reel.project.canvas_size(s.doc.project.look, s.doc.project.src_size(s.doc.rec.meta).0, s.doc.project.src_size(s.doc.rec.meta).1, 0)
+    let rs = if s.cropping { 1.0 } else { render_scale(s.pv_zoom, vw.to_f64(), ew.to_f64()) }
+    let w = reel.project.even(vw.to_f64() * rs)
+    let h = reel.project.even(vh.to_f64() * rs)
+    let zoomed = s.pv_zoom > 1.0 && !s.cropping
+    let vs = if zoomed { 1.0 / s.pv_zoom } else { 1.0 }
+    let view = if zoomed { "${s.pv_x} ${s.pv_y} $vs $vw $vh" } else { "full" }
+    if !(view == s.view_key) {
+        reel.native.Native.preview_view(if zoomed { s.pv_x } else { 0.0 }, if zoomed { s.pv_y } else { 0.0 }, vs, vs, vw, vh)
+        s.view_key = view
+        s.hot = std.num.max<u64>(s.hot, 4)
+    }
     // Marks go separately: a new style rebuilds the background layer, which is too slow to
     // redo on every step of a mark drag.
     let pp = s.preview_project()
@@ -2216,6 +2286,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .MarkDrag { kind, x, y, w, h } => mark_drag(mut s, kind, x, y, w, h)
         .CopyMenu { open } => s.copy_menu = open && s.is_still()
+        .PreviewZoom { factor, at_x, at_y } => zoom_preview(mut s, factor, at_x, at_y)
+        .PreviewFit => {
+            if s.pv_zoom == 1.0 { return }
+            s.pv_zoom = 1.0
+            clamp_pv(mut s)
+        }
+        .PreviewPan { dx, dy } => {
+            if !s.can_zoom() || s.pv_zoom <= 1.0 { return }
+            let vs = 1.0 / s.pv_zoom
+            s.pv_x += dx * vs
+            s.pv_y += dy * vs
+            clamp_pv(mut s)
+        }
         .MarkColor { color } => {
             s.mark_color = color
             if begin_mark_edit(mut s, 41) { s.doc.project.marks[s.mark_sel].color = color; changed(mut s) }

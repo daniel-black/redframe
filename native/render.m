@@ -543,8 +543,11 @@ static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
         if (r.size.width < 2 || r.size.height < 2) continue;
         // Big blocks, so nothing underneath can be read back.
         double block = MAX(MAX(W, H) / 45.0, 10.0);
+        // Blur first, so each block shows the average of its pixels (a plain pixelate samples one
+        // pixel per block: mostly background, with stray lines of text).
+        CIImage *soft = [[[src imageByCroppingToRect:r] imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:block * 0.45];
         CIFilter *px = [CIFilter filterWithName:@"CIPixellate"];
-        [px setValue:[[src imageByCroppingToRect:r] imageByClampingToExtent] forKey:kCIInputImageKey];
+        [px setValue:soft forKey:kCIInputImageKey];
         [px setValue:@(block) forKey:kCIInputScaleKey];
         [px setValue:[CIVector vectorWithX:r.origin.x Y:r.origin.y] forKey:kCIInputCenterKey];
         out = [[px.outputImage imageByCroppingToRect:r] imageByCompositingOverImage:out];
@@ -769,6 +772,10 @@ static AVPlayer *g_player;
 static ReelStyle *g_preview_style;
 static CVPixelBufferPoolRef g_pool;
 static size_t g_pool_w, g_pool_h;
+// The part of the canvas the preview shows (fractions from the top left) and the pixel size it
+// is drawn at. The whole canvas by default; a smaller rect zooms in.
+static CGRect g_view = {{0, 0}, {1, 1}};
+static size_t g_view_w, g_view_h;
 // The last preview frames handed to the UI.
 static CVPixelBufferRef g_shown[3];
 static int g_shown_next;
@@ -956,6 +963,7 @@ void reel_preview_release(void) {
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
     g_still = nil;
     g_preview_style = nil;
+    g_view = CGRectMake(0, 0, 1, 1);
     for (int i = 0; i < 3; i++) {
         if (g_shown[i]) { CVPixelBufferRelease(g_shown[i]); g_shown[i] = NULL; }
     }
@@ -1038,6 +1046,15 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
 
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
 // Blood to show (Bloodshot keeps it alive until a later call), or 0 when there is nothing yet.
+
+void reel_preview_view(double x, double y, double w, double h, uint64_t out_w, uint64_t out_h) {
+    g_view = CGRectMake(x, y, w, h);
+    g_view_w = (size_t)out_w;
+    g_view_h = (size_t)out_h;
+}
+
+static BOOL view_zoomed(void) { return g_view.size.width < 0.9999 && g_view_w >= 2 && g_view_h >= 2; }
+
 uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     @autoreleasepool {
     CVPixelBufferRef *shown = g_shown;
@@ -1054,9 +1071,23 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
         }
     }
     CIImage *src = g_still ?: (g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil);
-    CVPixelBufferRef out = pool_buffer((size_t)st.W, (size_t)st.H);
+    CIImage *frame = compose(st, src, spec);
+    size_t ow = (size_t)st.W, oh = (size_t)st.H;
+    if (view_zoomed()) {
+        // Cut the view out of the canvas (Core Image's origin is the bottom left) and scale it
+        // to the output. Past 2x, nearest sampling keeps pixels crisp for close inspection.
+        CGRect r = CGRectMake(g_view.origin.x * st.W, (1 - g_view.origin.y - g_view.size.height) * st.H,
+            g_view.size.width * st.W, g_view.size.height * st.H);
+        double kx = g_view_w / MAX(r.size.width, 1), ky = g_view_h / MAX(r.size.height, 1);
+        if (kx >= 2) frame = [frame imageBySamplingNearest];
+        frame = [frame imageByApplyingTransform:CGAffineTransformConcat(
+            CGAffineTransformMakeTranslation(-r.origin.x, -r.origin.y), CGAffineTransformMakeScale(kx, ky))];
+        ow = g_view_w;
+        oh = g_view_h;
+    }
+    CVPixelBufferRef out = pool_buffer(ow, oh);
     if (!out) return 0;
-    [ctx() render:compose(st, src, spec) toCVPixelBuffer:out bounds:CGRectMake(0, 0, st.W, st.H) colorSpace:srgb()];
+    [ctx() render:frame toCVPixelBuffer:out bounds:CGRectMake(0, 0, ow, oh) colorSpace:srgb()];
     // Keep the last few buffers alive; the UI retains the one it shows.
     if (shown[g_shown_next]) CVPixelBufferRelease(shown[g_shown_next]);
     shown[g_shown_next] = out;

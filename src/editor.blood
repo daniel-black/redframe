@@ -204,6 +204,23 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                         text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
                     }
                 }
+                // ⌘-scroll zooms around the pointer; a scroll pans while zoomed in.
+                v.on_input { move ev =>
+                    match ev.kind {
+                        .Wheel { dx, dy, precise } => {
+                            let w = if ev.rect.w > 1.0 { ev.rect.w } else { 1.0 }
+                            let h = if ev.rect.h > 1.0 { ev.rect.h } else { 1.0 }
+                            let k = if precise { 1.0 } else { 8.0 }
+                            if ev.mods.cmd {
+                                let step = if precise { dy.to_f64() * 0.01 } else { dy.to_f64() * 0.1 }
+                                .Send(.PreviewZoom { factor: std.f64.exp(-step), at_x: ((ev.x - ev.rect.x) / w).to_f64(), at_y: ((ev.y - ev.rect.y) / h).to_f64() })
+                            } else {
+                                .Send(.PreviewPan { dx: (dx / w).to_f64() * k, dy: (dy / h).to_f64() * k })
+                            }
+                        }
+                        _ => .Pass
+                    }
+                }
                 if s.cropping {
                     crop_overlay(s, mut v, pw, ph)
                 } else if s.marking() {
@@ -214,6 +231,22 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     v.on_click(.TogglePlay)
                 }
             }
+        }
+        zoom_control(s, mut v)
+    }
+}
+
+/// The preview's zoom control: out, the zoom (a click fits), in.
+priv fn zoom_control(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if !s.can_zoom() { return }
+    v.col("zoomw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(10.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets.xy(3.0, 2.0) })
+        v.row("zoom", ui.Box { w: .Hug, align: .Center, gap: 0.0, style: pill }) { mut v =>
+            reel.widgets.icon_button(mut v, "zo", "minus", 24.0, false, s.pv_zoom <= 1.0, .PreviewZoom { factor: 0.5, at_x: -1.0, at_y: -1.0 })
+            let label = if s.pv_zoom <= 1.0 { "Fit" } else { "${std.f64.round(s.pv_zoom * 100.0).to_u64()}%" }
+            v.text_box("pct", label, .Fixed(42.0), .Fixed(24.0), v.style(ui.Style { font: reel.theme.centered(11.5, ui.FACE_TABULAR_MONO), color: .Some(reel.theme.c(reel.theme.TEXT2)) }))
+            v.on_click(.PreviewFit)
+            reel.widgets.icon_button(mut v, "zi", "plus", 24.0, false, s.pv_zoom >= reel.app.PV_MAX_ZOOM, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 })
         }
     }
 }
@@ -375,6 +408,11 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.key(.Delete, ui.Mods {}, .MarkDelete)
         v.key(.Backspace, ui.Mods {}, .MarkDelete)
         v.key(.Escape, ui.Mods {}, if s.copy_menu { .CopyMenu { open: false } } else { .MarkEscape })
+        // Preview zoom (a video's ⌘+ and ⌘− zoom the timeline instead).
+        v.key(.Char { ch: 61u32 }, ui.Mods { cmd: true }, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 })
+        v.key(.Char { ch: 43u32 }, ui.Mods { cmd: true, shift: true }, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 })
+        v.key(.Char { ch: 45u32 }, ui.Mods { cmd: true }, .PreviewZoom { factor: 0.5, at_x: -1.0, at_y: -1.0 })
+        v.key(.Char { ch: 48u32 }, ui.Mods { cmd: true }, .PreviewFit)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(.Char { ch: 90u32 }, ui.Mods { cmd: true, shift: true }, .Redo)

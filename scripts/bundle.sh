@@ -16,6 +16,7 @@ app="build/Reel.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/reel "$app/Contents/MacOS/reel"
+cp assets/Reel.icns "$app/Contents/Resources/Reel.icns"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -32,6 +33,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <string>0.1.0</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
+    <key>CFBundleIconFile</key>
+    <string>Reel</string>
     <key>CFBundleExecutable</key>
     <string>reel</string>
     <key>CFBundlePackageType</key>

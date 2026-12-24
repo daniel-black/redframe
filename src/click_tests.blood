@@ -197,6 +197,12 @@ test "Backspace and Space edit the file name instead of running editor shortcuts
     let _ = dbg("name '${s.export_name}'")
 }
 
+priv fn shown_tips(w: ui.Scene<reel.app.Msg>, tips: [reel.tips.Tip]) -> u64 {
+    let n: u64 = 0
+    for t in tips { if has(w, t.id) { n += 1 } }
+    n
+}
+
 priv fn tip_lines(spec: str) -> u64 {
     let n: u64 = 0
     for l in spec.split("\n") { if l.len() > 0 { n += 1 } }
@@ -213,7 +219,15 @@ test "every tooltip points at a button on screen" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let tips = reel.tips.home(s)
-    assert tip_lines(reel.tips.spec(w, tips)) == tips.len()
+    assert tip_lines(reel.tips.spec(w, tips)) == shown_tips(w, tips)
+    // Card buttons stay hidden until the pointer is over the card; then they get tips too.
+    let before = shown_tips(w, tips)
+    let card = rect_of(w, reel.home.card_id(s, 0))
+    w.input_with(mut s, ui.Input.Move { x: card.x + 20.0, y: card.y + 20.0 }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert shown_tips(w, tips) == before + 3
+    assert tip_lines(reel.tips.spec(w, tips)) == shown_tips(w, tips)
     // Editor, with a zoom selected.
     let e = reel.app.State {}
     e.doc.project.edits.zooms.push(reel.camera.Zoom { start: 0.0, end: 1.0 })
@@ -374,9 +388,177 @@ test "the library fits its columns and splits recordings from screenshots" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let grid = ui.key("root").child("lib").child("grid")
-    assert has(w, grid.child("recs").child("g").child("it0"))
-    assert has(w, grid.child("shots").child("g").child("it1"))
-    assert !has(w, grid.child("recs").child("g").child("it1"))
+    assert has(w, grid.child("recs").child("all").child("g").child("it0"))
+    assert has(w, grid.child("shots").child("all").child("g").child("it1"))
+    assert !has(w, grid.child("recs").child("all").child("g").child("it1"))
+    assert reel.home.card_id(s, 1) == grid.child("shots").child("all").child("g").child("it1")
+}
+
+/// A library across a few days, seen on Thursday 2026-12-24.
+priv fn dated_library() -> reel.app.State {
+    let s = reel.app.State {}
+    s.today = "2026-12-24"
+    // Newest first, as reel.store.library lists them.
+    s.library.push(reel.store.Item { dir: "/l/4", name: "4", created: "2026-12-24 08:39:43", source: "Safari" })
+    s.library.push(reel.store.Item { dir: "/l/3", name: "3", created: "2026-12-23 21:12:00", source: "Built-in Display", title: "Launch demo" })
+    s.library.push(reel.store.Item { dir: "/l/2", name: "2", created: "2026-12-22 10:00:00", source: "Notes", still: true })
+    s.library.push(reel.store.Item { dir: "/l/1", name: "1", created: "2026-12-01 16:05:00", source: "Area" })
+    s
+}
+
+priv fn spoken(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> str { w.a11y.speak(id) }
+
+test "cards show their buttons only on hover; the title takes the full width otherwise" {
+    let s = dated_library()
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let card = reel.home.card_id(s, 0)
+    let meta = card.child("meta")
+    assert !has(w, meta.child("rv")) && !has(w, meta.child("tr")) && !has(w, meta.child("rn"))
+    let wide = rect_of(w, meta.child("txt")).w
+    let c = rect_of(w, card)
+    w.input_with(mut s, ui.Input.Move { x: c.x + 30.0, y: c.y + 30.0 }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, meta.child("rv")) && has(w, meta.child("tr")) && has(w, meta.child("rn"))
+    assert rect_of(w, meta.child("txt")).w < wide
+    // Over one of its buttons, the card keeps them.
+    let rv = rect_of(w, meta.child("rv"))
+    w.input_with(mut s, ui.Input.Move { x: rv.x + 5.0, y: rv.y + 5.0 }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, meta.child("rv"))
+    // Another card does not show them.
+    assert !has(w, reel.home.card_id(s, 1).child("meta").child("rv"))
+    // Away from the cards, they hide again.
+    w.input_with(mut s, ui.Input.Move { x: 10.0, y: 10.0 }, draw, home_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert !has(w, meta.child("rv"))
+    // Keyboard focus on a card shows them too.
+    s.home_focus = card
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, meta.child("rv"))
+}
+
+test "cards show friendly dates under day headings" {
+    let s = dated_library()
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let recs = ui.key("root").child("lib").child("grid").child("recs")
+    assert has(w, recs.child("day0").child("h")) && has(w, recs.child("day1")) && has(w, recs.child("day3"))
+    assert !has(w, recs.child("day2"))
+    assert reel.home.card_id(s, 0) == recs.child("day0").child("g").child("it0")
+    assert spoken(w, recs.child("day0").child("h")).contains("Today")
+    assert spoken(w, reel.home.card_id(s, 0).child("meta").child("txt").child("b")).contains("Today, 8:39 AM")
+    assert spoken(w, reel.home.card_id(s, 3).child("meta").child("txt").child("b")).contains("Dec 1, 4:05 PM")
+    // The screenshot from Tuesday is earlier this week.
+    assert has(w, ui.key("root").child("lib").child("grid").child("shots").child("day2").child("g").child("it2"))
+    // The custom title shows instead of the source name.
+    assert spoken(w, reel.home.card_id(s, 1).child("meta").child("txt").child("a")).contains("Launch demo")
+    // Sorted by name: one grid, no headings.
+    s.settings.library_sort = reel.library.SORT_NAME
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, recs.child("all").child("g").child("it0")) && !has(w, recs.child("day0"))
+    // Oldest first: the earliest group comes first.
+    s.settings.library_sort = reel.library.SORT_OLDEST
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert rect_of(w, recs.child("day3")).y < rect_of(w, recs.child("day0")).y
+}
+
+priv fn search_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .SearchText { value } => s.search = value
+        .SearchClear => s.search = ""
+        .OpenItem { i } => s.notice = "open $i"
+        .RenameItem { i } => s.notice = "rename $i"
+        .SetSort { i } => s.settings.library_sort = i
+        _ => {}
+    }
+    c
+}
+
+test "search filters both sections, counts follow, and Esc clears it" {
+    let s = dated_library()
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let grid = ui.key("root").child("lib").child("grid")
+    assert spoken(w, grid.child("recs").child("hd").child("n")).contains("3 recordings")
+    // Click into the field and type.
+    let f = rect_of(w, reel.home.search_id())
+    w.input_with(mut s, ui.Input.Down { x: f.x + 10.0, y: f.y + f.h * 0.5 }, draw, search_on)
+    w.input_with(mut s, ui.Input.Up { x: f.x + 10.0, y: f.y + f.h * 0.5 }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == reel.home.search_id()
+    w.input_with(mut s, ui.Input.Commit { text: "LAUN" }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // A space typed in the field does not press anything.
+    assert s.search == "LAUN " && s.notice == ""
+    assert spoken(w, grid.child("recs").child("hd").child("n")).contains("1 recording")
+    assert !has(w, grid.child("shots"))
+    assert has(w, reel.home.card_id(s, 1))
+    // Nothing matches.
+    s.search = "zzz"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, ui.key("root").child("lib").child("nomatch")) && !has(w, grid)
+    // Esc in the field clears it.
+    w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.search == "" && has(w, grid.child("shots"))
+    // The source name matches too.
+    s.search = "notes"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, grid.child("shots")) && !has(w, grid.child("recs"))
+}
+
+test "the sort control and a double-click on a title" {
+    let s = dated_library()
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let name = rect_of(w, ui.key("root").child("lib").child("bar").child("sort").child("s2"))
+    w.input_with(mut s, ui.Input.Down { x: name.x + 5.0, y: name.y + 5.0 }, draw, search_on)
+    w.input_with(mut s, ui.Input.Up { x: name.x + 5.0, y: name.y + 5.0 }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.settings.library_sort == reel.library.SORT_NAME
+    s.settings.library_sort = reel.library.SORT_NEWEST
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
+    let x = t.x + 10.0
+    let y = t.y + t.h * 0.5
+    // One click on the title does not open the item.
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, search_on)
+    w.input_with(mut s, ui.Input.Down { x, y }, draw, search_on)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == ""
+    w.input_with(mut s, ui.Input.Down { x, y }, draw, search_on)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == "rename 0"
+    // A click on the thumbnail still opens it.
+    let th = rect_of(w, reel.home.card_id(s, 1).child("th"))
+    w.input_with(mut s, ui.Input.Down { x: th.x + 20.0, y: th.y + 20.0 }, draw, search_on)
+    w.input_with(mut s, ui.Input.Up { x: th.x + 20.0, y: th.y + 20.0 }, draw, search_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == "open 1"
+    // While renaming, the title is a text field.
+    s.renaming = "/l/4"
+    s.rename_text = "Safari"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, reel.home.rename_id(s, 0)) && !has(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
 }
 
 priv fn crop_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
@@ -752,4 +934,63 @@ test "canvas size buttons fit, and a fixed size shows in the export summary" {
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert has(w, look_body().child("res").child("fixed")) && !has(w, look_body().child("res").child("seg"))
+}
+
+priv fn rename_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        // The same steps as reel.app.on, without the disk.
+        .RenameItem { i } => {
+            s.renaming = s.library[i].dir.clone()
+            s.rename_text = reel.library.label(s.library[i])
+            s.rename_field = reel.home.rename_id(s, i)
+            c.focus(s.rename_field)
+        }
+        .RenameText { value } => s.rename_text = value
+        .RenameSave => {
+            s.notice = "saved ${s.rename_text}"
+            s.renaming = ""
+        }
+        .RenameCancel => {
+            s.notice = "cancelled"
+            s.renaming = ""
+        }
+        .SearchClear => s.notice = "search cleared"
+        _ => {}
+    }
+    c
+}
+
+test "the rename field takes the focus; Return saves and Esc cancels" {
+    let s = dated_library()
+    s.search = "a"
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
+    let x = t.x + 10.0
+    let y = t.y + t.h * 0.5
+    for _ in 0..2u64 {
+        w.input_with(mut s, ui.Input.Down { x, y }, draw, rename_on)
+        w.input_with(mut s, ui.Input.Up { x, y }, draw, rename_on)
+    }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.renaming == "/l/4"
+    assert w.focused() == reel.home.rename_id(s, 0)
+    w.input_with(mut s, ui.Input.Key { key: .Backspace, mods: ui.Mods {} }, draw, rename_on)
+    w.input_with(mut s, ui.Input.Commit { text: "X" }, draw, rename_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Key { key: .Enter, mods: ui.Mods {} }, draw, rename_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == "saved SafarX"
+    // Esc cancels the rename and leaves the search alone.
+    s.renaming = "/l/4"
+    s.rename_field = reel.home.rename_id(s, 0)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Focus { id: reel.home.rename_id(s, 0) }, draw, rename_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, rename_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == "cancelled"
 }

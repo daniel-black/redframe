@@ -222,10 +222,22 @@ pub fn main() -> u8 {
                 let png = if drag_key.len() > 0 { reel.app.still_png(s.shot_dir) } else { "" }
                 reel.native.Native.shot_drag(reel.app.bytes("Bloodshot Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), reel.app.bytes(png))
             }
+            // Home: a new day changes the card dates and groups.
+            let today = reel.library.local_now()[0..10].clone()
+            if today != s.today {
+                s.today = today
+                r.invalidate(.Home)
+            }
             if r.find_slot(.Home) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
+                    let home_focus = lw.session.scene.focused()
                     let spec = reel.tips.spec(lw.session.scene, reel.tips.home(s))
                     r.restore_slot(ix, move lw)
+                    // A focused card shows its buttons; leaving the rename field saves the name.
+                    if s.set_home_focus(home_focus) {
+                        r.invalidate(.Home)
+                        r.wake_now()
+                    }
                     if spec != s.tips_home {
                         reel.native.Native.set_tooltips(reel.app.bytes("Bloodshot"), reel.app.bytes(spec))
                         s.tips_home = spec

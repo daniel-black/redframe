@@ -78,6 +78,8 @@ pub fn spoken_name(symbol: str) -> str {
         "gearshape" => "Settings"
         "minus.magnifyingglass" => "Zoom the timeline out"
         "plus.magnifyingglass" => "Zoom the timeline in"
+        "pencil" => "Rename"
+        "xmark.circle.fill" => "Clear"
         "pin" => "Pin"
         "pause.fill" => "Pause"
         "play.fill" => "Resume"

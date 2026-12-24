@@ -16,6 +16,8 @@ pub struct Settings {
     pub hide_desktop: bool = false
     /// Include the pointer in screenshots.
     pub shot_cursor: bool = false
+    /// The library order on Home: reel.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
+    pub library_sort: u64 = 0
 }
 
 pub fn path(library_root: str) -> str { std.path.join(library_root, ".settings.json") }

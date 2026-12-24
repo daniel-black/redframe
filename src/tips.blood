@@ -40,11 +40,13 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     let lib = ui.key("root").child("lib")
     out.push(tip(lib.child("banner").child("x"), "Dismiss"))
     let grid = lib.child("grid")
+    out.push(tip(lib.child("bar").child("search").child("clear"), "Clear the search (Esc)"))
+    // A card's buttons show only while the pointer is over it; `spec` skips hidden ones.
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {
-        let section = if s.library[i].still { "shots" } else { "recs" }
-        let meta = grid.child(section).child("g").child("it$i").child("meta")
+        let meta = reel.home.card_id(s, i).child("meta")
         if s.library[i].still { out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid }) }
+        out.push(Tip { id: meta.child("rn"), text: "Rename (or double-click the name)", clip: grid })
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
         out.push(Tip { id: meta.child("tr"), text: "Move to Trash", clip: grid })
     }

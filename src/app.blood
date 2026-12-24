@@ -98,6 +98,18 @@ pub enum Msg {
     OpenPrivacy { i: u64 }
     HomeClosed
     UndoTrash
+    /// The library search text changed.
+    SearchText { value: str }
+    SearchClear
+    /// ⌘F: put the keyboard focus in the search field.
+    SearchFocus
+    /// The library order (reel.library.SORT_*).
+    SetSort { i: u64 }
+    /// Turns a card's title into a text field.
+    RenameItem { i: u64 }
+    RenameText { value: str }
+    RenameSave
+    RenameCancel
     // Timeline view
     /// Zoom the timeline by `factor` around `at` (a fraction of the visible span; -1 = the playhead).
     TimelineZoom { factor: f64, at: f64 }
@@ -388,6 +400,19 @@ pub struct State {
     pub custom_tab: u64 = 0
     /// The hex field's text.
     pub hex_text: str = ""
+    // Home's library list
+    /// The search text.
+    pub search: str = ""
+    /// The local date ("YYYY-MM-DD") for friendly card dates; the main loop keeps it current.
+    pub today: str = ""
+    /// The control with keyboard focus in the Home window.
+    pub home_focus: ui.Id = ui.Id.none()
+    /// The library item being renamed (its folder; empty: none), and the name typed so far.
+    pub renaming: str = ""
+    pub rename_text: str = ""
+    /// The rename field, and whether it got focus (losing focus after that saves the name).
+    pub rename_field: ui.Id = ui.Id.none()
+    pub rename_focused: bool = false
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -446,15 +471,19 @@ pub const TRASH_UNDO_SECS: f64 = 8.0
 
 /// The display name of a library folder.
 priv fn library_name(s: State, dir: str) -> str {
-    for it in s.library { if it.dir == dir { return it.name.clone() } }
+    for it in s.library { if it.dir == dir { return if it.title.len() > 0 { it.title.clone() } else { it.name.clone() } } }
     "the item"
+}
+
+/// The open document's name: the custom title, else the source name, else its kind.
+pub fn State.doc_name(s: State) -> str {
+    let m = s.doc.rec.meta
+    if s.doc.project.title.len() > 0 { s.doc.project.title.clone() } else if m.source_name.len() > 0 { m.source_name.clone() } else if s.is_still() { "Screenshot" } else { "Recording" }
 }
 
 /// The editor window's title: the item's name, so the Window menu and Mission Control show it.
 pub fn State.editor_title(s: State) -> str {
-    let m = s.doc.rec.meta
-    let name = if m.source_name.len() > 0 { m.source_name.clone() } else if s.is_still() { "Screenshot" } else { "Recording" }
-    "$name — Bloodshot Editor"
+    "${s.doc_name()} — Bloodshot Editor"
 }
 
 /// A screen's visible frame: display id 0 is the screen under the pointer.
@@ -796,6 +825,65 @@ pub fn State.refresh_library(mut s: State) needs { std.sys.Fs, reel.native.Nativ
     s.thumbs = []
     for _ in 0..s.library.len() { s.thumbs.push(false) }
     s.thumbs_dirty = true
+    // The item being renamed is gone (trashed, or moved in Finder).
+    if s.renaming.len() > 0 && library_index(s, s.renaming).is_none() { s.renaming = "" }
+}
+
+/// The library index of the item in `dir`.
+priv fn library_index(s: State, dir: str) -> Option<u64> {
+    for i in 0..s.library.len() { if s.library[i].dir == dir { return .Some(i) } }
+    .None
+}
+
+/// Saves the name typed in the rename field. An empty name goes back to the source name.
+pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    let dir = s.renaming.clone()
+    s.renaming = ""
+    s.rename_focused = false
+    s.rename_field = ui.Id.none()
+    let .Some(i) = library_index(s, dir) else { return }
+    let title = s.rename_text.replace("\n", " ").trim()
+    let shown = reel.library.label(s.library[i])
+    let source = s.library[i].source.clone()
+    if title == shown { return }
+    // Typing the source name back drops the custom title.
+    let custom = if title == source { "" } else { title }
+    if !set_item_title(mut s, dir, custom) { s.error = "Bloodshot could not rename this item." }
+}
+
+/// Writes a custom title into the item's project.json; the open editor takes it too. The folder
+/// keeps its name. Returns false when the project could not be read or written.
+priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.sys.Fs, reel.native.Native } {
+    if s.has_doc && s.doc.dir == dir {
+        s.doc.project.title = title.clone()
+        if !save_doc(mut s) { return false }
+    } else {
+        let d = match open_still_doc(dir) {
+            .Ok(v) => v
+            .Err(_) => return false
+        }
+        // A damaged project was copied aside; do not replace it with a fresh one here.
+        if d.damaged { return false }
+        d.project.title = title.clone()
+        if !reel.store.save(d) { return false }
+    }
+    for k in 0..s.library.len() { if s.library[k].dir == dir { s.library[k].title = title.clone() } }
+    true
+}
+
+/// The main loop reports the Home window's focused control. Returns true when it changed (Home
+/// redraws: a focused card shows its buttons). Focus leaving the rename field saves the name.
+pub fn State.set_home_focus(mut s: State, id: ui.Id) -> bool needs { std.sys.Fs, reel.native.Native } {
+    if id == s.home_focus { return false }
+    s.home_focus = id
+    if s.renaming.len() > 0 && !s.rename_field.is_none() {
+        if id == s.rename_field {
+            s.rename_focused = true
+        } else if s.rename_focused {
+            s.commit_rename()
+        }
+    }
+    true
 }
 
 pub fn State.source_name(s: State) -> str {
@@ -1083,6 +1171,8 @@ priv fn changed(mut s: State) needs { reel.native.Native } {
 
 priv fn restore(mut s: State, text: str) needs { reel.native.Native } {
     let p: reel.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return }
+    // The name is not an edit: undo and redo keep it.
+    p.title = s.doc.project.title.clone()
     s.doc.project = p
     s.sel = .None
     changed(mut s)
@@ -2034,6 +2124,34 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 s.copied_until = 0.0
                 s.copied_dir = ""
             }
+        }
+        .SearchText { value } => s.search = value
+        .SearchClear => s.search = ""
+        .SearchFocus => c.focus(reel.home.search_id())
+        .SetSort { i } => {
+            if i > reel.library.SORT_NAME || i == s.settings.library_sort { return }
+            s.settings.library_sort = i
+            save_settings(mut s)
+        }
+        .RenameItem { i } => {
+            let .Some(it) = s.library.get_view(i) else { return }
+            let dir = it.dir.clone()
+            let name = reel.library.label(it)
+            if s.renaming == dir { return }
+            // Renaming another item saves the first one.
+            if s.renaming.len() > 0 { s.commit_rename() }
+            s.renaming = dir
+            s.rename_text = name
+            s.rename_focused = false
+            s.rename_field = reel.home.rename_id(s, i)
+            c.focus(s.rename_field)
+        }
+        .RenameText { value } => s.rename_text = value
+        .RenameSave => s.commit_rename()
+        .RenameCancel => {
+            s.renaming = ""
+            s.rename_focused = false
+            s.rename_field = ui.Id.none()
         }
         .HomeClosed => {
             // Bloodshot keeps running in the menu bar, so the screenshot shortcuts still work.

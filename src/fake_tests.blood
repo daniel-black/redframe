@@ -1107,3 +1107,102 @@ test "projects saved before custom backgrounds and sizes still load" {
         assert l.custom == .Off && l.size == 0 && l.image == "" && l.color == reel.project.Look {}.color
     }
 }
+
+/// A file's text, or none when it is missing.
+priv fn read(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+test "rename: Return saves the name in project.json, Esc cancels, the folder keeps its name" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.refresh_library()
+        assert s.library.len() == 2
+        let i: u64 = if s.library[0].dir == "/lib/a" { 0 } else { 1 }
+        send(mut s, .RenameItem { i })
+        assert s.renaming == "/lib/a" && s.rename_text == "Recording"
+        assert s.rename_field == reel.home.rename_id(s, i)
+        // Esc: nothing is written.
+        send(mut s, .RenameText { value: "Nope" })
+        send(mut s, .RenameCancel)
+        assert s.renaming == "" && s.library[i].title == "" && read("/lib/a/project.json").is_none()
+        // Return: the name is saved.
+        send(mut s, .RenameItem { i })
+        send(mut s, .RenameText { value: "  Launch demo  " })
+        send(mut s, .RenameSave)
+        assert s.renaming == "" && s.library[i].title == "Launch demo"
+        assert reel.store.title_of(read("/lib/a/project.json") ?? "") == "Launch demo"
+        // It is still there after a refresh, and the folder did not move.
+        s.refresh_library()
+        assert s.library[i].dir == "/lib/a" && s.library[i].title == "Launch demo"
+        // The editor shows it.
+        s.open_doc("/lib/a")
+        assert s.editor_title() == "Launch demo — Bloodshot Editor"
+        // Renaming the open item updates the editor too, and undo keeps the name.
+        send(mut s, .ShowHome)
+        let j: u64 = if s.library[0].dir == "/lib/a" { 0 } else { 1 }
+        send(mut s, .RenameItem { i: j })
+        send(mut s, .RenameText { value: "Final cut" })
+        send(mut s, .RenameSave)
+        assert s.doc.project.title == "Final cut" && s.editor_title().starts_with("Final cut")
+        assert reel.store.title_of(read("/lib/a/project.json") ?? "") == "Final cut"
+        // An empty name goes back to the source name.
+        send(mut s, .RenameItem { i: j })
+        send(mut s, .RenameText { value: "   " })
+        send(mut s, .RenameSave)
+        assert s.library[j].title == "" && reel.store.title_of(read("/lib/a/project.json") ?? "") == ""
+    }
+}
+
+test "rename: a screenshot without a project gets one with its name; leaving the field saves" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.refresh_library()
+        send(mut s, .RenameItem { i: 0 })
+        let field = s.rename_field
+        // The field gets focus, then the user clicks somewhere else.
+        assert s.set_home_focus(field)
+        send(mut s, .RenameText { value: "Bug report" })
+        assert s.set_home_focus(ui.key("root").child("side").child("m0"))
+        assert s.renaming == "" && s.library[0].title == "Bug report"
+        let p: reel.project.Project = try { std.json.decode(read("/lib/s/project.json") ?? "")? } catch { std.json.Bad { .. } => reel.project.Project {} }
+        // A fresh screenshot project starts with no background, as when it is opened.
+        assert p.title == "Bug report" && p.look.none
+        // Focus that never reached the field does not save.
+        send(mut s, .RenameItem { i: 0 })
+        send(mut s, .RenameText { value: "Other" })
+        assert !s.set_home_focus(ui.key("root").child("side").child("m0"))
+        assert s.renaming == "/lib/s"
+        send(mut s, .RenameCancel)
+        assert s.library[0].title == "Bug report"
+    }
+}
+
+test "the library order is saved in the settings" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        send(mut s, .SetSort { i: reel.library.SORT_NAME })
+        assert s.settings.library_sort == reel.library.SORT_NAME
+        assert reel.settings.load("/lib").library_sort == reel.library.SORT_NAME
+        send(mut s, .SetSort { i: 7 })
+        assert s.settings.library_sort == reel.library.SORT_NAME
+        // Old settings files without the field load with the default.
+        write("/lib/.settings.json", "{\"auto_copy\":true}")
+        let old = reel.settings.load("/lib")
+        assert old.auto_copy && old.library_sort == reel.library.SORT_NEWEST
+        send(mut s, .SearchText { value: "demo" })
+        assert s.search == "demo"
+        send(mut s, .SearchClear)
+        assert s.search == ""
+    }
+}

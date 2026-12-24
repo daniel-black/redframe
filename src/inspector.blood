@@ -384,9 +384,10 @@ priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.end(move g11)
     let g13 = reel.widgets.section_open(mut v, "auto", "AUTOMATIC")
         text(mut v, "t", "Bloodshot zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
-        v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-            reel.widgets.button(mut v, "az", "Redo Auto Zoom", .Plain, .AutoZoom)
-            reel.widgets.button(mut v, "idle", "Speed Up Quiet Parts", .Plain, .SpeedUpIdle)
+        // Stacked, each the full width: side by side, the longer label did not fit the inspector.
+        v.col("b", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            reel.widgets.button_sized(mut v, "az", "Redo Auto Zoom", .Plain, .Fill, 30.0, 13.0, .AutoZoom)
+            reel.widgets.button_sized(mut v, "idle", "Speed Up Quiet Parts", .Plain, .Fill, 30.0, 13.0, .SpeedUpIdle)
         }
     v.end(move g13)
     let n = s.doc.project.edits.zooms.len()

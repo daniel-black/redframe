@@ -13,7 +13,11 @@ thin Objective-C layer for the macOS media APIs.
   motion blur.
 - Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
 - Trim, cut, and speed up slow stretches (or let Bloodshot find the quiet parts).
-- Frame the video on a gradient background with padding, rounded corners and a shadow.
+- Frame the video on a background with padding, rounded corners and a shadow: a preset, a blur
+  of the content itself, or your own color, gradient or image. Pick a canvas shape or an exact
+  output size (1920×1080, 1200×630 and more).
+- A live mic level meter shows on Home and in the recording controls; the timeline clip shows the
+  recording's waveform.
 - Export MP4 (H.264 + AAC) or GIF.
 - Press ⌥⇧2 in any app, click a window, and Bloodshot records it after the countdown. Press ⌥⇧2
   again to stop. The menu bar has the same command.
@@ -26,9 +30,20 @@ thin Objective-C layer for the macOS media APIs.
   Home have a Copy button too. Drag its thumbnail into any
   app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
   on screen; add framing in the editor if you want it. Crop in the editor (drag the box's
-  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. **Copy Text** copies the text in the screenshot
-  (inside the crop). "Save Frame" in
+  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. The Copy
+  button's menu has **Copy Text** (⇧⌘C), which copies the text in the screenshot (inside the
+  crop). "Save Frame" in
   the video editor saves the frame under the playhead the same way.
+- Mark up a screenshot: arrows, boxes, text, highlights, redactions (a mosaic that hides what
+  is under it) and numbered steps. Pick a tool in the toolbar (or press V, A, R, T, H, B or N)
+  and drag on the picture. Click a mark to select it, drag it or its handles, and press Delete
+  to remove it. The Markup section in the inspector sets the color, the size and a text mark's
+  words. Marks stay on the same pixels when you crop or reframe.
+- Zoom the editor preview: ⌘+ and ⌘− (screenshots), ⌘-scroll at the pointer, or the control in
+  the corner. Scroll to pan; ⌘0 or "Fit" shows it all.
+- Home shows app icons and a live preview of the chosen display or window, and keeps the list
+  current by itself. The library has search, sorting, day groups and friendly dates; double-click
+  a title (or use the pencil button) to rename an item.
 - Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
   closes it.
 - Bloodshot lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
@@ -65,8 +80,8 @@ Permissions then belong to the terminal app that starts it.
 
 1. Pick **Display**, **Window** or **Area**, set the audio and the countdown, and press
    **Start Recording**.
-2. Press **⇧⌘2** (or **Stop** in the floating controls) to stop. The editor opens. ⇧⌘2 also
-   cancels the countdown. The floating controls can pause and resume; discarding takes a
+2. Press **Stop** in the floating controls to stop (for a window picked with ⌥⇧2, press ⌥⇧2
+   again). The editor opens. The floating controls can pause and resume; discarding takes a
    second click.
 3. In the editor:
    - **Timeline:** drag the white handles to trim. Drag on the clip to cut a stretch. Drag on the

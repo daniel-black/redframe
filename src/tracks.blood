@@ -113,7 +113,7 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         })
         let x0 = x_of(s, ts)
         let x1 = x_of(s, te)
-        let lab = v.style(ui.Style { font: reel.theme.medium(11.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.85)) })
+        let lab = v.style(ui.Style { font: reel.theme.digits(11.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.85)) })
         place(mut v, "body", x0, x1 - x0, CLIP_H, body) { mut v =>
             v.spacer("l", .Fixed(8.0), .Fixed(1.0))
             label(mut v, "t", reel.theme.clock(s.out_duration(), true), lab)

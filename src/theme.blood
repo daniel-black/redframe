@@ -46,6 +46,8 @@ pub fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_SEMIBOLD) }
 pub fn bold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_BOLD) }
 
 /// Digits that do not jiggle as they change.
+/// The system font with tabular (fixed-width) digits. Use it for every number that changes
+/// while the user edits, plays or records, so the text does not shift as the digits change.
 pub fn digits(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_TABULAR_MONO) }
 
 pub fn centered(size: f32, face: u8) -> ui.Font { ui.Font.aligned(size, face, .Center) }

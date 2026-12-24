@@ -61,7 +61,7 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     v.spacer("s", .Fill, .Fixed(1.0))
                     reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
                 }
-                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
                 slider_row(mut v, "scale", "Scale", z.scale, 1.1, 4.0, reel.theme.factor(z.scale), { x => .ZoomScale { v: x } })
                 let g2 = reel.widgets.row_open(mut v, "focus", "Focus")
                     let labels: Vec<str> = ["Cursor", "Fixed"]
@@ -109,7 +109,7 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
                 }
                 let out_len = (z.end - z.start) / z.speed
-                text(mut v, "r", "${span_text(z.start, z.end)} → ${reel.theme.one_decimal(out_len)} s", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "r", "${span_text(z.start, z.end)} → ${reel.theme.one_decimal(out_len)} s", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
                 let labels: Vec<str> = ["1.5×", "2×", "3×", "4×", "8×"]
                 let pick: u64 = 99
                 for k in 0..reel.app.SPEED_CHOICES.len() {
@@ -129,7 +129,7 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     v.spacer("s", .Fill, .Fixed(1.0))
                     reel.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
                 }
-                text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
                 text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
                 reel.widgets.button(mut v, "restore", "Restore This Stretch", .Plain, .DeleteSel)
             v.end(move g4)
@@ -232,7 +232,7 @@ priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 let on = s.sel == .Zoom { i }
                 let st = v.style(ui.Style {
                     radius: 6.0, bg: if on { .Some(reel.theme.c(0x2A2349)) } else { .None }
-                    hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2))
+                    hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), font: reel.theme.digits(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2))
                 })
                 let kind = if zz.manual { "" } else { "  · auto" }
                 let cg2 = v.open_row("z$i", ui.Box { w: .Fill, h: .Fixed(28.0), style: st, align: .Center, pad: ui.Insets.xy(8.0, 0.0) })
@@ -268,7 +268,7 @@ priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let (sw, sh) = s.doc.project.src_size(m)
     let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
-        text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
+        text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
         text(mut v, "b", "Full resolution  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
     reel.widgets.button_sized(mut v, "go", "Export PNG", .Primary, .Fill, 38.0, 13.5, .Export)
@@ -340,8 +340,8 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let fps = if gif { o.gif_fps } else { o.fps }
     file_name_section(s, mut v, if gif { "gif" } else { "mp4" })
     let g21 = reel.widgets.card_open(mut v, "sum")
-        text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
-        text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
+        text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
     v.end(move g21)
     reel.widgets.button_sized(mut v, "go", if gif { "Export GIF" } else { "Export MP4" }, .Primary, .Fill, 38.0, 13.5, .Export)
 }

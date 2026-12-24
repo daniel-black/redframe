@@ -358,6 +358,21 @@ test "the recording controls fit with the stop shortcut" {
     assert has(w, ui.key("hud").child("pause"))
     assert k.x + k.w <= stop.x + stop.w
     assert time.w >= 50.0
+    // With the microphone meter, paused and discard armed (the widest case): the shortcut stays
+    // on one line inside Stop, and nothing is squeezed.
+    s.mic = true
+    s.mic_level = 0.5
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
+    let stop3 = rect_of(w, ui.key("hud").child("stop"))
+    let k3 = rect_of(w, ui.key("hud").child("stop").child("k"))
+    let time3 = rect_of(w, ui.key("hud").child("time"))
+    let meter = rect_of(w, ui.key("hud").child("meter"))
+    assert k3.h == k.h && k3.w == k.w
+    assert k3.x + k3.w <= stop3.x + stop3.w && stop3.x + stop3.w <= reel.hud.HUD_W - 10.0
+    assert meter.x >= time3.x + time3.w && time3.w >= 50.0
+    // Room to spare: real fonts run a little wider than the test's outline text.
+    assert stop3.x - (meter.x + meter.w) >= 2.0 * 30.0 + 2.0 * 10.0 + 24.0
 }
 
 test "Record and Screenshot are equal tiles; each shows its shortcut when it has one" {

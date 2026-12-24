@@ -235,6 +235,14 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
             out[3] = 900.0
         }
     }
+    fn trash_undoable(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("trash ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+    fn untrash() -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("untrash") })
+        1
+    }
     fn login_item(set: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("login_item ${set}") })
         if set == 1 { 1 } else { 0 }
@@ -495,5 +503,22 @@ test "the screenshot shortcuts switch off and on" {
         s.library_root = "/lib"
         send(mut s, .SetShotShortcuts { on: false })
         assert called("shot_hotkeys 0") && !s.settings.shot_shortcuts
+    }
+}
+
+test "a trashed item can be put back from Home" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.refresh_library()
+        let n = s.library.len()
+        assert n == 1
+        send(mut s, .TrashItem { i: 0 })
+        assert called("trash /lib/a") && s.trash_until > 0.0 && s.trashed_name.len() > 0
+        send(mut s, .UndoTrash)
+        assert called("untrash") && s.trash_until == 0.0
+        FakeCtrl.advance(100.0)
+        send(mut s, .ToastTick)
     }
 }

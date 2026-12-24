@@ -71,6 +71,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         })
     }
     if s.shot_dir.len() > 0 { sh.every("shot", std.time.millis(500), .ShotTick) }
+    if s.trash_until > 0.0 { sh.every("toast", std.time.millis(1000), .ToastTick) }
     if fd >= 0 { sh.fd(fd, .Wake) }
     // Tick only while something moves; an idle window costs nothing.
     if s.needs_tick() {

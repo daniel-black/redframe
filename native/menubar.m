@@ -165,3 +165,31 @@ void reel_screen_frame(uint64_t display_id, double *out, size_t n) {
     out[2] = v.size.width;
     out[3] = v.size.height;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Trash with undo
+// ---------------------------------------------------------------------------------------------
+
+static NSURL *g_trashed_at;
+static NSString *g_trashed_from;
+
+// Moves a file or folder to the Trash and remembers where it went, for reel_untrash.
+// Returns 1 on success.
+uint64_t reel_trash_undoable(const uint8_t *p, size_t n) {
+    NSString *path = reel_str(p, n);
+    NSURL *at = nil;
+    if (![[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:path] resultingItemURL:&at error:nil]) return 0;
+    g_trashed_at = at;
+    g_trashed_from = path;
+    reel_thumbs_forget_prefix(path);
+    return 1;
+}
+
+// Puts the last trashed item back where it was. Returns 1 on success.
+uint64_t reel_untrash(void) {
+    if (!g_trashed_at || !g_trashed_from) return 0;
+    BOOL ok = [[NSFileManager defaultManager] moveItemAtURL:g_trashed_at toURL:[NSURL fileURLWithPath:g_trashed_from] error:nil];
+    g_trashed_at = nil;
+    g_trashed_from = nil;
+    return ok ? 1 : 0;
+}

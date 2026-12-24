@@ -69,6 +69,8 @@ pub extern service NativeSys {
     fn choose_folder(start: [u8]) = "reel_choose_folder"
     fn login_item(set: u64) -> u64 = "reel_login_item"
     fn screen_frame(display_id: u64, mut out: [f64]) = "reel_screen_frame"
+    fn trash_undoable(path: [u8]) -> u64 = "reel_trash_undoable"
+    fn untrash() -> u64 = "reel_untrash"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -124,6 +126,8 @@ pub service Native {
     fn choose_folder(start: [u8])
     fn login_item(set: u64) -> u64
     fn screen_frame(display_id: u64, mut out: [f64])
+    fn trash_undoable(path: [u8]) -> u64
+    fn untrash() -> u64
 }
 
 /// Forwards every call to the native code.
@@ -179,6 +183,8 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn choose_folder(start: [u8]) { NativeSys.choose_folder(start) }
     fn login_item(set: u64) -> u64 { NativeSys.login_item(set) }
     fn screen_frame(display_id: u64, mut out: [f64]) { NativeSys.screen_frame(display_id, mut out) }
+    fn trash_undoable(path: [u8]) -> u64 { NativeSys.trash_undoable(path) }
+    fn untrash() -> u64 { NativeSys.untrash() }
 }
 
 /// Reads one pending native event line, or none.

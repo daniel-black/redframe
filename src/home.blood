@@ -228,6 +228,18 @@ priv fn shot_button(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 const SHORTCUT_W: f32 = 56.0
 
+/// "Moved to the Trash" with Undo, for a few seconds after a delete.
+priv fn trash_toast(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if s.trash_until == 0.0 { return }
+    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+    v.row("toast", ui.Box { w: .Fill, style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+        v.system_symbol("i", "trash", 16.0, 13.0, 1, .StyleInk)
+        let t = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+        v.text_box("t", "Moved “${s.trashed_name}” to the Trash.", .Fill, .Hug, t)
+        reel.widgets.button_sized(mut v, "undo", "Undo", .Plain, .Fixed(70.0), 26.0, 12.5, .UndoTrash)
+    }
+}
+
 priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     // Missing permission has its own card in the sidebar; the banner is for errors.
     if s.error.len() == 0 { return }
@@ -308,6 +320,7 @@ priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: st
 priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
         banner(s, mut v)
+        trash_toast(s, mut v)
         if s.library.len() == 0 {
             let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>

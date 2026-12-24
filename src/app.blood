@@ -89,6 +89,8 @@ pub enum Msg {
     TrashDoc
     OpenPrivacy { i: u64 }
     HomeClosed
+    UndoTrash
+    ToastTick
     // Settings
     OpenSettings
     SettingsClosed
@@ -257,6 +259,9 @@ pub struct State {
     pub settings_note: str = ""
     /// True while Reel has no Dock icon (no Reel window is open; the menu bar item remains).
     pub accessory: bool = false
+    /// The name of the item just moved to the Trash, and until when Home offers Undo.
+    pub trashed_name: str = ""
+    pub trash_until: f64 = 0.0
     /// The screen frames (x, y, w, h) for the recording controls and the screenshot panel.
     pub hud_screen: Vec<f64> = []
     pub shot_screen: Vec<f64> = []
@@ -344,6 +349,26 @@ priv fn sort_spans(mut v: Vec<reel.timeline.Span>) {
 priv fn say(mut s: State, text: str) needs { reel.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 3.5
+}
+
+/// Moves a library item to the Trash; Home offers Undo for a few seconds.
+priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
+    let name = library_name(s, dir)
+    if reel.native.Native.trash_undoable(bytes(dir)) == 1 {
+        s.trashed_name = name
+        s.trash_until = now() + TRASH_UNDO_SECS
+    } else {
+        s.error = "Reel could not move this item to the Trash."
+    }
+    s.refresh_library()
+}
+
+pub const TRASH_UNDO_SECS: f64 = 8.0
+
+/// The display name of a library folder.
+priv fn library_name(s: State, dir: str) -> str {
+    for it in s.library { if it.dir == dir { return it.name.clone() } }
+    "the item"
 }
 
 /// The editor window's title: the item's name, so the Window menu and Mission Control show it.
@@ -1570,8 +1595,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                 close_doc(mut s)
                 s.home_hidden = false
             }
-            let _ = reel.native.Native.trash(bytes(dir))
-            s.refresh_library()
+            trash_item(mut s, dir)
         }
         .HomeResized { w } => s.home_w = w
         .CropBegin => {
@@ -1649,8 +1673,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                     close_doc(mut s)
                     s.home_hidden = false
                 }
-                let _ = reel.native.Native.trash(bytes(it.dir))
-                s.refresh_library()
+                trash_item(mut s, it.dir.clone())
             }
         }
         .TrashDoc => {
@@ -1658,11 +1681,19 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             let dir = s.doc.dir.clone()
             if s.shot_dir == dir { s.shot_dir = "" }
             close_doc(mut s)
-            let _ = reel.native.Native.trash(bytes(dir))
-            s.refresh_library()
+            trash_item(mut s, dir)
             s.home_hidden = false
         }
         .OpenPrivacy { i } => reel.native.Native.open_privacy(i)
+        .UndoTrash => {
+            if s.trash_until == 0.0 { return }
+            s.trash_until = 0.0
+            if reel.native.Native.untrash() == 0 { s.error = "Reel could not put the item back. It is still in the Trash." }
+            s.refresh_library()
+        }
+        .ToastTick => {
+            if s.trash_until > 0.0 && now() >= s.trash_until { s.trash_until = 0.0 }
+        }
         .HomeClosed => {
             // Reel keeps running in the menu bar, so the screenshot shortcuts still work.
             s.home_hidden = true

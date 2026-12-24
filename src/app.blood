@@ -99,6 +99,7 @@ pub enum Msg {
     /// Scroll the timeline by a fraction of the visible span.
     TimelineScroll { by: f64 }
     ToastTick
+    QuitTick
     // Settings
     OpenSettings
     SettingsClosed
@@ -283,6 +284,10 @@ pub struct State {
     pub tl_zoom: f64 = 1.0
     /// The recording is paused.
     pub paused: bool = false
+    /// Quit once the recording in progress is saved.
+    pub quit_pending: bool = false
+    /// When to quit anyway after a failed recording (0 = not set).
+    pub quit_at: f64 = 0.0
     /// The drag area last sent over the panel's thumbnail ("x y w h path").
     pub shot_drag_key: str = ""
     pub tl_start: f64 = 0.0
@@ -1311,6 +1316,10 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         reel.native.Native.hotkey(0)
         s.phase = .Idle
         s.paused = false
+        if s.quit_pending {
+            c.quit()
+            return
+        }
         s.discard_armed_until = 0.0
         s.refresh_library()
         s.open_doc(arg)
@@ -1326,6 +1335,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         }
     } else if name == "rec-discarded" {
         s.phase = .Idle
+        if s.quit_pending { c.quit() }
         s.refresh_library()
     } else if name == "rec-error" {
         reel.native.Native.hotkey(0)
@@ -1333,6 +1343,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.discard_armed_until = 0.0
         s.error = "Recording failed: $arg"
         s.rec_error = arg.clone()
+        // A failed recording may still finish its file and post rec-done: give it a moment.
+        if s.quit_pending { s.quit_at = now() + 5.0 }
         if s.home_hidden && s.has_doc { say_long(mut s, "Recording failed: $arg") }
         reel.native.Native.activate()
     } else if name == "menu" {
@@ -1348,7 +1360,14 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             s.settings_note = ""
             reel.native.Native.activate()
         } else if arg == "quit" {
-            c.quit()
+            if s.phase == .Recording || s.phase == .Starting || s.phase == .Saving {
+                // Save the recording first; rec-done (or rec-error) ends the app.
+                s.quit_pending = true
+                stop_record(mut s, false)
+            } else {
+                stop_record(mut s, false)
+                c.quit()
+            }
         }
     } else if name == "ocr-done" {
         let n = std.num.parse_u64(arg) ?? 0
@@ -1805,6 +1824,9 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.trash_until = 0.0
             if reel.native.Native.untrash() == 0 { s.error = "Reel could not put the item back. It is still in the Trash." }
             s.refresh_library()
+        }
+        .QuitTick => {
+            if s.quit_at > 0.0 && now() >= s.quit_at { c.quit() }
         }
         .ToastTick => {
             if s.trash_until > 0.0 && now() >= s.trash_until { s.trash_until = 0.0 }

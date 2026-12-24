@@ -634,3 +634,36 @@ test "Copy Text reads the screenshot inside its crop and reports the result" {
         assert s.notice.contains("No text")
     }
 }
+
+/// Delivers one native event line and says whether the app asked to quit.
+priv fn event_quits(mut s: reel.app.State, line: str) -> bool needs { std.sys.Fs, reel.native.Native, FakeCtrl } {
+    FakeCtrl.push_event(line)
+    let c = ui.Cmds.new<reel.app.Msg>()
+    reel.app.on(mut s, .Wake, mut c)
+    let quit = false
+    loop {
+        let .Some(e) = c.pop() else { break }
+        if e is .Quit { quit = true }
+    }
+    quit
+}
+
+test "a quit request ends the app, even with Home closed" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        send(mut s, .HomeClosed)
+        assert event_quits(mut s, "menu quit")
+    }
+}
+
+test "quitting during a recording saves it first" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = reel.app.State {}
+        s.phase = .Recording
+        assert !event_quits(mut s, "menu quit")
+        assert called("record_stop 0") && s.quit_pending
+        assert event_quits(mut s, "rec-done /lib/r")
+        assert !s.has_doc
+    }
+}

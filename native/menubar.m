@@ -69,7 +69,22 @@ void reel_menubar(uint64_t on) {
     g_recording = 0;
 }
 
-// Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it.
+// The system's quit request (Quit & Reopen after a permission change, Dock > Quit, log out).
+// The UI toolkit turns it into window closes, and Reel keeps running when its windows close,
+// so Reel answers it itself: it posts "menu quit" and Blood ends the app.
+@interface ReelQuitHandler : NSObject
+@end
+
+@implementation ReelQuitHandler
+- (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    reel_post(@"menu quit");
+}
+@end
+
+static ReelQuitHandler *g_quit_handler;
+
+// Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it, points Quit (⌘Q) at
+// Reel's own quit, and takes over the system's quit request.
 static BOOL g_app_menu_done;
 static void add_app_menu_settings(void) {
     if (g_app_menu_done) return;
@@ -78,10 +93,22 @@ static void add_app_menu_settings(void) {
     NSMenu *app = [main itemAtIndex:0].submenu;
     if (!app) return;
     g_app_menu_done = YES;
-    for (NSMenuItem *it in app.itemArray) {
-        if ([it.keyEquivalent isEqualToString:@","]) return;
-    }
     if (!g_target) g_target = [ReelMenuTarget new];
+    // AppKit installs its quit handler while launching, before the toolkit builds the menu, so
+    // this one replaces it.
+    g_quit_handler = [ReelQuitHandler new];
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:g_quit_handler andSelector:@selector(quit:reply:)
+        forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+    BOOL has_settings = NO;
+    for (NSMenuItem *it in app.itemArray) {
+        if ([it.keyEquivalent isEqualToString:@","]) has_settings = YES;
+        if ([it.keyEquivalent isEqualToString:@"q"] && (it.keyEquivalentModifierMask & NSEventModifierFlagCommand)) {
+            it.target = g_target;
+            it.action = @selector(choose:);
+            it.representedObject = @"menu quit";
+        }
+    }
+    if (has_settings) return;
     NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
     it.target = g_target;
     it.representedObject = @"menu settings";

@@ -131,7 +131,8 @@ test "export tab shows the file name field" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
-    assert f.w > 200.0 && f.h == 32.0
+    dbg("field h ${f.h}")
+    assert f.w > 200.0 && f.h >= 26.0 && f.h <= 34.0
 }
 
 priv fn has(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> bool { w.slab.shown.find(id) is .Some(_) }

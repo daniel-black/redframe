@@ -308,9 +308,10 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             hover_border: .Some(reel.theme.c(reel.theme.LINE))
             color: .Some(reel.theme.c(reel.theme.TEXT))
             font: reel.theme.font(13.0)
-            pad: ui.Insets.xy(10.0, 0.0)
+            pad: ui.Insets.xy(10.0, 7.0)
         })
-        v.field("f", "File name", s.export_name, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: fst }, { move value => .ExportName { value } })
+        // The field hugs its text, so equal top and bottom padding center the text and caret.
+        v.field("f", "File name", s.export_name, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(reel.theme.font(13.0)), style: fst }, { move value => .ExportName { value } })
         let ext = if gif { "gif" } else { "mp4" }
         let hint = if reel.app.clean_file_name(s.export_name).len() > 0 { "Saves as ${s.export_file_stem()}.$ext" } else { "Leave empty to use ${s.default_export_stem()}.$ext" }
         text(mut v, "h2", hint, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)

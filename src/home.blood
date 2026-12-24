@@ -360,7 +360,9 @@ priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, s
             v.text("l", label, lab)
             // The shortcut row keeps its height when empty, so both tiles' labels line up.
             v.row("kr", ui.Box { w: .Hug, h: .Fixed(19.0), align: .Center }) { mut v =>
-                if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+                // Plain text, not a keycap: a keycap's padding indents it from the label above.
+                let ks = v.style(ui.Style { font: reel.theme.centered(11.5, ui.FACE_MEDIUM), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                if keys.len() > 0 { v.text("k", keys, ks) }
             }
         }
     v.end(move g)

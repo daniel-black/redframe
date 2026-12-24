@@ -374,6 +374,8 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     let k = rect_of(w, acts.child("shot").child("t").child("kr").child("k"))
     assert k.x >= b.x && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h
     assert has(w, acts.child("record").child("t").child("kr").child("k"))
+    // The shortcut starts at the same x as the label above it.
+    assert k.x == rect_of(w, acts.child("shot").child("t").child("l")).x
     // The labels line up.
     assert rect_of(w, acts.child("record").child("t").child("l")).y == rect_of(w, acts.child("shot").child("t").child("l")).y
     assert reel.home.shot_shortcut(2) == "⌥⇧4"

@@ -187,7 +187,7 @@ priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
             text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
         }
         let body = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-        v.text_box("b", "Bloodshot needs Screen Recording permission to record and take screenshots. Turn Bloodshot on in System Settings, then quit and reopen Bloodshot.", .Fill, .Hug, body)
+        v.text_box("b", "Turn on Bloodshot in System Settings, then reopen it.", .Fill, .Hug, body)
         v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             reel.widgets.button_sized(mut v, "open", "Open System Settings", .Primary, .Fill, 30.0, 12.5, .OpenPrivacy { i: 0 })
             reel.widgets.button_sized(mut v, "check", "Check Again", .Plain, .Fixed(104.0), 30.0, 12.5, .RefreshSources)

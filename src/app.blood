@@ -902,7 +902,7 @@ priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
     if s.recording() || s.phase != .Idle { return }
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Bloodshot needs Screen Recording permission. Allow it in System Settings, then quit and reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
         return
     }
     s.screen_ok = true
@@ -1207,7 +1207,7 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
     s.error = ""
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Bloodshot needs Screen Recording permission. Allow it in System Settings, then quit and reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
         return
     }
     s.screen_ok = true
@@ -1227,7 +1227,7 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
 priv fn pick_window(mut s: State) needs { reel.native.Native } {
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Bloodshot needs Screen Recording permission. Allow it in System Settings, then quit and reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
         s.home_hidden = false
         return
     }

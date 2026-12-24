@@ -472,8 +472,9 @@ static void seek_now(double t) {
     uint64_t gen = ++g_seek_gen;
     [g_player seekToTime:CMTimeMakeWithSeconds(t, 600000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            // Ignore a completion from an older seek or a cancelled (unfinished) seek.
-            if (!finished || gen != g_seek_gen) return;
+            // Ignore a completion from an older seek: a newer one is in flight. The current seek
+            // clears the flag even when cancelled, so the preview never stays stuck.
+            if (gen != g_seek_gen) return;
             seek_done();
         });
     }];

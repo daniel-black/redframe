@@ -13,6 +13,24 @@ pub struct Tip {
 
 priv fn tip(id: ui.Id, text: str) -> Tip { Tip { id, text: text.clone() } }
 
+/// The quick-actions panel's icon buttons.
+pub fn shot() -> Vec<Tip> {
+    let out: Vec<Tip> = []
+    let b = ui.key("shot").child("b")
+    out.push(tip(b.child("pin"), "Pin on top of other windows"))
+    out.push(tip(b.child("rv"), "Show in Finder"))
+    out.push(tip(b.child("tr"), "Move to the Trash"))
+    out.push(tip(b.child("x"), "Close"))
+    out
+}
+
+/// A node's on-screen rectangle (x, y, w, h in window points), if it is shown.
+pub fn rect<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32, f32, f32)> {
+    let .Some(ix) = w.slab.shown.find(id) else { return .None }
+    let r = w.slab.shown.presented[ix]
+    .Some((r.x, r.y, r.w, r.h))
+}
+
 pub fn home(s: reel.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let side = ui.key("root").child("side")

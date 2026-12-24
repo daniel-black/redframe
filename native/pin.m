@@ -1,0 +1,174 @@
+// Screenshot extras: drag the screenshot out of the quick-actions panel, and pin a screenshot
+// as a small floating window.
+#import <Cocoa/Cocoa.h>
+#import "reel.h"
+
+// ---------------------------------------------------------------------------------------------
+// Dragging out of the panel
+// ---------------------------------------------------------------------------------------------
+
+// A transparent view over the panel's thumbnail. A drag carries the PNG file to any app; a plain
+// click posts "shot-click" (Blood opens the editor).
+@interface ReelDragView : NSView <NSDraggingSource>
+@property(nonatomic, copy) NSString *path;
+@end
+
+@implementation ReelDragView {
+    NSPoint _down;
+    BOOL _dragging;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor openHandCursor]]; }
+- (void)mouseDown:(NSEvent *)e { _down = e.locationInWindow; _dragging = NO; }
+- (void)mouseDragged:(NSEvent *)e {
+    if (_dragging || !self.path.length) return;
+    NSPoint p = e.locationInWindow;
+    if (hypot(p.x - _down.x, p.y - _down.y) < 4) return;
+    _dragging = YES;
+    NSURL *url = [NSURL fileURLWithPath:self.path];
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+    NSImage *img = [[NSImage alloc] initWithContentsOfURL:url];
+    NSRect frame = self.bounds;
+    if (img.size.width > 0 && img.size.height > 0) {
+        // Drag a copy the size of the thumbnail, keeping the image's shape.
+        CGFloat k = MIN(frame.size.width / img.size.width, frame.size.height / img.size.height);
+        NSSize sz = NSMakeSize(img.size.width * k, img.size.height * k);
+        frame = NSMakeRect(NSMidX(self.bounds) - sz.width / 2, NSMidY(self.bounds) - sz.height / 2, sz.width, sz.height);
+    }
+    [item setDraggingFrame:frame contents:img];
+    [self beginDraggingSessionWithItems:@[item] event:e source:self];
+}
+- (void)mouseUp:(NSEvent *)e {
+    if (!_dragging) reel_post(@"shot-click");
+    _dragging = NO;
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession *)s sourceOperationMaskForDraggingContext:(NSDraggingContext)c {
+    return NSDragOperationCopy;
+}
+- (void)draggingSession:(NSDraggingSession *)s endedAtPoint:(NSPoint)p operation:(NSDragOperation)op {
+    if (op != NSDragOperationNone) reel_post(@"shot-dragged");
+}
+@end
+
+static ReelDragView *g_drag_view;
+
+// Puts the drag area over the panel window titled `title`, at (x, y, w, h) in points from the
+// window's top left, for the file at `path`. An empty path removes it.
+void reel_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, double h, const uint8_t *pp, size_t pn) {
+    NSString *title = reel_str(tp, tn);
+    NSString *path = reel_str(pp, pn);
+    if (!path.length || w <= 0 || h <= 0) {
+        [g_drag_view removeFromSuperview];
+        g_drag_view = nil;
+        return;
+    }
+    NSWindow *win = nil;
+    for (NSWindow *candidate in NSApp.windows) if ([candidate.title isEqualToString:title]) win = candidate;
+    NSView *host = win.contentView;
+    if (!host) return;
+    NSRect r = host.isFlipped ? NSMakeRect(x, y, w, h) : NSMakeRect(x, host.bounds.size.height - y - h, w, h);
+    if (!g_drag_view || g_drag_view.superview != host) {
+        [g_drag_view removeFromSuperview];
+        g_drag_view = [[ReelDragView alloc] initWithFrame:r];
+        [host addSubview:g_drag_view positioned:NSWindowAbove relativeTo:nil];
+    }
+    g_drag_view.frame = r;
+    g_drag_view.path = path;
+    g_drag_view.toolTip = @"Drag into any app, or click to edit";
+    [win invalidateCursorRectsForView:g_drag_view];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pinned screenshots
+// ---------------------------------------------------------------------------------------------
+
+// The image in a pinned window. It drags the file out like the panel does; a drag on the
+// image with the Option key held moves the window instead (the background moves it too).
+@interface ReelPinView : NSImageView <NSDraggingSource>
+@property(nonatomic, copy) NSString *path;
+@end
+
+@implementation ReelPinView {
+    NSPoint _down;
+    BOOL _dragged;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (BOOL)mouseDownCanMoveWindow { return YES; }
+- (void)mouseDown:(NSEvent *)e { _down = e.locationInWindow; _dragged = NO; }
+- (void)mouseDragged:(NSEvent *)e {
+    if (_dragged) return;
+    NSPoint p = e.locationInWindow;
+    if (hypot(p.x - _down.x, p.y - _down.y) < 4) return;
+    _dragged = YES;
+    if (e.modifierFlags & NSEventModifierFlagOption) {
+        [self.window performWindowDragWithEvent:e];
+        return;
+    }
+    NSURL *url = [NSURL fileURLWithPath:self.path];
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+    [item setDraggingFrame:self.bounds contents:self.image];
+    [self beginDraggingSessionWithItems:@[item] event:e source:self];
+}
+- (void)mouseUp:(NSEvent *)e {
+    if (!_dragged && e.clickCount == 2) [self.window close];
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession *)s sourceOperationMaskForDraggingContext:(NSDraggingContext)c {
+    return NSDragOperationCopy;
+}
+@end
+
+@interface ReelPinPanel : NSPanel
+@end
+
+@implementation ReelPinPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (void)cancelOperation:(id)sender { [self close]; }
+@end
+
+static NSMutableArray<NSWindow *> *g_pins;
+
+// Opens the image at `path` in a small floating window that stays above other windows.
+// Esc or a double-click closes it; drag the image into any app; drag the title bar to move it.
+uint64_t reel_pin(const uint8_t *p, size_t n) {
+    NSString *path = reel_str(p, n);
+    NSImage *img = [[NSImage alloc] initWithContentsOfFile:path];
+    if (!img || img.size.width <= 0 || img.size.height <= 0) return 0;
+    // The PNG records its pixel density, so size is in points. Start at most 480 x 360.
+    NSSize sz = img.size;
+    CGFloat k = MIN(1.0, MIN(480.0 / sz.width, 360.0 / sz.height));
+    NSSize show = NSMakeSize(round(sz.width * k), round(sz.height * k));
+    NSPoint m = [NSEvent mouseLocation];
+    NSRect frame = NSMakeRect(m.x - show.width / 2, m.y - show.height / 2, show.width, show.height);
+    ReelPinPanel *w = [[ReelPinPanel alloc] initWithContentRect:frame
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskUtilityWindow
+        backing:NSBackingStoreBuffered defer:NO];
+    w.title = @"Pinned Screenshot";
+    w.titlebarAppearsTransparent = YES;
+    w.titleVisibility = NSWindowTitleHidden;
+    w.level = NSFloatingWindowLevel;
+    w.floatingPanel = YES;
+    w.hidesOnDeactivate = NO;
+    w.releasedWhenClosed = NO;
+    w.movableByWindowBackground = YES;
+    w.contentAspectRatio = sz;
+    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    w.minSize = NSMakeSize(80, 60);
+    ReelPinView *v = [[ReelPinView alloc] initWithFrame:NSMakeRect(0, 0, show.width, show.height)];
+    v.image = img;
+    v.path = path;
+    v.imageScaling = NSImageScaleProportionallyUpOrDown;
+    v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    v.toolTip = @"Drag into any app. Double-click or press Esc to close.";
+    w.contentView = v;
+    w.contentView.wantsLayer = YES;
+    w.contentView.layer.cornerRadius = 8;
+    w.contentView.layer.masksToBounds = YES;
+    if (!g_pins) g_pins = [NSMutableArray array];
+    // Drop closed pins.
+    NSMutableArray *open = [NSMutableArray array];
+    for (NSWindow *pw in g_pins) if (pw.isVisible) [open addObject:pw];
+    g_pins = open;
+    [g_pins addObject:w];
+    [w makeKeyAndOrderFront:nil];
+    return 1;
+}

@@ -283,7 +283,7 @@ test "the quick-actions panel fits and its buttons take clicks" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
     let b = ui.key("shot").child("b")
-    for k in ["copy", "edit", "rv", "tr", "x"] {
+    for k in ["copy", "edit", "pin", "rv", "tr", "x"] {
         let r = rect_of(w, b.child(k))
         assert r.x >= 0.0 && r.x + r.w <= reel.hud.SHOT_W && r.y + r.h <= reel.hud.SHOT_H
     }

@@ -239,6 +239,13 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("trash ${std.text.from_utf8_lossy(path)}") })
         1
     }
+    fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("shot_drag ${std.text.from_utf8_lossy(path)}") })
+    }
+    fn pin(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pin ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
     fn untrash() -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("untrash") })
         1
@@ -543,5 +550,21 @@ test "the timeline zooms around the playhead and drags map to the visible span" 
         assert s.tl_zoom == s.tl_max_zoom()
         send(mut s, .TimelineFit)
         assert s.tl_zoom == 1.0 && s.tl_start == 0.0
+    }
+}
+
+test "the panel pins, opens on a thumbnail click, and closes after a drag-out" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.shot_dir = "/lib/s"
+        send(mut s, .ShotPin)
+        assert called("pin /lib/s/still.png") && s.shot_dir.len() == 0
+        s.shot_dir = "/lib/s"
+        event(mut s, "shot-dragged")
+        assert s.shot_dir.len() == 0
+        s.shot_dir = "/lib/s"
+        event(mut s, "shot-click")
+        assert s.has_doc && s.doc.dir == "/lib/s" && s.shot_dir.len() == 0
     }
 }

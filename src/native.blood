@@ -71,6 +71,10 @@ pub extern service NativeSys {
     fn screen_frame(display_id: u64, mut out: [f64]) = "reel_screen_frame"
     fn trash_undoable(path: [u8]) -> u64 = "reel_trash_undoable"
     fn untrash() -> u64 = "reel_untrash"
+
+    // Screenshot extras (native/pin.m)
+    fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) = "reel_shot_drag"
+    fn pin(path: [u8]) -> u64 = "reel_pin"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -128,6 +132,8 @@ pub service Native {
     fn screen_frame(display_id: u64, mut out: [f64])
     fn trash_undoable(path: [u8]) -> u64
     fn untrash() -> u64
+    fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8])
+    fn pin(path: [u8]) -> u64
 }
 
 /// Forwards every call to the native code.
@@ -185,6 +191,8 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn screen_frame(display_id: u64, mut out: [f64]) { NativeSys.screen_frame(display_id, mut out) }
     fn trash_undoable(path: [u8]) -> u64 { NativeSys.trash_undoable(path) }
     fn untrash() -> u64 { NativeSys.untrash() }
+    fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) { NativeSys.shot_drag(title, x, y, w, h, path) }
+    fn pin(path: [u8]) -> u64 { NativeSys.pin(path) }
 }
 
 /// Reads one pending native event line, or none.

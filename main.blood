@@ -150,6 +150,30 @@ pub fn main() -> u8 {
             } else {
                 s.tips_editor = ""
             }
+            // The quick-actions panel: tooltips, and the drag area over its thumbnail.
+            let drag_key: str = ""
+            let drag_rect = (0.0f32, 0.0f32, 0.0f32, 0.0f32)
+            if r.find_slot(.Shot) is .Some(ix) {
+                if r.take_slot(ix) is .Some(lw) {
+                    let spec = reel.tips.spec(lw.session.scene, reel.tips.shot())
+                    if reel.tips.rect(lw.session.scene, ui.key("shot").child("th")) is .Some(rc) { drag_rect = rc }
+                    r.restore_slot(ix, move lw)
+                    if spec != s.tips_shot {
+                        reel.native.Native.set_tooltips(reel.app.bytes("Reel Screenshot"), reel.app.bytes(spec))
+                        s.tips_shot = spec
+                    }
+                }
+                if s.shot_dir.len() > 0 && drag_rect.2 > 0.0 {
+                    drag_key = "${drag_rect.0} ${drag_rect.1} ${drag_rect.2} ${drag_rect.3} ${s.shot_dir}"
+                }
+            } else {
+                s.tips_shot = ""
+            }
+            if drag_key != s.shot_drag_key {
+                s.shot_drag_key = drag_key.clone()
+                let png = if drag_key.len() > 0 { reel.app.still_png(s.shot_dir) } else { "" }
+                reel.native.Native.shot_drag(reel.app.bytes("Reel Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), reel.app.bytes(png))
+            }
             if r.find_slot(.Home) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     let spec = reel.tips.spec(lw.session.scene, reel.tips.home(s))

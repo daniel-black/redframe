@@ -118,6 +118,8 @@ pub enum Msg {
     ShotDismiss
     /// Moves the screenshot just taken to the Trash.
     ShotTrash
+    /// Pins the screenshot just taken in a floating window.
+    ShotPin
     /// The quick-actions panel's slow timer.
     ShotTick
     HomeResized { w: f32 }
@@ -244,6 +246,7 @@ pub struct State {
     pub typing: bool = false
     /// The tooltip lists last sent to the Home and Editor windows.
     pub tips_home: str = ""
+    pub tips_shot: str = ""
     pub tips_editor: str = ""
     /// The screenshot the quick-actions panel shows (empty: no panel).
     pub shot_dir: str = ""
@@ -272,6 +275,8 @@ pub struct State {
     /// The timeline view: how far it is zoomed in (1 shows the whole recording) and the
     /// source time at its left edge.
     pub tl_zoom: f64 = 1.0
+    /// The drag area last sent over the panel's thumbnail ("x y w h path").
+    pub shot_drag_key: str = ""
     pub tl_start: f64 = 0.0
     pub trash_until: f64 = 0.0
     /// The screen frames (x, y, w, h) for the recording controls and the screenshot panel.
@@ -1324,6 +1329,16 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         } else if arg == "quit" {
             c.quit()
         }
+    } else if name == "shot-click" {
+        if s.shot_dir.len() > 0 {
+            let dir = s.shot_dir.clone()
+            s.shot_dir = ""
+            s.open_doc(dir)
+            reel.native.Native.activate()
+        }
+    } else if name == "shot-dragged" {
+        // The screenshot went into another app: the panel's job is done.
+        s.shot_dir = ""
     } else if name == "folder" {
         if arg.len() > 0 {
             s.settings.export_dir = arg.clone()
@@ -1637,6 +1652,11 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.shot_until = now() + SHOT_SECS
         }
         .ShotDismiss => s.shot_dir = ""
+        .ShotPin => {
+            let dir = s.shot_dir.clone()
+            s.shot_dir = ""
+            if reel.native.Native.pin(bytes(still_png(dir))) == 0 { s.error = "Reel could not pin the screenshot." }
+        }
         .ShotTrash => {
             let dir = s.shot_dir.clone()
             s.shot_dir = ""

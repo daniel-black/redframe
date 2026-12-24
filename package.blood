@@ -1,0 +1,19 @@
+/// Reel: a screen recorder and editor for macOS.
+Package {
+    name: "reel"
+    version: "0.1.0"
+    entry: "reel.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["reel_*"]
+        macos: Link {
+            c_sources: ["native/spike.m"]
+            c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "CoreVideo", "IOSurface", "CoreImage", "Metal"]
+        }
+    }
+}

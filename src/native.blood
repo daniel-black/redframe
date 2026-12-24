@@ -1,0 +1,8 @@
+namespace reel.native
+
+pub extern service Native {
+    fn spike_pipe() -> i32 = "reel_spike_pipe"
+    fn spike_poke() = "reel_spike_poke"
+    fn spike_drain() -> u64 = "reel_spike_drain"
+    fn spike_bind(host: u64, slot: u64, frame: u64) -> u64 = "reel_spike_bind"
+}

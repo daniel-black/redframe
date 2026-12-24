@@ -60,6 +60,21 @@ pub struct Item {
     pub thumb: str = ""
     /// A screenshot rather than a recording.
     pub still: bool = false
+    /// The name the user gave it (empty: none). Kept in project.json.
+    pub title: str = ""
+}
+
+/// The part of project.json that Home reads.
+@derive(std.Json)
+priv struct Named {
+    title: str = ""
+}
+
+/// The custom title in a project file's text, or "" when it has none or cannot be read.
+pub fn title_of(project_text: str) -> str {
+    if project_text.len() == 0 { return "" }
+    let n: Named = try { std.json.decode(project_text)? } catch { std.json.Bad { .. } => Named {} }
+    n.title
 }
 
 /// The recordings in `root`, newest first. Folders without a finished `meta.json` are skipped.
@@ -84,6 +99,7 @@ pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
             source: meta.source_name.clone()
             thumb: if has_thumb { thumb } else { "" }
             still: meta.kind == "still"
+            title: title_of(read_optional(std.path.join(dir, "project.json")) ?? "")
         })
     }
     // Folder names start with the date, so name order is time order.
@@ -153,4 +169,15 @@ test "sources parse" {
     assert s.displays.len() == 1 && s.displays[0].name == "Built-in"
     assert s.windows[0].label() == "Safari — Home"
     assert parse_sources("nonsense").displays.len() == 0
+}
+
+test "titles come from project.json, and old files without one still read" {
+    let p = reel.project.Project {}
+    p.title = "Launch demo"
+    assert title_of(std.json.encode(p)) == "Launch demo"
+    assert title_of(std.json.encode(reel.project.Project {})) == ""
+    assert title_of("{\"version\":1,\"auto_zoomed\":true}") == ""
+    assert title_of("not json") == ""
+    let old: reel.project.Project = try { std.json.decode("{\"version\":1,\"auto_zoomed\":true}")? } catch { std.json.Bad { .. } => reel.project.Project { version: 99 } }
+    assert old.version == 1 && old.auto_zoomed && old.title == ""
 }

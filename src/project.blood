@@ -122,6 +122,8 @@ pub struct Project {
     pub auto_zoomed: bool = false
     /// The part of the source to show (screenshots; the whole image by default).
     pub crop: reel.crop.Crop = reel.crop.Crop {}
+    /// The name the user gave the item on Home (empty: show the source name).
+    pub title: str = ""
 }
 
 /// The source size in pixels after the crop.

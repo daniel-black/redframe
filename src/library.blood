@@ -1,0 +1,248 @@
+/// The library on Home: friendly dates, day groups, search and sort order.
+///
+/// Everything here is pure except `local_now`: the caller passes the current local date, so
+/// the tests can fix it.
+namespace reel.library
+
+/// Sort orders for the library (`Settings.library_sort`).
+pub const SORT_NEWEST: u64 = 0
+pub const SORT_OLDEST: u64 = 1
+pub const SORT_NAME: u64 = 2
+
+/// Day groups, in newest-first order.
+pub const DAY_TODAY: u64 = 0
+pub const DAY_YESTERDAY: u64 = 1
+pub const DAY_THIS_WEEK: u64 = 2
+pub const DAY_EARLIER: u64 = 3
+
+/// A local date and time read from a `created` stamp such as "2026-12-24 08:39:43".
+@derive(Copy, Eq, Show)
+pub struct Stamp {
+    pub year: i64
+    pub month: u64
+    pub day: u64
+    pub hour: u64 = 0
+    pub minute: u64 = 0
+    /// Days since 1970-01-01.
+    pub days: i64 = 0
+}
+
+priv fn num(text: str, a: u64, b: u64) -> Option<u64> {
+    if b > text.len() { return .None }
+    for k in a..b {
+        let c = text.byte(k)
+        if c < 48u8 || c > 57u8 { return .None }
+    }
+    let v: u64 = try { std.num.parse_u64(text[a..b])? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    .Some(v)
+}
+
+/// Days since 1970-01-01 for a date in the proleptic Gregorian calendar.
+pub fn days_from_civil(year: i64, month: u64, day: u64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = if y >= 0 { y / 400 } else { (y - 399) / 400 }
+    let yoe = y - era * 400
+    let m = month.to_i64()
+    let mp = if m > 2 { m - 3 } else { m + 9 }
+    let doy = (153 * mp + 2) / 5 + day.to_i64() - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// The weekday of a day number: 0 is Monday, 6 is Sunday.
+pub fn weekday(days: i64) -> u64 {
+    // 1970-01-01 was a Thursday.
+    let r = (days + 3) % 7
+    (if r < 0 { r + 7 } else { r }).to_u64()
+}
+
+/// Reads "YYYY-MM-DD" with an optional " HH:MM" or " HH:MM:SS" after it.
+pub fn parse_stamp(text: str) -> Option<Stamp> {
+    if text.len() < 10 || text.byte(4) != 45u8 || text.byte(7) != 45u8 { return .None }
+    let .Some(year) = num(text, 0, 4) else { return .None }
+    let .Some(month) = num(text, 5, 7) else { return .None }
+    let .Some(day) = num(text, 8, 10) else { return .None }
+    if month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let st = Stamp { year: year.to_i64(), month, day, days: days_from_civil(year.to_i64(), month, day) }
+    if text.len() >= 16 && text.byte(13) == 58u8 {
+        let .Some(h) = num(text, 11, 13) else { return .Some(st) }
+        let .Some(mi) = num(text, 14, 16) else { return .Some(st) }
+        if h < 24 && mi < 60 {
+            st.hour = h
+            st.minute = mi
+        }
+    }
+    .Some(st)
+}
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// "8:39 AM" on a 12-hour clock.
+pub fn clock12(hour: u64, minute: u64) -> str {
+    let h = if hour % 12 == 0 { 12 } else { hour % 12 }
+    let mm = if minute < 10 { "0$minute" } else { "$minute" }
+    "$h:$mm ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+/// A card's date: "Today, 8:39 AM", "Yesterday, 9:12 PM", "Dec 21, 4:05 PM", or
+/// "Dec 21, 2025, 4:05 PM" in another year. `now` is the local date ("YYYY-MM-DD", the time may
+/// follow). Text that is not a date comes back as it is.
+pub fn friendly(created: str, now: str) -> str {
+    let .Some(st) = parse_stamp(created) else { return created.clone() }
+    let t = clock12(st.hour, st.minute)
+    let mon = MONTHS[st.month - 1]
+    let .Some(today) = parse_stamp(now) else { return "$mon ${st.day}, ${st.year}, $t" }
+    let ago = today.days - st.days
+    if ago == 0 { return "Today, $t" }
+    if ago == 1 { return "Yesterday, $t" }
+    if st.year == today.year { "$mon ${st.day}, $t" } else { "$mon ${st.day}, ${st.year}, $t" }
+}
+
+/// The day group of a stamp: today, yesterday, earlier in this week (weeks start on Monday),
+/// or earlier. A stamp that cannot be read is "earlier"; one in the future is "today".
+pub fn day_group(created: str, now: str) -> u64 {
+    let .Some(st) = parse_stamp(created) else { return DAY_EARLIER }
+    let .Some(today) = parse_stamp(now) else { return DAY_EARLIER }
+    let ago = today.days - st.days
+    if ago <= 0 { return DAY_TODAY }
+    if ago == 1 { return DAY_YESTERDAY }
+    if ago.to_u64() <= weekday(today.days) { return DAY_THIS_WEEK }
+    DAY_EARLIER
+}
+
+pub fn day_label(group: u64) -> str {
+    match group {
+        0 => "Today"
+        1 => "Yesterday"
+        2 => "Earlier this week"
+        _ => "Earlier"
+    }
+}
+
+/// ASCII letters in lower case; other text stays as it is.
+pub fn lower(text: str) -> str {
+    let b = std.bytes.of_str(text)
+    for k in 0..b.len() {
+        if b[k] >= 65u8 && b[k] <= 90u8 { b[k] = b[k] + 32u8 }
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+/// The name a card shows: the custom title, else the source name, else the kind.
+pub fn label(it: reel.store.Item) -> str {
+    if it.title.len() > 0 { return it.title.clone() }
+    if it.source.len() > 0 { return it.source.clone() }
+    if it.still { "Screenshot" } else { "Recording" }
+}
+
+/// True when the custom title or the source name holds `query` (case-insensitive). An empty
+/// query matches everything.
+pub fn matches(it: reel.store.Item, query: str) -> bool {
+    let q = lower(query.trim())
+    if q.len() == 0 { return true }
+    lower(it.title).contains(q) || lower(it.source).contains(q) || lower(label(it)).contains(q)
+}
+
+/// The indexes of the items of one kind that match `query`, in `sort` order. `items` comes
+/// newest first.
+pub fn order(items: [reel.store.Item], still: bool, query: str, sort: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..items.len() {
+        if items[i].still == still && matches(items[i], query) { out.push(i) }
+    }
+    if sort == SORT_OLDEST {
+        let rev: Vec<u64> = []
+        let n = out.len()
+        for k in 0..n { rev.push(out[n - 1 - k]) }
+        return rev
+    }
+    if sort == SORT_NAME {
+        let keys: Vec<str> = []
+        for i in 0..items.len() { keys.push(lower(label(items[i]))) }
+        // Same names keep newest first (the index order).
+        out.sort_by { a, b =>
+            if keys[a] < keys[b] { .Less } else if keys[a] > keys[b] { .Greater } else if a < b { .Less } else if a > b { .Greater } else { .Equal }
+        }
+    }
+    out
+}
+
+/// The local date and time now, as "YYYY-MM-DD HH:MM:SS".
+pub fn local_now() -> str needs { std.sys.Clock } {
+    let t = std.sys.Clock.wall()
+    let dt = try { std.time.local(t)? } catch { std.sys.IoError { .. } => std.time.utc(t) }
+    let out: str = ""
+    std.time.push_civil(mut out, dt, "%F %T")
+    out
+}
+
+test "stamps parse, and bad text does not" {
+    let st = parse_stamp("2026-12-24 08:39:43") ?? Stamp { year: 0, month: 1, day: 1 }
+    assert st.year == 2026 && st.month == 12 && st.day == 24 && st.hour == 8 && st.minute == 39
+    assert days_from_civil(1970, 1, 1) == 0
+    assert days_from_civil(2000, 3, 1) == 11017
+    assert weekday(days_from_civil(2026, 12, 24)) == 3
+    assert parse_stamp("2026-12-24").is_some()
+    assert parse_stamp("nonsense").is_none()
+    assert parse_stamp("2026-13-01 00:00:00").is_none()
+    assert parse_stamp("").is_none()
+}
+
+test "friendly dates" {
+    let now = "2026-12-24 12:00:00"
+    assert friendly("2026-12-24 08:39:43", now) == "Today, 8:39 AM"
+    assert friendly("2026-12-23 21:12:00", now) == "Yesterday, 9:12 PM"
+    assert friendly("2026-12-21 16:05:10", now) == "Dec 21, 4:05 PM"
+    assert friendly("2025-12-21 00:05:10", now) == "Dec 21, 2025, 12:05 AM"
+    assert friendly("2026-12-24 12:00:00", now) == "Today, 12:00 PM"
+    // Across a new year, yesterday is still yesterday.
+    assert friendly("2026-12-31 23:59:00", "2027-01-01") == "Yesterday, 11:59 PM"
+    assert friendly("odd", now) == "odd"
+    assert friendly("2026-12-21 16:05:10", "") == "Dec 21, 2026, 4:05 PM"
+}
+
+test "day groups follow the week" {
+    // 2026-12-24 is a Thursday: Monday the 21st is this week, Sunday the 20th is not.
+    let now = "2026-12-24"
+    assert day_group("2026-12-24 01:00:00", now) == DAY_TODAY
+    assert day_group("2026-12-23 23:00:00", now) == DAY_YESTERDAY
+    assert day_group("2026-12-22 10:00:00", now) == DAY_THIS_WEEK
+    assert day_group("2026-12-21 10:00:00", now) == DAY_THIS_WEEK
+    assert day_group("2026-12-20 10:00:00", now) == DAY_EARLIER
+    assert day_group("2026-12-25 10:00:00", now) == DAY_TODAY
+    assert day_group("bad", now) == DAY_EARLIER
+    // On a Monday, Saturday is earlier.
+    assert day_group("2026-12-19 10:00:00", "2026-12-21") == DAY_EARLIER
+    assert day_label(DAY_THIS_WEEK) == "Earlier this week"
+}
+
+priv fn item(name: str, source: str, title: str, still: bool) -> reel.store.Item {
+    reel.store.Item { dir: "/lib/$name", name: name.clone(), source: source.clone(), title: title.clone(), still }
+}
+
+test "search matches the source and the custom title, in any case" {
+    let a = item("3", "Safari — Home", "", false)
+    let b = item("2", "Built-in Display", "Launch demo", false)
+    assert matches(a, "safari") && matches(a, "  HOME ") && !matches(a, "demo")
+    assert matches(b, "LAUNCH") && matches(b, "built") && matches(b, "")
+    assert matches(item("1", "", "", true), "screenshot")
+    assert lower("ÄbC") == "Äbc"
+}
+
+test "sort orders and filters" {
+    let items: Vec<reel.store.Item> = [
+        item("3", "zeta", "", false)
+        item("2", "Alpha", "", false)
+        item("1", "beta", "", true)
+        item("0", "", "Middle", false)
+    ]
+    assert order(items, false, "", SORT_NEWEST) == [0u64, 1u64, 3u64]
+    assert order(items, false, "", SORT_OLDEST) == [3u64, 1u64, 0u64]
+    assert order(items, false, "", SORT_NAME) == [1u64, 3u64, 0u64]
+    assert order(items, true, "", SORT_NAME) == [2u64]
+    assert order(items, false, "a", SORT_NEWEST) == [0u64, 1u64]
+    assert order(items, false, "nothing", SORT_NEWEST).len() == 0
+}

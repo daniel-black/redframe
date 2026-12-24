@@ -61,10 +61,15 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, o
         if !disabled { v.on_click(move msg) }
         v.describe(if disabled { ui.DISABLED } else { 0u8 }, spoken_name(symbol))
         v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.system_symbol("i", symbol, size * 0.62, size * 0.46, 1, .StyleInk)
+            v.system_symbol("i", symbol, symbol_box(size * 0.62), size * 0.46, 1, .StyleInk)
         }
     v.end(move cg1)
 }
+
+/// A symbol's box rounded to an even number of points. A fractional box (17.36 pt) makes the
+/// toolkit stretch a whole-pixel bitmap into a part-pixel quad, which blurs the symbol; an even
+/// box also centers on whole pixels in an even-sized button.
+pub fn symbol_box(pt: f32) -> f32 { std.f32.max(std.f32.round(pt * 0.5) * 2.0, 2.0) }
 
 /// What a screen reader says for an icon-only button, by its symbol.
 pub fn spoken_name(symbol: str) -> str {

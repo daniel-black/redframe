@@ -487,7 +487,7 @@ priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, 
         } else {
             v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 let k = std.f32.min(tw, th * 1.6) / 184.0
-                v.system_symbol("i", if it.still { "photo" } else { "film" }, 30.0 * k + 6.0, 22.0 * k + 4.0, 1, .StyleInk)
+                v.system_symbol("i", if it.still { "photo" } else { "film" }, reel.widgets.symbol_box(30.0 * k + 6.0), 22.0 * k + 4.0, 1, .StyleInk)
             }
         }
         if pill && !it.still {

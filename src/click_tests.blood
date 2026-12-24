@@ -1115,3 +1115,19 @@ test "thumbnail slots go to the cards on screen and are reused as they scroll aw
     for sl in s.thumb_slot { if sl > 0u32 { given += 1 } }
     assert given == reel.home.THUMB_SLOTS.to_u64()
 }
+
+test "symbol boxes are whole, even points, so icons stay sharp" {
+    assert reel.widgets.symbol_box(28.0 * 0.62) == 18.0
+    assert reel.widgets.symbol_box(30.0 * 0.62) == 18.0
+    assert reel.widgets.symbol_box(1.0) == 2.0
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let b = ui.key("root").child("main").child("bottom").child("transport").child("tzo")
+    let r = rect_of(w, b)
+    let i = rect_of(w, b.child("c").child("i"))
+    assert i.w == 18.0 && i.h == 18.0
+    // Centered on whole points in the 28 pt button.
+    assert i.x - r.x == 5.0 && i.y - r.y == 5.0
+}

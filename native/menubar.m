@@ -251,3 +251,35 @@ uint64_t reel_untrash(void) {
     g_trashed_from = nil;
     return ok ? 1 : 0;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Popup menus in Bloodshot's windows (the library's View menu)
+// ---------------------------------------------------------------------------------------------
+
+// Shows a menu at the pointer. `spec` has one line per row: "-" a separator, "#Title" a section
+// heading, or "EVENT<TAB>Title<TAB>FLAGS" an item, where FLAGS may hold "c" (checked) and "d"
+// (disabled). Choosing an item posts EVENT. The menu opens after the current turn returns, so
+// the click that asked for it finishes first.
+void reel_popup_menu(const uint8_t *p, size_t n) {
+    NSString *spec = reel_str(p, n);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!g_target) g_target = [ReelMenuTarget new];
+        NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+        menu.autoenablesItems = NO;
+        for (NSString *line in [spec componentsSeparatedByString:@"\n"]) {
+            if (!line.length) continue;
+            if ([line isEqualToString:@"-"]) { [menu addItem:[NSMenuItem separatorItem]]; continue; }
+            if ([line hasPrefix:@"#"]) {
+                [menu addItem:[NSMenuItem sectionHeaderWithTitle:[line substringFromIndex:1]]];
+                continue;
+            }
+            NSArray<NSString *> *f = [line componentsSeparatedByString:@"\t"];
+            if (f.count < 2) continue;
+            NSMenuItem *it = add_item(menu, f[1], f[0], nil, 0);
+            NSString *flags = f.count > 2 ? f[2] : @"";
+            if ([flags containsString:@"c"]) it.state = NSControlStateValueOn;
+            if ([flags containsString:@"d"]) it.enabled = NO;
+        }
+        [menu popUpMenuPositioningItem:nil atLocation:[NSEvent mouseLocation] inView:nil];
+    });
+}

@@ -528,17 +528,15 @@ test "search filters both sections, counts follow, and Esc clears it" {
     assert has(w, grid.child("shots")) && !has(w, grid.child("recs"))
 }
 
-test "the sort control and a double-click on a title" {
+test "the View button and a double-click on a title" {
     let s = dated_library()
     let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let name = rect_of(w, ui.key("root").child("lib").child("bar").child("sort").child("s2"))
-    w.input_with(mut s, ui.Input.Down { x: name.x + 5.0, y: name.y + 5.0 }, draw, search_on)
-    w.input_with(mut s, ui.Input.Up { x: name.x + 5.0, y: name.y + 5.0 }, draw, search_on)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.settings.library_sort == reel.library.SORT_NAME
-    s.settings.library_sort = reel.library.SORT_NEWEST
+    // Search and one View button share the bar; the search gets nearly all of it.
+    let bar = ui.key("root").child("lib").child("bar")
+    let view = rect_of(w, bar.child("view"))
+    assert view.w < 60.0 && rect_of(w, bar.child("search")).w > 550.0 && !has(w, bar.child("sort"))
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))

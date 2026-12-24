@@ -18,6 +18,33 @@ pub const LIST_THUMB_H: f32 = 40.0
 const CARD_GAP: f32 = 14.0
 
 /// The thumbnail size for the library's current view.
+priv fn check(on: bool) -> str { if on { "c" } else { "" } }
+
+/// The View menu (see reel_popup_menu for the format). Each choice posts a `view ...` event.
+pub fn view_menu(s: reel.app.State) -> str {
+    let set = s.settings
+    let out = ""
+    out.push("view cards\tAs Cards\t${check(!set.library_list)}\n")
+    out.push("view list\tAs List\t${check(set.library_list)}\n")
+    out.push("-\n#Card Size\n")
+    let names: [str; 3] = ["Small", "Medium", "Large"]
+    for i in 0..3u64 {
+        // The size is for cards; in the list it shows which size cards come back at.
+        let flags = "${check(!set.library_list && set.thumb_size == i)}${if set.library_list { "d" } else { "" }}"
+        out.push("view size $i\t${names[i]}\t$flags\n")
+    }
+    out.push("-\n#Sort By\n")
+    let sorts: [str; 3] = ["Newest First", "Oldest First", "Name"]
+    for i in 0..3u64 { out.push("view sort $i\t${sorts[i]}\t${check(set.library_sort == i)}\n") }
+    out
+}
+
+/// How the library is ordered, for the section headings.
+pub fn order_label(s: reel.app.State) -> str {
+    let i = s.settings.library_sort
+    if i == reel.library.SORT_OLDEST { "oldest first" } else if i == reel.library.SORT_NAME { "by name" } else { "newest first" }
+}
+
 pub fn thumb_size(s: reel.app.State) -> (f32, f32) {
     if s.settings.library_list { return (LIST_THUMB_W, LIST_THUMB_H) }
     let i = std.num.min<u64>(s.settings.thumb_size, 2)
@@ -483,7 +510,8 @@ priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: st
         v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
             text(mut v, "t", title, 17.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
-            text(mut v, "n", if n == 1 { "1 $one" } else { "$n $many" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            // The count, and the order (its control is in the View menu).
+            text(mut v, "n", "${if n == 1 { "1 $one" } else { "$n $many" }} · ${order_label(s)}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
         }
         let (tw, _) = thumb_size(s)
         let cols: Vec<ui.GridTrack> = []
@@ -538,21 +566,18 @@ priv fn search_bar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.icon_button(mut v, "clear", "xmark.circle.fill", 20.0, false, false, .SearchClear)
             }
         }
-        let labels: Vec<str> = ["Newest", "Oldest", "Name"]
-        reel.widgets.segments(mut v, "sort", labels, s.settings.library_sort, 186.0, { i => .SetSort { i } })
-        // Cards or a list; for cards, the size.
-        let pill = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 7.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), pad: ui.Insets.all(1.0) })
-        if !s.settings.library_list {
-            v.row("size", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, gap: 0.0, style: pill }) { mut v =>
-                reel.widgets.icon_button(mut v, "s0", "square.grid.3x3", 26.0, s.settings.thumb_size == 0, false, .SetThumbSize { i: 0 })
-                reel.widgets.icon_button(mut v, "s1", "square.grid.2x2", 26.0, s.settings.thumb_size == 1, false, .SetThumbSize { i: 1 })
-                reel.widgets.icon_button(mut v, "s2", "rectangle.grid.1x2", 26.0, s.settings.thumb_size == 2, false, .SetThumbSize { i: 2 })
-            }
-        }
-        v.row("view", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, gap: 0.0, style: pill }) { mut v =>
-            reel.widgets.icon_button(mut v, "cards", "square.grid.2x2.fill", 26.0, !s.settings.library_list, false, .SetLibraryList { on: false })
-            reel.widgets.icon_button(mut v, "list", "list.bullet", 26.0, s.settings.library_list, false, .SetLibraryList { on: true })
-        }
+        // One quiet button holds the view options: cards or list, the size, and the order.
+        let st = v.style(ui.Style {
+            radius: 7.0, border_w: 1.0
+            border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE))
+            hover_bg: .Some(reel.theme.c(reel.theme.RAISED)), pressed_bg: .Some(reel.theme.c(reel.theme.CONTROL))
+            color: .Some(reel.theme.c(reel.theme.TEXT2)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
+        })
+        let g = v.open_row("view", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, gap: 3.0, style: st, pad: ui.Insets.xy(8.0, 0.0) })
+            v.on_click(.ViewMenu)
+            v.system_symbol("i", if s.settings.library_list { "list.bullet" } else { "square.grid.2x2" }, 16.0, 13.0, 1, .StyleInk)
+            v.system_symbol("c", "chevron.down", 10.0, 8.0, 1, .StyleInk)
+        v.end(move g)
     }
 }
 
@@ -591,6 +616,13 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     // ⌘F goes to the search field; Esc clears the search from anywhere in the window (the
     // field and the rename field handle their own Esc first).
     v.key(.Char { ch: 102u32 }, ui.Mods { cmd: true }, .SearchFocus)
+    // Card size, as in Finder and Photos: ⌘+ bigger, ⌘− smaller, ⌘0 medium.
+    if s.library.len() > 0 && s.renaming.len() == 0 {
+        v.key(.Char { ch: 61u32 }, ui.Mods { cmd: true }, .ThumbStep { by: 1 })
+        v.key(.Char { ch: 43u32 }, ui.Mods { cmd: true, shift: true }, .ThumbStep { by: 1 })
+        v.key(.Char { ch: 45u32 }, ui.Mods { cmd: true }, .ThumbStep { by: -1 })
+        v.key(.Char { ch: 48u32 }, ui.Mods { cmd: true }, .SetThumbSize { i: 1 })
+    }
     if s.search.len() > 0 && s.renaming.len() == 0 { v.key(.Escape, ui.Mods {}, .SearchClear) }
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
         side(s, mut v)

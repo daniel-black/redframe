@@ -105,6 +105,10 @@ pub enum Msg {
     SearchFocus
     /// The library order (reel.library.SORT_*).
     SetSort { i: u64 }
+    /// ⌘+ (1) or ⌘− (-1): a bigger or smaller card size.
+    ThumbStep { by: i64 }
+    /// Opens the library's View menu (cards or list, the size, the order).
+    ViewMenu
     SetLibraryList { on: bool }
     SetThumbSize { i: u64 }
     /// Turns a card's title into a text field.
@@ -542,6 +546,28 @@ priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
 }
 
 /// Saves the settings; a failure shows in the Settings window.
+priv fn set_library_list(mut s: State, on: bool) needs { std.sys.Fs } {
+    if on == s.settings.library_list { return }
+    s.settings.library_list = on
+    // Thumbnails are drawn at the size they show: draw them again. The old ones stay until the
+    // new ones arrive.
+    s.thumbs_dirty = true
+    save_settings(mut s)
+}
+
+priv fn set_thumb_size(mut s: State, i: u64) needs { std.sys.Fs } {
+    if i > 2 || i == s.settings.thumb_size { return }
+    s.settings.thumb_size = i
+    s.thumbs_dirty = true
+    save_settings(mut s)
+}
+
+priv fn set_sort(mut s: State, i: u64) needs { std.sys.Fs } {
+    if i > reel.library.SORT_NAME || i == s.settings.library_sort { return }
+    s.settings.library_sort = i
+    save_settings(mut s)
+}
+
 priv fn save_settings(mut s: State) needs { std.sys.Fs } {
     if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Bloodshot could not save the settings." }
 }
@@ -1809,6 +1835,12 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.quit_pending { s.quit_at = now() + 5.0 }
         if s.home_hidden && s.has_doc { say_long(mut s, "Recording failed: $arg") }
         reel.native.Native.activate()
+    } else if name == "view" {
+        // The library's View menu.
+        if arg == "cards" { set_library_list(mut s, false) }
+        else if arg == "list" { set_library_list(mut s, true) }
+        else if arg.starts_with("size ") { set_thumb_size(mut s, std.text.parse_u64(arg[5..arg.len()]) ?? 1) }
+        else if arg.starts_with("sort ") { set_sort(mut s, std.text.parse_u64(arg[5..arg.len()]) ?? 0) }
     } else if name == "menu" {
         if arg == "record" || arg == "home" {
             if !s.recording() { s.home_hidden = false }
@@ -2429,25 +2461,20 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .SearchText { value } => s.search = value
         .SearchClear => s.search = ""
         .SearchFocus => c.focus(reel.home.search_id())
-        .SetLibraryList { on } => {
-            if on == s.settings.library_list { return }
-            s.settings.library_list = on
-            // Thumbnails are drawn at the size they show: draw them again. The old ones stay
-            // until the new ones arrive.
-            s.thumbs_dirty = true
-            save_settings(mut s)
+        .SetLibraryList { on } => set_library_list(mut s, on)
+        .SetThumbSize { i } => set_thumb_size(mut s, i)
+        .ThumbStep { by } => {
+            // In the list, a size step goes back to cards (the smallest or the largest).
+            if s.settings.library_list {
+                set_library_list(mut s, false)
+                set_thumb_size(mut s, if by > 0 { 0 } else { 2 })
+                return
+            }
+            let i = s.settings.thumb_size.to_i64() + by
+            if i >= 0 && i <= 2 { set_thumb_size(mut s, i.to_u64()) }
         }
-        .SetThumbSize { i } => {
-            if i > 2 || i == s.settings.thumb_size { return }
-            s.settings.thumb_size = i
-            s.thumbs_dirty = true
-            save_settings(mut s)
-        }
-        .SetSort { i } => {
-            if i > reel.library.SORT_NAME || i == s.settings.library_sort { return }
-            s.settings.library_sort = i
-            save_settings(mut s)
-        }
+        .SetSort { i } => set_sort(mut s, i)
+        .ViewMenu => reel.native.Native.popup_menu(bytes(reel.home.view_menu(s)))
         .RenameItem { i } => {
             let .Some(it) = s.library.get_view(i) else { return }
             let dir = it.dir.clone()

@@ -74,6 +74,7 @@ pub extern service NativeSys {
     fn menubar(on: u64) = "reel_menubar"
     fn menubar_recording(on: u64) = "reel_menubar_recording"
     fn menubar_previous(on: u64) = "reel_menubar_previous"
+    fn popup_menu(spec: [u8]) = "reel_popup_menu"
     fn choose_folder(start: [u8]) = "reel_choose_folder"
     fn choose_image(start: [u8]) = "reel_choose_image"
     fn login_item(set: u64) -> u64 = "reel_login_item"
@@ -162,6 +163,8 @@ pub service Native {
     fn menubar_recording(on: u64)
     /// Enables (1) or greys out (0) the menu's Capture Previous Area.
     fn menubar_previous(on: u64)
+    /// Shows a menu at the pointer (see native/menubar.m for the spec); a choice posts its event.
+    fn popup_menu(spec: [u8])
     fn choose_folder(start: [u8])
     /// Opens a panel to choose a PNG or JPEG; posts `bg-image PATH`.
     fn choose_image(start: [u8])
@@ -244,6 +247,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn menubar(on: u64) { NativeSys.menubar(on) }
     fn menubar_recording(on: u64) { NativeSys.menubar_recording(on) }
     fn menubar_previous(on: u64) { NativeSys.menubar_previous(on) }
+    fn popup_menu(spec: [u8]) { NativeSys.popup_menu(spec) }
     fn choose_folder(start: [u8]) { NativeSys.choose_folder(start) }
     fn choose_image(start: [u8]) { NativeSys.choose_image(start) }
     fn login_item(set: u64) -> u64 { NativeSys.login_item(set) }

@@ -286,6 +286,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn menubar_recording(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar_recording ${on}") })
     }
+    fn popup_menu(spec: [u8]) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("popup_menu ${std.text.from_utf8_lossy(spec)}") })
+    }
     fn menubar_previous(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar_previous ${on}") })
     }
@@ -1473,5 +1476,37 @@ test "the library view and card size are saved, and thumbnails are drawn again" 
         write("/old/.settings.json", "{\"library_sort\":1}")
         let old = reel.settings.load("/old")
         assert old.library_sort == 1 && !old.library_list && old.thumb_size == 1
+    }
+}
+
+test "the View menu lists the views, sizes and orders, and its choices apply" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        let spec = reel.home.view_menu(s)
+        assert spec.contains("view cards\tAs Cards\tc\n") && spec.contains("view list\tAs List\t\n")
+        assert spec.contains("view size 1\tMedium\tc\n") && spec.contains("#Sort By\n") && spec.contains("view sort 0\tNewest First\tc\n")
+        send(mut s, .ViewMenu)
+        assert called("popup_menu")
+        event(mut s, "view sort 2")
+        assert s.settings.library_sort == reel.library.SORT_NAME && reel.home.order_label(s) == "by name"
+        event(mut s, "view size 2")
+        assert s.settings.thumb_size == 2
+        event(mut s, "view list")
+        assert s.settings.library_list && reel.settings.load("/lib").library_list
+        // In the list, the sizes are greyed out.
+        assert reel.home.view_menu(s).contains("view size 2\tLarge\td\n")
+        // ⌘+ from the list goes back to cards, at the smallest size; then steps up and stops at large.
+        send(mut s, .ThumbStep { by: 1 })
+        assert !s.settings.library_list && s.settings.thumb_size == 0
+        send(mut s, .ThumbStep { by: 1 })
+        send(mut s, .ThumbStep { by: 1 })
+        send(mut s, .ThumbStep { by: 1 })
+        assert s.settings.thumb_size == 2
+        send(mut s, .ThumbStep { by: -1 })
+        assert s.settings.thumb_size == 1
+        event(mut s, "view cards")
+        assert !s.settings.library_list
     }
 }

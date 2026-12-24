@@ -13,7 +13,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
             kind: .Standard { initial_size: ui.app.Size { w: reel.home.W, h: reel.home.H }, min: .Some(ui.app.Size { w: 860.0, h: 540.0 }) }
         })
         sh.on_close(.HomeClosed)
-        sh.on_change({ info => .HomeResized { w: info.w } })
+        sh.on_change({ info => .HomeResized { w: info.w, h: info.h } })
     }
     if s.has_doc && !recording {
         sh.window_with(.Editor, s.editor_title(), ui.app.WindowSpec {
@@ -75,6 +75,9 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     if s.quit_at > 0.0 { sh.every("quit", std.time.millis(500), .QuitTick) }
     // Home's microphone meter, while the monitor runs.
     if s.mic_monitor == reel.audio.MON_ON { sh.every("meter", std.time.millis(reel.audio.METER_MS), .MeterTick) }
+    // Home's source list keeps itself fresh, and its preview updates about once a second.
+    if reel.sources.wants_poll(s) { sh.every("sources", std.time.millis(3000), .SourcesTick) }
+    if reel.sources.wants_preview(s) { sh.every("preview", std.time.millis(1000), .PreviewTick) }
     if fd >= 0 { sh.fd(fd, .Wake) }
     // Tick only while something moves; an idle window costs nothing.
     if s.needs_tick() {
@@ -90,6 +93,44 @@ priv fn draw(id: reel.app.Win, s: reel.app.State, mut v: ui.View<reel.app.Msg>) 
         .Countdown => reel.hud.draw_countdown(s, mut v)
         .Shot => reel.hud.draw_shot(s, mut v)
         .Settings => reel.settings.draw(s, mut v)
+    }
+}
+
+/// Binds app icons that Home wants and changed, and a new source preview frame.
+priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Win, reel.app.Msg>) needs { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.Native } {
+    let wanted = reel.sources.wanted_icons(s)
+    if wanted != s.icons {
+        let bound: Vec<bool> = []
+        for i in 0..wanted.len() {
+            let k = wanted[i]
+            // A slot that already shows this icon keeps it.
+            if i < s.icons.len() && s.icons[i] == k && i < s.icons_bound.len() {
+                bound.push(s.icons_bound[i])
+                continue
+            }
+            let (bundle, name) = reel.sources.key_parts(k)
+            let pb = reel.native.Native.app_icon(reel.app.bytes(bundle), reel.app.bytes(name), reel.sources.ICON_PX)
+            let ok = false
+            if pb != 0 {
+                let slot = ui.ExternalSlot.new(reel.sources.ICON_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
+                let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
+            }
+            bound.push(ok)
+        }
+        s.icons = wanted
+        s.icons_bound = bound
+        r.invalidate(.Home)
+    }
+    if s.src_preview_ready.len() > 0 {
+        let pb = reel.native.Native.source_preview_image()
+        let ok = false
+        if pb != 0 {
+            let slot = ui.ExternalSlot.new(reel.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: reel.sources.PREVIEW_SLOT }
+            let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
+        }
+        if ok { s.src_preview_key = s.src_preview_ready.clone() }
+        s.src_preview_ready = ""
+        r.invalidate(.Home)
     }
 }
 
@@ -220,6 +261,15 @@ pub fn main() -> u8 {
                 }
             } else {
                 s.shot_styled = false
+            }
+            // App icons and the source preview in Home.
+            if r.is_open(.Home) {
+                bind_home_images(mut s, mut r)
+            } else {
+                // Bindings belong to a window; bind again when it opens.
+                s.icons = []
+                s.icons_bound = []
+                s.src_preview_key = ""
             }
             // Library thumbnails.
             if r.is_open(.Home) && s.thumbs_dirty {

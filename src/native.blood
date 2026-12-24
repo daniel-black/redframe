@@ -87,6 +87,12 @@ pub extern service NativeSys {
     fn mic_level() -> f64 = "reel_mic_level"
     fn mic_monitor(on: u64) -> u64 = "reel_mic_monitor"
     fn waveform(dir: [u8]) = "reel_waveform"
+    // Home's source list (native/sources.m)
+    fn app_icon(bundle: [u8], name: [u8], px: u64) -> u64 = "reel_app_icon"
+    fn source_preview_start(kind: u64, id: u64, max_w: u64, max_h: u64) -> u64 = "reel_source_preview_start"
+    fn source_preview_image() -> u64 = "reel_source_preview_image"
+    fn window_visible(title: [u8]) -> u64 = "reel_window_visible"
+    fn watch_active() = "reel_watch_active"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -159,6 +165,11 @@ pub service Native {
     fn mic_monitor(on: u64) -> u64
     /// Makes (or finds) the recording's waveform cache; posts `waveform DIR`.
     fn waveform(dir: [u8])
+    fn app_icon(bundle: [u8], name: [u8], px: u64) -> u64
+    fn source_preview_start(kind: u64, id: u64, max_w: u64, max_h: u64) -> u64
+    fn source_preview_image() -> u64
+    fn window_visible(title: [u8]) -> u64
+    fn watch_active()
 }
 
 /// Forwards every call to the native code.
@@ -228,6 +239,11 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn mic_level() -> f64 { NativeSys.mic_level() }
     fn mic_monitor(on: u64) -> u64 { NativeSys.mic_monitor(on) }
     fn waveform(dir: [u8]) { NativeSys.waveform(dir) }
+    fn app_icon(bundle: [u8], name: [u8], px: u64) -> u64 { NativeSys.app_icon(bundle, name, px) }
+    fn source_preview_start(kind: u64, id: u64, max_w: u64, max_h: u64) -> u64 { NativeSys.source_preview_start(kind, id, max_w, max_h) }
+    fn source_preview_image() -> u64 { NativeSys.source_preview_image() }
+    fn window_visible(title: [u8]) -> u64 { NativeSys.window_visible(title) }
+    fn watch_active() { NativeSys.watch_active() }
 }
 
 /// Reads one pending native event line, or none.

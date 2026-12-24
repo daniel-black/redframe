@@ -128,7 +128,7 @@ void reel_sources_refresh(void) {
             NSString *appName = app.applicationName ?: @"";
             if (title.length == 0 && appName.length == 0) continue;
             [windows addObject:@{
-                @"id": @(w.windowID), @"app": appName, @"title": title,
+                @"id": @(w.windowID), @"app": appName, @"title": title, @"bundle": app.bundleIdentifier ?: @"",
                 @"x": @(w.frame.origin.x), @"y": @(w.frame.origin.y),
                 @"w": @(w.frame.size.width), @"h": @(w.frame.size.height),
             }];
@@ -264,6 +264,8 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic, copy) NSString *dir;
 @property(nonatomic, copy) NSString *mode;
 @property(nonatomic, copy) NSString *sourceName;
+// The bundle id of the recorded window's app (window mode), for its icon in the library.
+@property(nonatomic, copy) NSString *sourceBundle;
 @property(nonatomic) BOOL wantMic, wantSystem;
 @property(nonatomic) int fps;
 @property(nonatomic) CGRect region;      // Global points, top-left origin.
@@ -731,7 +733,7 @@ static ReelRecorder *g_rec;
     NSDictionary *meta = @{
         @"version": @1, @"t0": @(_t0), @"duration": @(stop - _t0),
         @"width": @(self.pixelW), @"height": @(self.pixelH), @"scale": @(self.scale), @"fps": @(self.fps),
-        @"mode": self.mode ?: @"display", @"source_name": self.sourceName ?: @"",
+        @"mode": self.mode ?: @"display", @"source_name": self.sourceName ?: @"", @"source_bundle": self.sourceBundle ?: @"",
         @"has_system_audio": (self.systemIn != nil && _gotSystem) ? @YES : @NO, @"has_mic": (self.micIn != nil && _gotMic) ? @YES : @NO,
         @"created": self.created ?: @"", @"cursors": self.cursors.list ?: @[],
     };
@@ -816,6 +818,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                 filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:win];
                 region = win.frame;
                 rec.windowID = win.windowID;
+                rec.sourceBundle = win.owningApplication.bundleIdentifier ?: @"";
             } else {
                 SCDisplay *disp = nil;
                 if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {

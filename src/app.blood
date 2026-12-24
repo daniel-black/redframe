@@ -83,6 +83,10 @@ pub enum Msg {
     ToggleSystem
     SetCountdown { i: u64 }
     RefreshSources
+    /// The source list's slow timer (Window mode): fetch the windows again.
+    SourcesTick
+    /// The source preview's timer: grab a fresh picture of the selected display or window.
+    PreviewTick
     Record
     /// Copies a screenshot from Home (with its edits).
     CopyItem { i: u64 }
@@ -129,7 +133,7 @@ pub enum Msg {
     ShotPin
     /// The quick-actions panel's slow timer.
     ShotTick
-    HomeResized { w: f32 }
+    HomeResized { w: f32, h: f32 }
     // Editor: cropping a still
     CropBegin
     CropDone
@@ -274,6 +278,14 @@ pub struct State {
     pub shot_styled: bool = false
     /// The Home window's width, for the library's column count.
     pub home_w: f32 = reel.home.W
+    pub home_h: f32 = reel.home.H
+    /// App icons bound to Home's icon slots (keys from `reel.sources`, in slot order).
+    pub icons: Vec<str> = []
+    pub icons_bound: Vec<bool> = []
+    /// The source preview: what the frame bound in Home shows ("KIND ID"), and a new frame
+    /// waiting to be bound.
+    pub src_preview_key: str = ""
+    pub src_preview_ready: str = ""
     /// A recording error to show once its saved part opens (the recorder posts rec-error, then
     /// rec-done for the footage written before the failure).
     pub rec_error: str = ""
@@ -595,7 +607,7 @@ priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
         shoot(mut s, "front", 0, 0, [])
     } else if kind == "picked-window" {
         let .Some(w) = s.sources.windows.get_view(s.window) else {
-            s.error = "There are no windows to capture. Open a window, then refresh the list."
+            s.error = "There are no windows to capture. Open a window, then try again."
             return
         }
         shoot(mut s, "window", 0, w.id, [])
@@ -800,7 +812,7 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
     }
     s.screen_ok = true
     if s.mode == 1 && s.sources.windows.len() == 0 {
-        s.error = "There are no windows to record. Open a window, then refresh the list."
+        s.error = "There are no windows to record. Open a window, then try again."
         return
     }
     if s.mode == 2 && s.area.len() != 4 {
@@ -1306,9 +1318,20 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     let name = line[0..sp]
     let arg: str = if sp < line.len() { line[sp + 1..line.len()].clone() } else { "" }
     if name == "sources" {
-        s.sources = reel.store.parse_sources(reel.native.sources_json())
-        if s.display >= s.sources.displays.len() { s.display = 0 }
-        if s.window >= s.sources.windows.len() { s.window = 0 }
+        // Keep the selected display and window when the list changes order.
+        let fresh = reel.store.parse_sources(reel.native.sources_json())
+        s.display = reel.sources.keep_display(s.sources.displays, s.display, fresh.displays)
+        s.window = reel.sources.keep_window(s.sources.windows, s.window, fresh.windows)
+        let had = reel.sources.target(s)
+        s.sources = fresh
+        if reel.sources.target(s) != had { reel.sources.request_preview(s) }
+    } else if name == "source-preview" {
+        s.src_preview_ready = arg
+    } else if name == "app-active" {
+        if reel.sources.home_visible(s) {
+            reel.native.Native.sources_refresh()
+            reel.sources.request_preview(s)
+        }
     } else if name == "sources-error" {
         s.screen_ok = reel.native.Native.screen_access(0) == 1
     } else if name == "area" && s.phase == .PickingShot {
@@ -1622,6 +1645,7 @@ pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { ree
 pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.screen_ok = reel.native.Native.screen_access(0) == 1
     reel.native.Native.sources_refresh()
+    reel.native.Native.watch_active()
     s.refresh_library()
     s.settings = reel.settings.load(s.library_root)
     reel.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
@@ -1675,6 +1699,16 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
 }
 
 pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
+    // Home coming back on screen shows fresh sources.
+    let was_visible = reel.sources.home_visible(s)
+    update(mut s, move msg, mut c)
+    if !was_visible && reel.sources.home_visible(s) {
+        reel.native.Native.sources_refresh()
+        reel.sources.request_preview(s)
+    }
+}
+
+priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
     match msg {
         .Wake => {
             let buf: Vec<u8> = Vec.filled(4096, 0u8)
@@ -1728,9 +1762,16 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.mode = i
             if i == 2 { s.area = [] }
             if i != 2 { reel.native.Native.sources_refresh() }
+            reel.sources.request_preview(s)
         }
-        .PickDisplay { i } => s.display = i
-        .PickWindow { i } => s.window = i
+        .PickDisplay { i } => {
+            s.display = i
+            reel.sources.request_preview(s)
+        }
+        .PickWindow { i } => {
+            s.window = i
+            reel.sources.request_preview(s)
+        }
         .PickArea => {
             if !(s.phase == .Idle) { return }
             s.mode = 2
@@ -1754,6 +1795,8 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             reel.native.Native.sources_refresh()
             s.refresh_library()
         }
+        .SourcesTick => if reel.sources.wants_poll(s) { reel.native.Native.sources_refresh() }
+        .PreviewTick => reel.sources.request_preview(s)
         .TakeShot => {
             let kind = match s.mode {
                 1 => "picked-window"
@@ -1792,7 +1835,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             }
             trash_item(mut s, dir)
         }
-        .HomeResized { w } => s.home_w = w
+        .HomeResized { w, h } => {
+            s.home_w = w
+            if h > 10.0 { s.home_h = h }
+        }
         .CropBegin => {
             if !s.is_still() || s.cropping { return }
             s.cropping = true

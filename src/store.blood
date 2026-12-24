@@ -18,6 +18,8 @@ pub struct Window {
     pub id: u64 = 0
     pub app: str = ""
     pub title: str = ""
+    /// The owning app's bundle id, for its icon.
+    pub bundle: str = ""
     pub x: f64 = 0.0
     pub y: f64 = 0.0
     pub w: f64 = 0.0
@@ -58,6 +60,8 @@ pub struct Item {
     pub mode: str = ""
     pub source: str = ""
     pub thumb: str = ""
+    /// The bundle id of the captured window's app (window mode; may be empty).
+    pub bundle: str = ""
     /// A screenshot rather than a recording.
     pub still: bool = false
 }
@@ -82,6 +86,7 @@ pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
             duration: meta.duration
             mode: meta.mode.clone()
             source: meta.source_name.clone()
+            bundle: meta.source_bundle.clone()
             thumb: if has_thumb { thumb } else { "" }
             still: meta.kind == "still"
         })

@@ -46,7 +46,7 @@ pub fn short_path(p: str, home: str) -> str {
 }
 
 pub const W: f32 = 520.0
-pub const H: f32 = 810.0
+pub const H: f32 = 850.0
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
@@ -126,8 +126,10 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
         v.end(move g3)
         let g4 = card(mut v, "keys", "SHORTCUTS")
-            switch_row(mut v, "on", "Screenshot shortcuts in every app", "Turn off if another app uses these keys.", s.settings.shot_shortcuts, .SetShotShortcuts { on: !s.settings.shot_shortcuts })
+            switch_row(mut v, "on", "Shortcuts in every app", "Turn off if another app uses these keys.", s.settings.shot_shortcuts, .SetShotShortcuts { on: !s.settings.shot_shortcuts })
             rule(mut v, "d1")
+            shortcut_row(mut v, "kr", "Record a window you click (again to stop)", "⌥⇧2")
+            rule(mut v, "d0")
             shortcut_row(mut v, "k3", "Capture the screen under the pointer", "⌥⇧3")
             rule(mut v, "d2")
             shortcut_row(mut v, "k4", "Capture an area you drag", "⌥⇧4")

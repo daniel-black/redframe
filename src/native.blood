@@ -23,6 +23,8 @@ pub extern service NativeSys {
     fn record_pause(on: u64) = "reel_record_pause"
     fn hotkey(on: u64) = "reel_hotkey"
     fn pick_area() = "reel_pick_area"
+    fn pick_window() = "reel_pick_window"
+    fn pick_window_cancel() = "reel_pick_window_cancel"
 
     // Screenshots (native/still.m, native/render.m)
     fn still_capture(config: [u8]) -> u64 = "reel_still_capture"
@@ -95,6 +97,8 @@ pub service Native {
     fn record_pause(on: u64)
     fn hotkey(on: u64)
     fn pick_area()
+    fn pick_window()
+    fn pick_window_cancel()
     fn still_capture(config: [u8]) -> u64
     fn shot_hotkeys(on: u64)
     fn still_open(path: [u8]) -> u64
@@ -157,6 +161,8 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn record_pause(on: u64) { NativeSys.record_pause(on) }
     fn hotkey(on: u64) { NativeSys.hotkey(on) }
     fn pick_area() { NativeSys.pick_area() }
+    fn pick_window() { NativeSys.pick_window() }
+    fn pick_window_cancel() { NativeSys.pick_window_cancel() }
     fn still_capture(config: [u8]) -> u64 { NativeSys.still_capture(config) }
     fn shot_hotkeys(on: u64) { NativeSys.shot_hotkeys(on) }
     fn still_open(path: [u8]) -> u64 { NativeSys.still_open(path) }

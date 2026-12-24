@@ -10,7 +10,7 @@ pub enum Win { Home, Editor, Hud, Countdown, Shot, Settings }
 
 /// What the recorder is doing.
 @derive(Copy, Eq, Show)
-pub enum Phase { Idle, PickingArea, PickingShot, Countdown, Starting, Recording, Saving }
+pub enum Phase { Idle, PickingArea, PickingShot, PickingWindow, Countdown, Starting, Recording, Saving }
 
 /// The selected timeline item.
 @derive(Copy, Eq, Show)
@@ -82,6 +82,8 @@ pub enum Msg {
     SetCountdown { i: u64 }
     RefreshSources
     Record
+    /// Copies a screenshot from Home (with its edits).
+    CopyItem { i: u64 }
     OpenItem { i: u64 }
     RevealItem { i: u64 }
     TrashItem { i: u64 }
@@ -286,12 +288,18 @@ pub struct State {
     pub paused: bool = false
     /// Quit once the recording in progress is saved.
     pub quit_pending: bool = false
+    /// The window picked with ⌥⇧2 (0 = use Home's selection), and its name.
+    pub picked_window: u64 = 0
+    pub picked_name: str = ""
     /// When to quit anyway after a failed recording (0 = not set).
     pub quit_at: f64 = 0.0
     /// The drag area last sent over the panel's thumbnail ("x y w h path").
     pub shot_drag_key: str = ""
     pub tl_start: f64 = 0.0
     pub trash_until: f64 = 0.0
+    /// The library item just copied from Home, and until when its button shows a checkmark.
+    pub copied_dir: str = ""
+    pub copied_until: f64 = 0.0
     /// The screen frames (x, y, w, h) for the recording controls and the screenshot panel.
     pub hud_screen: Vec<f64> = []
     pub shot_screen: Vec<f64> = []
@@ -418,7 +426,7 @@ priv fn screen_frame(display_id: u64) -> Vec<f64> needs { reel.native.Native } {
 /// The screen being recorded: the chosen display, or the one under the pointer (where the
 /// window or area was just picked).
 priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
-    if s.mode == 0 {
+    if s.mode == 0 && s.picked_window == 0 {
         if s.sources.displays.get_view(s.display) is .Some(d) { return screen_frame(d.id) }
     }
     screen_frame(0)
@@ -444,6 +452,7 @@ pub fn State.home_dir(s: State) -> str {
 pub fn hotkey_label(id: u64) -> str {
     match id {
         1 => "⇧⌘2"
+        2 => "⌥⇧2"
         3 => "⌥⇧3"
         4 => "⌥⇧4"
         5 => "⌥⇧5"
@@ -791,6 +800,20 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
     start_countdown(mut s)
 }
 
+/// ⌥⇧2 or the menu: pick a window on screen, then record it after the countdown.
+priv fn pick_window(mut s: State) needs { reel.native.Native } {
+    if reel.native.Native.screen_access(1) == 0 {
+        s.screen_ok = false
+        s.error = "Reel needs Screen Recording permission. Allow it in System Settings, then quit and reopen Reel."
+        s.home_hidden = false
+        return
+    }
+    s.screen_ok = true
+    s.error = ""
+    s.phase = .PickingWindow
+    reel.native.Native.pick_window()
+}
+
 priv fn start_countdown(mut s: State) needs { reel.native.Native } {
     let secs = COUNTDOWNS[std.num.min<u64>(s.countdown, COUNTDOWNS.len() - 1)]
     if secs == 0 {
@@ -807,24 +830,29 @@ priv fn start_countdown(mut s: State) needs { reel.native.Native } {
 
 priv fn start_capture(mut s: State) needs { reel.native.Native } {
     let dir = reel.native.new_recording_dir()
-    let mode = match s.mode {
+    let picked = s.picked_window > 0
+    let mode = if picked { "window" } else { match s.mode {
         1 => "window"
         2 => "area"
         _ => "display"
-    }
+    } }
     let display: u64 = if s.sources.displays.get_view(s.display) is .Some(d) { d.id } else { 0 }
-    let window: u64 = if s.sources.windows.get_view(s.window) is .Some(w) { w.id } else { 0 }
+    let window: u64 = if picked { s.picked_window } else if s.sources.windows.get_view(s.window) is .Some(w) { w.id } else { 0 }
+    let source_name = if picked { if s.picked_name.len() > 0 { s.picked_name.clone() } else { "Window" } } else { s.source_name() }
     let cfg = RecConfig {
         dir, mode, display, window, rect: s.area.clone(), fps: 60, mic: s.mic, system_audio: s.system_audio
         hide_desktop: s.settings.hide_desktop
-        source_name: s.source_name()
+        source_name
     }
-    if reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 0 {
+    let started = reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
+    if !started {
         s.error = "Reel could not start recording."
         s.phase = .Idle
+        s.picked_window = 0
         return
     }
     s.hud_screen = capture_screen(s)
+    s.picked_window = 0
     s.phase = .Starting
     s.elapsed = 0.0
     s.paused = false
@@ -835,6 +863,7 @@ priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
     if s.phase == .Countdown {
         reel.native.Native.hotkey(0)
         s.phase = .Idle
+        s.picked_window = 0
         return
     }
     if !(s.phase == .Recording || s.phase == .Starting) { return }
@@ -1359,6 +1388,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             s.login = reel.native.Native.login_item(9)
             s.settings_note = ""
             reel.native.Native.activate()
+        } else if arg == "record-window" {
+            if s.phase == .Idle { pick_window(mut s) }
         } else if arg == "quit" {
             if s.phase == .Recording || s.phase == .Starting || s.phase == .Saving {
                 // Save the recording first; rec-done (or rec-error) ends the app.
@@ -1397,6 +1428,25 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.home_hidden && s.has_doc { say_long(mut s, s.error.clone()) }
     } else if name == "hotkey" {
         stop_record(mut s, false)
+    } else if name == "rec-hotkey" {
+        // ⌥⇧2: pick a window and record it; pressed again, it stops (or closes the picker).
+        if s.phase == .Idle {
+            pick_window(mut s)
+        } else if s.phase == .PickingWindow {
+            reel.native.Native.pick_window_cancel()
+        } else {
+            stop_record(mut s, false)
+        }
+    } else if name == "window-picked" && s.phase == .PickingWindow {
+        let sp = arg.find(" ") ?? arg.len()
+        s.picked_window = std.num.parse_u64(arg[0..sp]) ?? 0
+        s.picked_name = if sp < arg.len() { arg[sp + 1..arg.len()].clone() } else { "" }
+        s.phase = .Idle
+        if s.picked_window == 0 { return }
+        start_countdown(mut s)
+    } else if name == "window-pick-cancel" {
+        if s.phase == .PickingWindow { s.phase = .Idle }
+        s.picked_window = 0
     } else if name == "thumb" {
         s.refresh_library()
     } else if name == "mic-access" {
@@ -1773,6 +1823,18 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .Record => {
             if s.phase == .Idle { begin_record(mut s) }
         }
+        .CopyItem { i } => {
+            let .Some(it) = s.library.get_view(i) else { return }
+            if !it.still { return }
+            let dir = it.dir.clone()
+            if copy_still_dir(s, dir.clone()) {
+                // The button shows a checkmark for a moment.
+                s.copied_dir = dir
+                s.copied_until = now() + 1.5
+            } else {
+                s.error = "Reel could not copy the screenshot."
+            }
+        }
         .OpenItem { i } => {
             if s.library.get_view(i) is .Some(it) {
                 let dir = it.dir.clone()
@@ -1830,6 +1892,10 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         }
         .ToastTick => {
             if s.trash_until > 0.0 && now() >= s.trash_until { s.trash_until = 0.0 }
+            if s.copied_until > 0.0 && now() >= s.copied_until {
+                s.copied_until = 0.0
+                s.copied_dir = ""
+            }
         }
         .HomeClosed => {
             // Reel keeps running in the menu bar, so the screenshot shortcuts still work.

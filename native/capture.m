@@ -903,6 +903,7 @@ static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) 
     EventHotKeyID hid = {0, 0};
     GetEventParameter(ev, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof hid, NULL, &hid);
     switch (hid.id) {
+        case 2: reel_post(@"rec-hotkey"); break;
         case 3: reel_post(@"shot display"); break;
         case 4: reel_post(@"shot area"); break;
         case 5: reel_post(@"shot window"); break;
@@ -934,16 +935,16 @@ static void ensure_hotkey_handler(void) {
     InstallApplicationEventHandler(&hotkey_pressed, 1, &spec, NULL, &g_hotkey_handler);
 }
 
-// The screenshot shortcuts: Option-Shift-3 (display), -4 (area), -5 (front window). They post
-// `shot display|area|window`. They stay on while Reel runs.
-static EventHotKeyRef g_shot_keys[3];
+// The global shortcuts: Option-Shift-2 (record a window: posts `rec-hotkey`), -3 (display),
+// -4 (area), -5 (front window): `shot display|area|window`. They stay on while Reel runs.
+static EventHotKeyRef g_shot_keys[4];
 
 void reel_shot_hotkeys(uint64_t on) {
-    UInt32 codes[3] = {kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5};
-    for (int i = 0; i < 3; i++) {
+    UInt32 codes[4] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5};
+    for (int i = 0; i < 4; i++) {
         if (on && !g_shot_keys[i]) {
             ensure_hotkey_handler();
-            EventHotKeyID hid = {'REEL', (UInt32)(3 + i)};
+            EventHotKeyID hid = {'REEL', (UInt32)(2 + i)};
             OSStatus st = RegisterEventHotKey(codes[i], optionKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
             if (st != noErr) {
                 g_shot_keys[i] = NULL;
@@ -1081,6 +1082,170 @@ void reel_pick_area(void) {
         [g_area_windows addObject:w];
     }
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The window picker: dims every screen except the window under the pointer. Click picks it
+// (posts "window-picked ID NAME"); Esc or a click on no window cancels ("window-pick-cancel").
+// ---------------------------------------------------------------------------------------------
+
+@interface ReelPickWindow : NSObject
+@property(nonatomic) uint32_t wid;
+@property(nonatomic) NSRect frame;  // global, top-left origin, points
+@property(nonatomic, copy) NSString *name;
+@end
+@implementation ReelPickWindow
+@end
+
+static NSMutableArray<NSWindow *> *g_pick_windows;
+static NSArray<ReelPickWindow *> *g_pick_list;  // front to back
+static ReelPickWindow *g_pick_hot;
+
+// Normal windows of other apps on screen, front to back. Taken once when the picker opens.
+static NSArray<ReelPickWindow *> *pick_candidates(void) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    pid_t me = getpid();
+    for (NSDictionary *w in list) {
+        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
+        if ([w[(id)kCGWindowOwnerPID] intValue] == me) continue;
+        if ([w[(id)kCGWindowAlpha] doubleValue] < 0.05) continue;
+        CGRect b;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
+        if (b.size.width < 60 || b.size.height < 40) continue;
+        ReelPickWindow *p = [ReelPickWindow new];
+        p.wid = [w[(id)kCGWindowNumber] unsignedIntValue];
+        p.frame = NSRectFromCGRect(b);
+        NSString *app = w[(id)kCGWindowOwnerName] ?: @"";
+        NSString *title = w[(id)kCGWindowName] ?: @"";
+        p.name = title.length && app.length ? [NSString stringWithFormat:@"%@ — %@", app, title] : (title.length ? title : app);
+        [out addObject:p];
+    }
+    return out;
+}
+
+// The window under a global top-left point.
+static ReelPickWindow *pick_at(NSPoint p) {
+    for (ReelPickWindow *w in g_pick_list) {
+        if (NSPointInRect(p, w.frame)) return w;
+    }
+    return nil;
+}
+
+static void pick_finish(ReelPickWindow *w);
+
+@interface ReelPickView : NSView
+@end
+
+@implementation ReelPickView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
+
+// A global top-left rect, in this view's coordinates.
+- (NSRect)local:(NSRect)g {
+    NSRect screen = NSMakeRect(g.origin.x, primary_height() - g.origin.y - g.size.height, g.size.width, g.size.height);
+    return [self convertRect:[self.window convertRectFromScreen:screen] fromView:nil];
+}
+
+- (void)updateHot:(NSEvent *)e {
+    NSPoint m = [NSEvent mouseLocation];
+    ReelPickWindow *hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
+    if (hot != g_pick_hot) {
+        g_pick_hot = hot;
+        for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
+    }
+}
+
+- (void)drawRect:(NSRect)dirty {
+    [[NSColor clearColor] set];
+    NSRectFillUsingOperation(self.bounds, NSCompositingOperationCopy);
+    NSBezierPath *dim = [NSBezierPath bezierPathWithRect:self.bounds];
+    NSRect hot = g_pick_hot ? [self local:g_pick_hot.frame] : NSZeroRect;
+    BOOL here = g_pick_hot && NSIntersectsRect(hot, self.bounds);
+    if (here) {
+        [dim appendBezierPath:[NSBezierPath bezierPathWithRoundedRect:hot xRadius:10 yRadius:10]];
+        dim.windingRule = NSWindingRuleEvenOdd;
+    }
+    [[NSColor colorWithWhite:0 alpha:0.42] setFill];
+    [dim fill];
+    NSString *hint = @"Click a window to record it  ·  Esc to cancel";
+    NSDictionary *a = @{NSFontAttributeName: [NSFont systemFontOfSize:15 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.92]};
+    if (here) {
+        NSBezierPath *border = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(hot, -1, -1) xRadius:11 yRadius:11];
+        border.lineWidth = 3;
+        [[NSColor colorWithRed:1 green:0.27 blue:0.33 alpha:1] setStroke];
+        [border stroke];
+        hint = g_pick_hot.name.length ? g_pick_hot.name : @"Window";
+    }
+    NSSize sz = [hint sizeWithAttributes:a];
+    CGFloat maxw = self.bounds.size.width - 80;
+    if (sz.width > maxw) sz.width = maxw;
+    NSRect box = here ? NSIntersectionRect(hot, self.bounds) : self.bounds;
+    NSRect pill = NSMakeRect(NSMidX(box) - sz.width / 2 - 18, NSMidY(box) - sz.height / 2 - 10, sz.width + 36, sz.height + 20);
+    [[NSColor colorWithWhite:0.08 alpha:0.85] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:pill.size.height / 2 yRadius:pill.size.height / 2] fill];
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSMutableDictionary *a2 = [a mutableCopy];
+    a2[NSParagraphStyleAttributeName] = ps;
+    [hint drawInRect:NSMakeRect(NSMinX(pill) + 18, NSMinY(pill) + 10, sz.width, sz.height) withAttributes:a2];
+}
+
+- (void)mouseMoved:(NSEvent *)e { [self updateHot:e]; }
+- (void)mouseDown:(NSEvent *)e {
+    [self updateHot:e];
+    pick_finish(g_pick_hot);
+}
+- (void)keyDown:(NSEvent *)e {
+    if (e.keyCode == kVK_Escape) pick_finish(nil);
+}
+@end
+
+static void pick_finish(ReelPickWindow *w) {
+    for (NSWindow *win in g_pick_windows) [win orderOut:nil];
+    g_pick_windows = nil;
+    g_pick_list = nil;
+    g_pick_hot = nil;
+    if (!w) { reel_post(@"window-pick-cancel"); return; }
+    NSString *name = [[w.name stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
+    reel_post([NSString stringWithFormat:@"window-picked %u %@", w.wid, name]);
+}
+
+void reel_pick_window(void) {
+    if (g_pick_windows || g_area_windows) return;
+    g_pick_list = pick_candidates();
+    g_pick_windows = [NSMutableArray array];
+    for (NSScreen *s in [NSScreen screens]) {
+        ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        w.opaque = NO;
+        w.backgroundColor = [NSColor clearColor];
+        w.level = NSScreenSaverWindowLevel;
+        w.ignoresMouseEvents = NO;
+        w.acceptsMouseMovedEvents = YES;
+        w.releasedWhenClosed = NO;
+        w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        ReelPickView *v = [[ReelPickView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        w.contentView = v;
+        // Mouse moves reach only the key window; a tracking area on each screen's view gets them all.
+        [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:v.bounds
+            options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:v userInfo:nil]];
+        [w makeKeyAndOrderFront:nil];
+        [w makeFirstResponder:v];
+        [g_pick_windows addObject:w];
+    }
+    [NSApp activateIgnoringOtherApps:YES];
+    NSPoint m = [NSEvent mouseLocation];
+    g_pick_hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
+    for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
+}
+
+// Closes the window picker without a pick (the shortcut pressed again).
+void reel_pick_window_cancel(void) {
+    if (g_pick_windows) pick_finish(nil);
 }
 
 // ---------------------------------------------------------------------------------------------

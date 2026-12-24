@@ -80,7 +80,7 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         1
     }
     fn record_start(config: [u8]) -> u64 {
-        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("record_start"); if st.fail_record { 0 } else { 1 } })
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("record_start"); st.calls.push("record_start ${std.text.from_utf8_lossy(config)}"); if st.fail_record { 0 } else { 1 } })
     }
     fn record_stop(discard: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("record_stop ${discard}") })
@@ -91,6 +91,12 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn hotkey(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("hotkey ${on}") })
+    }
+    fn pick_window() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pick_window") })
+    }
+    fn pick_window_cancel() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pick_window_cancel") })
     }
     fn pick_area() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("pick_area") })
@@ -665,5 +671,54 @@ test "quitting during a recording saves it first" {
         assert called("record_stop 0") && s.quit_pending
         assert event_quits(mut s, "rec-done /lib/r")
         assert !s.has_doc
+    }
+}
+
+test "⌥⇧2 picks a window, records it after the countdown, and stops when pressed again" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.mode = 0
+        s.countdown = 0
+        event(mut s, "rec-hotkey")
+        assert s.phase == .PickingWindow && called("pick_window")
+        event(mut s, "window-picked 4242 Google Chrome — Pixel Sunrise")
+        let sent = false
+        for c in FakeCtrl.calls() {
+            if c.starts_with("record_start ") && c.contains("\"mode\":\"window\"") && c.contains("\"window\":4242") && c.contains("Pixel Sunrise") { sent = true }
+        }
+        assert sent && s.phase == .Starting
+        // Home's own selection is untouched, and the next recording uses it again.
+        assert s.mode == 0 && s.picked_window == 0
+        event(mut s, "rec-started")
+        s.phase = .Recording
+        FakeCtrl.clear_calls()
+        event(mut s, "rec-hotkey")
+        assert called("record_stop 0") && s.phase == .Saving
+    }
+}
+
+test "the window picker can be cancelled with Esc or by pressing ⌥⇧2 again" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        event(mut s, "rec-hotkey")
+        event(mut s, "rec-hotkey")
+        assert called("pick_window_cancel")
+        event(mut s, "window-pick-cancel")
+        assert s.phase == .Idle
+        // From the menu bar.
+        event(mut s, "menu record-window")
+        assert s.phase == .PickingWindow
+    }
+}
+
+test "Copy on a screenshot thumbnail copies it and shows a checkmark" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.library.push(reel.store.Item { dir: "/lib/s", name: "s", still: true })
+        send(mut s, .CopyItem { i: 0 })
+        let copied = false
+        for c in FakeCtrl.calls() { if c.starts_with("still_export /lib/s/still.png") { copied = true } }
+        assert copied && s.copied_dir == "/lib/s" && s.copied_until > 0.0
     }
 }

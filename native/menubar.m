@@ -56,6 +56,7 @@ void reel_menubar(uint64_t on) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Reel"];
     menu.autoenablesItems = NO;
     g_record_item = add_item(menu, @"Record Screen…", @"menu record", nil, 0);
+    add_item(menu, @"Record a Window…", @"menu record-window", @"2", NSEventModifierFlagOption | NSEventModifierFlagShift);
     [menu addItem:[NSMenuItem separatorItem]];
     add_item(menu, @"Capture Screen", @"shot display", @"3", NSEventModifierFlagOption | NSEventModifierFlagShift);
     add_item(menu, @"Capture Area", @"shot area", @"4", NSEventModifierFlagOption | NSEventModifierFlagShift);

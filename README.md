@@ -11,10 +11,13 @@ thin Objective-C layer for the macOS media APIs.
 - Trim, cut, and speed up slow stretches (or let Reel find the quiet parts).
 - Frame the video on a gradient background with padding, rounded corners and a shadow.
 - Export MP4 (H.264 + AAC) or GIF.
+- Press ⌥⇧2 in any app, click a window, and Reel records it after the countdown. Press ⌥⇧2
+  again to stop. The menu bar has the same command.
 - Pause and resume a recording; the movie has no gap.
 - Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
   anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).
-  A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Drag its thumbnail into any
+  A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Screenshot thumbnails on
+  Home have a Copy button too. Drag its thumbnail into any
   app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
   on screen; add framing in the editor if you want it. Crop in the editor (drag the box's
   corners or edges, or drag a new box). Export as PNG or copy to the clipboard. **Copy Text** copies the text in the screenshot

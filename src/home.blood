@@ -163,33 +163,54 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })
             v.end(move g1)
         }
-        let busy = !(s.phase == .Idle)
-        let label = match s.phase {
-            .PickingArea => "Choose an area…"
-            .PickingShot => "Choose an area…"
-            .Countdown => "Starting…"
-            .Starting => "Starting…"
-            .Recording => "Recording…"
-            .Saving => "Saving…"
-            .Idle => "Start Recording"
+        // Recording and screenshots are equal actions: two tiles of the same size and weight.
+        // Red marks only the record icon.
+        v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            let rec_label = match s.phase {
+                .PickingArea => "Choose…"
+                .PickingWindow => "Choose…"
+                .Countdown => "Starting…"
+                .Starting => "Starting…"
+                .Recording => "Recording…"
+                .Saving => "Saving…"
+                _ => "Record"
+            }
+            let rec_keys = if s.mode == 1 && s.settings.shot_shortcuts { "⌥⇧2" } else { "" }
+            action_tile(s, mut v, "record", "record.circle.fill", reel.theme.RECORD, rec_label, rec_keys, .Record)
+            let shot_label = if s.phase == .PickingShot { "Choose…" } else { "Screenshot" }
+            let shot_keys = if s.settings.shot_shortcuts { shot_shortcut(s.mode) } else { "" }
+            action_tile(s, mut v, "shot", "camera.viewfinder", reel.theme.TEXT, shot_label, shot_keys, .TakeShot)
         }
-        let rec = v.style(ui.Style {
-            radius: 10.0
-            bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD }))
-            hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD_HOVER }))
-            pressed_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD_PRESS }))
-            color: .Some(reel.theme.c(0xFFFFFF))
-            shadow_blur: if busy { 0.0 } else { 14.0 }, shadow_dy: 4.0, shadow_alpha: 0.35
-        })
-        let lab = v.style(ui.Style { font: reel.theme.semibold(14.0), color: .Some(reel.theme.c(0xFFFFFF)) })
-        let cg3 = v.open_row("record", ui.Box { w: .Fill, h: .Fixed(46.0), style: rec, align: .Center, justify: .Center, gap: 8.0 })
-            if !busy { v.on_click(.Record) }
-            v.system_symbol("i", "record.circle.fill", 20.0, 16.0, 1, .StyleInk)
-            v.text("l", label, lab)
-        v.end(move cg3)
-        shot_button(s, mut v)
     }
 }
+
+/// One capture action: an icon and a label, with its shortcut below when it has one. Both tiles
+/// keep the same height, with or without a shortcut.
+priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, symbol: str, ink: u32, label: str, keys: str, move msg: reel.app.Msg) {
+    let busy = !(s.phase == .Idle)
+    let st = v.style(ui.Style {
+        radius: 10.0, border_w: 1.0
+        bg: .Some(reel.theme.c(reel.theme.CONTROL))
+        hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.CONTROL_HOVER }))
+        border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+    })
+    let g = v.open_col(key, ui.Box { w: .Fill, h: .Fixed(TILE_H), style: st, align: .Center, justify: .Center, gap: 6.0 })
+        if !busy { v.on_click(move msg) }
+        v.row("r", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+            let ic = v.style(ui.Style { color: .Some(reel.theme.c(if busy { reel.theme.TEXT3 } else { ink })) })
+            v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
+                v.system_symbol("s", symbol, 18.0, 15.0, 1, .StyleInk)
+            }
+            let lab = v.style(ui.Style { font: reel.theme.semibold(13.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+            v.text("l", label, lab)
+        }
+        if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+    v.end(move g)
+}
+
+/// The height of a capture action tile.
+pub const TILE_H: f32 = 64.0
+
 
 /// The shortcut that takes the same kind of screenshot as the selected mode, from any app.
 pub fn shot_shortcut(mode: u64) -> str {
@@ -200,33 +221,6 @@ pub fn shot_shortcut(mode: u64) -> str {
     }
 }
 
-/// Take Screenshot, with the selected mode's shortcut as a keycap on the right. A spacer of the
-/// same width on the left keeps the label centered.
-priv fn shot_button(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let busy = !(s.phase == .Idle)
-    let st = v.style(ui.Style {
-        radius: 10.0, border_w: 1.0
-        bg: .Some(reel.theme.c(reel.theme.CONTROL))
-        hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.CONTROL_HOVER }))
-        border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
-        color: .Some(reel.theme.c(reel.theme.TEXT))
-    })
-    let lab = v.style(ui.Style { font: reel.theme.medium(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
-    let label = if s.phase == .PickingShot { "Choose an area…" } else { "Take Screenshot" }
-    let g = v.open_row("shot", ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
-        if !busy { v.on_click(.TakeShot) }
-        v.spacer("l", .Fixed(SHORTCUT_W), .Fixed(1.0))
-        v.spacer("f1", .Fill, .Fixed(1.0))
-        v.system_symbol("i", "camera.viewfinder", 16.0, 13.0, 1, .StyleInk)
-        v.text("t", label, lab)
-        v.spacer("f2", .Fill, .Fixed(1.0))
-        v.col("k", ui.Box { w: .Fixed(SHORTCUT_W), align: .End }) { mut v =>
-            reel.widgets.keycap(mut v, "c", shot_shortcut(s.mode), false)
-        }
-    v.end(move g)
-}
-
-const SHORTCUT_W: f32 = 56.0
 
 /// "Moved to the Trash" with Undo, for a few seconds after a delete.
 priv fn trash_toast(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
@@ -282,6 +276,10 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
                 v.text_box("a", title, .Fill, .Fixed(16.0), t)
                 let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
                 v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Hug, d)
+            }
+            if it.still {
+                let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
+                reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
             }
             reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
             reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })

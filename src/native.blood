@@ -28,6 +28,7 @@ pub extern service Native {
     fn trash(path: [u8]) -> u64 = "reel_trash"
     fn activate() = "reel_activate"
     fn selftest() = "reel_selftest"
+    fn set_tooltips(title: [u8], spec: [u8]) = "reel_set_tooltips"
     fn style_hud(radius: f64) -> u64 = "reel_style_hud"
     fn log(line: [u8]) = "reel_log"
     fn host_now() -> f64 = "reel_host_now"

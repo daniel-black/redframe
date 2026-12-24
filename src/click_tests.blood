@@ -190,3 +190,32 @@ test "Backspace and Space edit the file name instead of running editor shortcuts
     assert !s.playing
     let _ = dbg("name '${s.export_name}'")
 }
+
+priv fn tip_lines(spec: str) -> u64 {
+    let n: u64 = 0
+    for l in spec.split("\n") { if l.len() > 0 { n += 1 } }
+    n
+}
+
+test "every tooltip points at a button on screen" {
+    // Home, with an error banner and two library items.
+    let s = reel.app.State {}
+    s.error = "Something went wrong"
+    s.library.push(reel.store.Item { dir: "/a", name: "a" })
+    s.library.push(reel.store.Item { dir: "/b", name: "b" })
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let tips = reel.tips.home(s)
+    assert tip_lines(reel.tips.spec(w, tips)) == tips.len()
+    // Editor, with a zoom selected.
+    let e = reel.app.State {}
+    e.doc.project.edits.zooms.push(reel.camera.Zoom { start: 0.0, end: 1.0 })
+    e.sel = .Zoom { i: 0 }
+    let we = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let _ = we.step_with(e, mut sh, ui.OutlineText {}, draw_editor)
+    let etips = reel.tips.editor(e)
+    let spec = reel.tips.spec(we, etips)
+    let _ = dbg(spec.clone())
+    assert tip_lines(spec) == etips.len()
+}

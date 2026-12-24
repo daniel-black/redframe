@@ -1,0 +1,74 @@
+/// Tooltips for icon-only buttons.
+///
+/// The main loop looks up where each button is on screen and hands the list to native code, which
+/// attaches standard macOS tooltips (system delay and look) to the window.
+namespace reel.tips
+
+pub struct Tip {
+    pub id: ui.Id
+    pub text: str
+    /// Only the part of the button inside this node shows the tooltip (for scrolled lists).
+    pub clip: ui.Id = ui.Id.none()
+}
+
+priv fn tip(id: ui.Id, text: str) -> Tip { Tip { id, text: text.clone() } }
+
+pub fn home(s: reel.app.State) -> Vec<Tip> {
+    let out: Vec<Tip> = []
+    let side = ui.key("root").child("side")
+    out.push(tip(side.child("brand").child("refresh"), "Refresh the displays, windows and recordings"))
+    let lib = ui.key("root").child("lib")
+    out.push(tip(lib.child("banner").child("x"), "Dismiss"))
+    let grid = lib.child("grid")
+    let n = std.num.min<u64>(s.library.len(), 200)
+    for i in 0..n {
+        let meta = grid.child("g").child("it$i").child("meta")
+        out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
+        out.push(Tip { id: meta.child("tr"), text: "Move to Trash", clip: grid })
+    }
+    out
+}
+
+pub fn editor(s: reel.app.State) -> Vec<Tip> {
+    let out: Vec<Tip> = []
+    let main = ui.key("root").child("main")
+    out.push(tip(main.child("bar").child("undo"), "Undo (⌘Z)"))
+    out.push(tip(main.child("bar").child("redo"), "Redo (⇧⌘Z)"))
+    let tr = main.child("bottom").child("transport")
+    out.push(tip(tr.child("start"), "Go to the start"))
+    out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))
+    out.push(tip(tr.child("end"), "Go to the end"))
+    out.push(tip(tr.child("del"), "Delete the selected zoom, speed-up or cut (Delete)"))
+    let sel = main.child("mid").child("inspector").child("body").child("sel").child("hd").child("del")
+    let what = match s.sel {
+        .Zoom { .. } => "Delete this zoom"
+        .Speed { .. } => "Delete this speed-up"
+        _ => "Delete"
+    }
+    out.push(tip(sel, what))
+    out
+}
+
+/// One line per visible tip: "x y w h<TAB>text", in window points from the top left.
+pub fn spec<Msg>(w: ui.Scene<Msg>, tips: [Tip]) -> str {
+    let out: str = ""
+    for t in tips {
+        let .Some(ix) = w.slab.shown.find(t.id) else { continue }
+        let r = w.slab.shown.presented[ix]
+        let x0 = r.x
+        let y0 = r.y
+        let x1 = r.x + r.w
+        let y1 = r.y + r.h
+        if !t.clip.is_none() {
+            let .Some(cx) = w.slab.shown.find(t.clip) else { continue }
+            let c = w.slab.shown.presented[cx]
+            x0 = std.f32.max(x0, c.x)
+            y0 = std.f32.max(y0, c.y)
+            x1 = std.f32.min(x1, c.x + c.w)
+            y1 = std.f32.min(y1, c.y + c.h)
+        }
+        if x1 - x0 < 2.0 || y1 - y0 < 2.0 { continue }
+        out.push("${std.f32.round(x0)} ${std.f32.round(y0)} ${std.f32.round(x1 - x0)} ${std.f32.round(y1 - y0)}\t${t.text}\n")
+    }
+    out
+}

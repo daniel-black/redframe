@@ -201,6 +201,9 @@ pub struct State {
     pub hud_styled: bool = false
     /// A text field in the editor has keyboard focus.
     pub typing: bool = false
+    /// The tooltip lists last sent to the Home and Editor windows.
+    pub tips_home: str = ""
+    pub tips_editor: str = ""
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }

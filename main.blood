@@ -98,8 +98,28 @@ pub fn main() -> u8 {
             if r.find_slot(.Editor) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     focus = lw.session.scene.focused()
+                    // Tooltips follow the layout; send them only when they change.
+                    let spec = reel.tips.spec(lw.session.scene, reel.tips.editor(s))
                     r.restore_slot(ix, move lw)
+                    if spec != s.tips_editor {
+                        reel.native.Native.set_tooltips(reel.app.bytes("Reel Editor"), reel.app.bytes(spec))
+                        s.tips_editor = spec
+                    }
                 }
+            } else {
+                s.tips_editor = ""
+            }
+            if r.find_slot(.Home) is .Some(ix) {
+                if r.take_slot(ix) is .Some(lw) {
+                    let spec = reel.tips.spec(lw.session.scene, reel.tips.home(s))
+                    r.restore_slot(ix, move lw)
+                    if spec != s.tips_home {
+                        reel.native.Native.set_tooltips(reel.app.bytes("Reel"), reel.app.bytes(spec))
+                        s.tips_home = spec
+                    }
+                }
+            } else {
+                s.tips_home = ""
             }
             let typing = reel.app.is_editor_field(focus)
             if typing != s.typing {

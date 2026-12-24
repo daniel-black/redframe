@@ -954,3 +954,51 @@ uint64_t reel_style_hud(double radius) {
     }
     return 0;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tooltips: standard AppKit tooltip rects on the window's drawing view.
+// `spec` has one line per tip: "x y w h<TAB>text", in points from the window's top left.
+// ---------------------------------------------------------------------------------------------
+
+static NSMutableDictionary<NSString *, NSMutableArray *> *g_tip_texts;
+
+static NSView *drawing_view(NSView *v) {
+    Class metal = NSClassFromString(@"UiMetalView");
+    if (metal && [v isKindOfClass:metal]) return v;
+    for (NSView *c in v.subviews) {
+        NSView *f = drawing_view(c);
+        if (f) return f;
+    }
+    return nil;
+}
+
+void reel_set_tooltips(const uint8_t *tp, size_t tn, const uint8_t *sp, size_t sn) {
+    @autoreleasepool {
+    NSString *title = reel_str(tp, tn);
+    NSString *spec = reel_str(sp, sn);
+    NSWindow *win = nil;
+    for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:title]) win = w;
+    if (!win) return;
+    NSView *view = drawing_view(win.contentView) ?: win.contentView;
+    [view removeAllToolTips];
+    if (!g_tip_texts) g_tip_texts = [NSMutableDictionary dictionary];
+    // AppKit does not retain the owner, so keep the strings alive until the next update.
+    NSMutableArray *keep = [NSMutableArray array];
+    g_tip_texts[title] = keep;
+    for (NSString *line in [spec componentsSeparatedByString:@"\n"]) {
+        NSArray *parts = [line componentsSeparatedByString:@"\t"];
+        if (parts.count != 2) continue;
+        NSArray *n = [parts[0] componentsSeparatedByString:@" "];
+        if (n.count != 4) continue;
+        NSRect r = NSMakeRect([n[0] doubleValue], [n[1] doubleValue], [n[2] doubleValue], [n[3] doubleValue]);
+        // Rects arrive in window points from the top left; map them into the view.
+        NSPoint top_left = NSMakePoint(r.origin.x, win.contentView.bounds.size.height - r.origin.y);
+        NSPoint in_view = [view convertPoint:top_left fromView:nil];
+        if (view.isFlipped) r.origin = in_view;
+        else r.origin = NSMakePoint(in_view.x, in_view.y - r.size.height);
+        NSString *text = [parts[1] copy];
+        [keep addObject:text];
+        [view addToolTipRect:r owner:text userData:NULL];
+    }
+    }
+}

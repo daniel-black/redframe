@@ -42,7 +42,8 @@ thin Objective-C layer for the macOS media APIs.
 - Zoom the editor preview: ⌘+ and ⌘− (screenshots), ⌘-scroll at the pointer, or the control in
   the corner. Scroll to pan; ⌘0 or "Fit" shows it all.
 - Home shows app icons and a live preview of the chosen display or window, and keeps the list
-  current by itself. The library has search, sorting, day groups and friendly dates; double-click
+  current by itself. The library has search, sorting, day groups and friendly dates, and shows items as small,
+  medium or large cards, or as a list; double-click
   a title (or use the pencil button) to rename an item.
 - Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
   closes it.

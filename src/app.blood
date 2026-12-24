@@ -105,6 +105,8 @@ pub enum Msg {
     SearchFocus
     /// The library order (reel.library.SORT_*).
     SetSort { i: u64 }
+    SetLibraryList { on: bool }
+    SetThumbSize { i: u64 }
     /// Turns a card's title into a text field.
     RenameItem { i: u64 }
     RenameText { value: str }
@@ -2427,6 +2429,20 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .SearchText { value } => s.search = value
         .SearchClear => s.search = ""
         .SearchFocus => c.focus(reel.home.search_id())
+        .SetLibraryList { on } => {
+            if on == s.settings.library_list { return }
+            s.settings.library_list = on
+            // Thumbnails are drawn at the size they show: draw them again. The old ones stay
+            // until the new ones arrive.
+            s.thumbs_dirty = true
+            save_settings(mut s)
+        }
+        .SetThumbSize { i } => {
+            if i > 2 || i == s.settings.thumb_size { return }
+            s.settings.thumb_size = i
+            s.thumbs_dirty = true
+            save_settings(mut s)
+        }
         .SetSort { i } => {
             if i > reel.library.SORT_NAME || i == s.settings.library_sort { return }
             s.settings.library_sort = i

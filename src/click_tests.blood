@@ -386,8 +386,8 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
 }
 
 test "the library fits its columns and splits recordings from screenshots" {
-    assert reel.home.library_columns(reel.home.W) == 3
-    assert reel.home.library_columns(860.0) == 2
+    assert reel.home.library_columns(reel.home.W, reel.home.THUMB_W) == 3
+    assert reel.home.library_columns(860.0, reel.home.THUMB_W) == 2
     let s = reel.app.State {}
     s.library.push(reel.store.Item { dir: "/a", name: "a" })
     s.library.push(reel.store.Item { dir: "/b", name: "b", still: true })
@@ -1030,4 +1030,49 @@ test "a selected mark shows its outline and handles over the preview" {
     // The Markup section shows Delete for the selection.
     let mk = ui.key("root").child("main").child("mid").child("inspector").child("body").child("mk")
     assert has(w, mk.child("selrow").child("del"))
+}
+
+priv fn lib_state() -> reel.app.State {
+    let s = reel.app.State {}
+    s.home_w = reel.home.W
+    for k in 0..4u64 {
+        s.library.push(reel.store.Item { dir: "/lib/r$k", name: "r$k", source: "Safari — Page $k", still: k >= 2, duration: 65.0 })
+        s.thumbs.push(false)
+    }
+    s
+}
+
+test "library cards come in three sizes, and the list view shows rows" {
+    let s = lib_state()
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let widths: Vec<f32> = []
+    for size in 0..3u64 {
+        s.settings.thumb_size = size
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let th = rect_of(w, reel.home.card_id(s, 0).child("th"))
+        assert th.w == reel.home.THUMB_WS[size] && th.h == reel.home.THUMB_HS[size]
+        widths.push(th.w)
+        // The size buttons and the view toggle fit next to the search field.
+        let bar = ui.key("root").child("lib").child("bar")
+        let view = rect_of(w, bar.child("view"))
+        assert view.x + view.w <= reel.home.W - 21.0 && rect_of(w, bar.child("search")).w > 200.0
+    }
+    assert widths[0] < widths[1] && widths[1] < widths[2]
+    // Smaller cards fit more columns.
+    assert reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[0]) > reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[2])
+    // The list: one full-width row per item, with a small thumbnail and the length for recordings.
+    s.settings.library_list = true
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let r0 = reel.home.card_id(s, 0)
+    assert r0.child("th") != reel.home.card_id(s, 2).child("th")
+    let row = rect_of(w, r0)
+    assert row.w > 600.0 && rect_of(w, r0.child("th")).w == reel.home.LIST_THUMB_W
+    assert has(w, r0.child("meta").child("len")) && rect_of(w, reel.home.card_id(s, 1)).y > row.y
+    // The size buttons hide in the list.
+    assert !has(w, ui.key("root").child("lib").child("bar").child("size"))
+    assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
 }

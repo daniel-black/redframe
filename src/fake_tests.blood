@@ -1453,3 +1453,25 @@ test "the render scale steps by 2 and never passes the export size" {
     // A tiny export never shrinks the preview.
     assert reel.app.render_scale(4.0, 2000.0, 800.0) == 1.0
 }
+
+test "the library view and card size are saved, and thumbnails are drawn again" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.thumbs_dirty = false
+        send(mut s, .SetThumbSize { i: 2 })
+        assert s.settings.thumb_size == 2 && s.thumbs_dirty
+        assert reel.settings.load("/lib").thumb_size == 2
+        s.thumbs_dirty = false
+        send(mut s, .SetThumbSize { i: 7 })
+        assert s.settings.thumb_size == 2 && !s.thumbs_dirty
+        send(mut s, .SetLibraryList { on: true })
+        assert s.settings.library_list && s.thumbs_dirty && reel.settings.load("/lib").library_list
+        // Old settings files load with cards at medium size.
+        mkdir("/old")
+        write("/old/.settings.json", "{\"library_sort\":1}")
+        let old = reel.settings.load("/old")
+        assert old.library_sort == 1 && !old.library_list && old.thumb_size == 1
+    }
+}

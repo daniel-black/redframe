@@ -5,8 +5,24 @@ namespace reel.home
 pub const W: f32 = 1080.0
 pub const H: f32 = 640.0
 const SIDE_W: f32 = 360.0
+/// The medium card thumbnail (the default).
 pub const THUMB_W: f32 = 184.0
 pub const THUMB_H: f32 = 112.0
+/// Card thumbnails: small, medium, large.
+pub const THUMB_WS: [f32; 3] = [132.0, 184.0, 260.0]
+pub const THUMB_HS: [f32; 3] = [80.0, 112.0, 158.0]
+/// The thumbnail in a list row.
+pub const LIST_THUMB_W: f32 = 64.0
+pub const LIST_THUMB_H: f32 = 40.0
+/// Space between cards.
+const CARD_GAP: f32 = 14.0
+
+/// The thumbnail size for the library's current view.
+pub fn thumb_size(s: reel.app.State) -> (f32, f32) {
+    if s.settings.library_list { return (LIST_THUMB_W, LIST_THUMB_H) }
+    let i = std.num.min<u64>(s.settings.thumb_size, 2)
+    (THUMB_WS[i], THUMB_HS[i])
+}
 /// External image slots for library thumbnails start here.
 pub const THUMB_SLOT: u32 = 16u32
 pub const MAX_THUMBS: u64 = 48
@@ -313,7 +329,7 @@ priv fn group_of(s: reel.app.State, i: u64) -> u64 {
 pub fn card_id(s: reel.app.State, i: u64) -> ui.Id {
     let still = if s.library.get_view(i) is .Some(it) { it.still } else { false }
     let section = if still { "shots" } else { "recs" }
-    ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child("g").child("it$i")
+    ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child(if s.settings.library_list { "l" } else { "g" }).child("it$i")
 }
 
 /// The text field that replaces a card's title while it is renamed.
@@ -335,80 +351,120 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     let id = v.scope_id().child("it$i")
     let renaming = s.renaming.len() > 0 && s.renaming == it.dir
     let show_actions = !renaming && (v.hover_within(id) || focus_within(s.home_focus, id))
+    let (tw, th) = thumb_size(s)
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
-    let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
+    let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(tw + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
         v.on_click(.OpenItem { i })
-        let frame = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.stack("th", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(THUMB_H), style: frame }) { mut v =>
-            if i < s.thumbs.len() && s.thumbs[i] {
-                let slot = ui.ExternalSlot.new(THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: THUMB_SLOT }
-                v.image("img", ui.Size { w: THUMB_W, h: THUMB_H }, ui.ImageId.external(slot))
-            } else {
-                v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.system_symbol("i", "film", 30.0, 22.0, 1, .StyleInk)
-                }
-            }
-            if !it.still {
-                v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
-                    let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.65)), radius: 4.0, pad: ui.Insets.xy(5.0, 2.0), font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
-                    v.text("t", reel.theme.clock(it.duration, false), pill)
-                }
-            }
-        }
-        v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
-            v.col("txt", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                if renaming {
-                    let fst = v.style(ui.Style {
-                        bg: .Some(reel.theme.c(reel.theme.BG)), radius: 4.0, border_w: 1.0
-                        border: .Some(reel.theme.c(reel.theme.ACCENT))
-                        color: .Some(reel.theme.c(reel.theme.TEXT))
-                        font: reel.theme.medium(12.0)
-                        pad: ui.Insets.xy(3.0, 0.0)
-                    })
-                    v.field("nm", "Name", s.rename_text, ui.FieldSpec { w: .Fill, h: .Fixed(16.0), font: .Some(reel.theme.medium(12.0)), style: fst }, { move value => .RenameText { value } })
-                    v.on_key(.Enter, ui.Mods {}, .RenameSave)
-                    v.on_key(.Escape, ui.Mods {}, .RenameCancel)
-                } else {
-                    let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
-                    let title = reel.library.label(it)
-                    let icon = reel.sources.icon_slot(s, reel.sources.item_key(it))
-                    if icon > 0u32 {
-                        v.row("ar", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
-                            let slot = ui.ExternalSlot.new(icon) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
-                            v.image("ic", ui.Size { w: 16.0, h: 16.0 }, ui.ImageId.external(slot))
-                            v.text_box("a", title, .Fill, .Fixed(16.0), t)
-                        }
-                    } else {
-                        v.text_box("a", title, .Fill, .Fixed(16.0), t)
-                    }
-                    // A double-click on the title renames; a single click on it does nothing, so
-                    // the first click of a double-click does not open the item.
-                    v.on_input { move e => match e.kind {
-                        .Down { button: .Left, clicks } => if clicks >= 2 { .Send(.RenameItem { i }) } else { .Take }
-                        _ => .Pass
-                    } }
-                }
-                let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-                let when = if it.created.len() > 0 { reel.library.friendly(it.created, s.today) } else { it.name.clone() }
-                v.text_box("b", when, .Fill, .Fixed(14.0), d)
-            }
-            if show_actions {
-                if it.still {
-                    let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
-                    reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
-                }
-                reel.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
-                reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
-                reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
-            }
-        }
+        thumb(s, mut v, i, tw, th, true)
+        item_meta(s, mut v, i, renaming, show_actions)
     v.end(move cg4)
 }
 
+/// One row of the list view: a small thumbnail, the title and date, the kind and length, and
+/// the buttons on hover.
+priv fn library_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
+    let it = s.library[i]
+    let id = v.scope_id().child("it$i")
+    let renaming = s.renaming.len() > 0 && s.renaming == it.dir
+    let show_actions = !renaming && (v.hover_within(id) || focus_within(s.home_focus, id))
+    let row = v.style(ui.Style { radius: 8.0, hover_bg: .Some(reel.theme.c(reel.theme.RAISED)) })
+    let g = v.open_row("it$i", ui.Box { w: .Fill, h: .Fixed(LIST_THUMB_H + 12.0), style: row, align: .Center, gap: 12.0, pad: ui.Insets.xy(6.0, 0.0) })
+        v.on_click(.OpenItem { i })
+        thumb(s, mut v, i, LIST_THUMB_W, LIST_THUMB_H, false)
+        item_meta(s, mut v, i, renaming, show_actions)
+    v.end(move g)
+}
+
+/// An item's thumbnail, with the length on a recording (on cards; a list row shows it as text).
+priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, th: f32, pill: bool) {
+    let it = s.library[i]
+    let frame = v.style(ui.Style { radius: if pill { 6.0 } else { 4.0 }, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    v.stack("th", ui.Box { w: .Fixed(tw), h: .Fixed(th), style: frame }) { mut v =>
+        if i < s.thumbs.len() && s.thumbs[i] {
+            let slot = ui.ExternalSlot.new(THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: THUMB_SLOT }
+            v.image("img", ui.Size { w: tw, h: th }, ui.ImageId.external(slot))
+        } else {
+            v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                let k = std.f32.min(tw, th * 1.6) / 184.0
+                v.system_symbol("i", if it.still { "photo" } else { "film" }, 30.0 * k + 6.0, 22.0 * k + 4.0, 1, .StyleInk)
+            }
+        }
+        if pill && !it.still {
+            v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
+                // The backing goes on a box: a fill on the text itself does not draw over the image.
+                let back = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.7)), radius: 4.0 })
+                v.col("p", ui.Box { w: .Hug, style: back, pad: ui.Insets.xy(5.0, 2.0) }) { mut v =>
+                    let st = v.style(ui.Style { font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
+                    v.text("t", reel.theme.clock(it.duration, false), st)
+                }
+            }
+        }
+    }
+}
+
+/// The title (or the rename field), the date, and the buttons. Shared by cards and list rows.
+priv fn item_meta(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, renaming: bool, show_actions: bool) {
+    let it = s.library[i]
+    let list = s.settings.library_list
+    v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+        v.col("txt", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if renaming {
+                let fst = v.style(ui.Style {
+                    bg: .Some(reel.theme.c(reel.theme.BG)), radius: 4.0, border_w: 1.0
+                    border: .Some(reel.theme.c(reel.theme.ACCENT))
+                    color: .Some(reel.theme.c(reel.theme.TEXT))
+                    font: reel.theme.medium(12.0)
+                    pad: ui.Insets.xy(3.0, 0.0)
+                })
+                v.field("nm", "Name", s.rename_text, ui.FieldSpec { w: .Fill, h: .Fixed(16.0), font: .Some(reel.theme.medium(12.0)), style: fst }, { move value => .RenameText { value } })
+                v.on_key(.Enter, ui.Mods {}, .RenameSave)
+                v.on_key(.Escape, ui.Mods {}, .RenameCancel)
+            } else {
+                let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+                let title = reel.library.label(it)
+                let icon = reel.sources.icon_slot(s, reel.sources.item_key(it))
+                if icon > 0u32 {
+                    v.row("ar", ui.Box { w: .Fill, align: .Center, gap: 5.0 }) { mut v =>
+                        let slot = ui.ExternalSlot.new(icon) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
+                        v.image("ic", ui.Size { w: 16.0, h: 16.0 }, ui.ImageId.external(slot))
+                        v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                    }
+                } else {
+                    v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                }
+                // A double-click on the title renames; a single click on it does nothing, so
+                // the first click of a double-click does not open the item.
+                v.on_input { move e => match e.kind {
+                    .Down { button: .Left, clicks } => if clicks >= 2 { .Send(.RenameItem { i }) } else { .Take }
+                    _ => .Pass
+                } }
+            }
+            let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let when = if it.created.len() > 0 { reel.library.friendly(it.created, s.today) } else { it.name.clone() }
+            v.text_box("b", when, .Fill, .Fixed(14.0), d)
+        }
+        if list {
+            let d = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            v.text_box("len", if it.still { "" } else { reel.theme.clock(it.duration, false) }, .Fixed(56.0), .Fixed(16.0), d)
+            // The buttons' room is kept in a list so the length column does not jump on hover.
+            if !show_actions { v.spacer("nb", .Fixed(if it.still { 108.0 } else { 80.0 }), .Fixed(1.0)) }
+        }
+        if show_actions {
+            if it.still {
+                let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
+                reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
+            }
+            reel.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
+            reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
+            reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
+        }
+    }
+}
+
 /// How many library columns fit in the Home window.
-pub fn library_columns(home_w: f32) -> u64 {
+pub fn library_columns(home_w: f32, thumb_w: f32) -> u64 {
     let room = home_w - SIDE_W - 44.0
-    let n = std.f32.floor((room + 14.0) / (THUMB_W + 12.0 + 14.0))
+    let n = std.f32.floor((room + CARD_GAP) / (thumb_w + 12.0 + CARD_GAP))
     if n < 1.0 { 1 } else { n.to_u64() }
 }
 
@@ -429,8 +485,9 @@ priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: st
             v.spacer("sp", .Fill, .Fixed(1.0))
             text(mut v, "n", if n == 1 { "1 $one" } else { "$n $many" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
         }
+        let (tw, _) = thumb_size(s)
         let cols: Vec<ui.GridTrack> = []
-        for _ in 0..library_columns(s.home_w) { cols.push(.Fixed(THUMB_W + 12.0)) }
+        for _ in 0..library_columns(s.home_w, tw) { cols.push(.Fixed(tw + 12.0)) }
         // The items come in date order, so each day group is one run of them.
         let k: u64 = 0
         while k < n {
@@ -441,8 +498,14 @@ priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: st
                 if group != NO_GROUP {
                     text(mut v, "h", reel.library.day_label(group), 11.5, ui.FACE_SEMIBOLD, reel.theme.TEXT3)
                 }
-                v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
-                    for j in k..end { library_card(s, mut v, items[j]) }
+                if s.settings.library_list {
+                    v.col("l", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        for j in k..end { library_row(s, mut v, items[j]) }
+                    }
+                } else {
+                    v.grid("g", ui.Box { w: .Fill, gap: CARD_GAP }, cols) { mut v =>
+                        for j in k..end { library_card(s, mut v, items[j]) }
+                    }
                 }
             }
             k = end
@@ -477,6 +540,19 @@ priv fn search_bar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         }
         let labels: Vec<str> = ["Newest", "Oldest", "Name"]
         reel.widgets.segments(mut v, "sort", labels, s.settings.library_sort, 186.0, { i => .SetSort { i } })
+        // Cards or a list; for cards, the size.
+        let pill = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 7.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), pad: ui.Insets.all(1.0) })
+        if !s.settings.library_list {
+            v.row("size", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, gap: 0.0, style: pill }) { mut v =>
+                reel.widgets.icon_button(mut v, "s0", "square.grid.3x3", 26.0, s.settings.thumb_size == 0, false, .SetThumbSize { i: 0 })
+                reel.widgets.icon_button(mut v, "s1", "square.grid.2x2", 26.0, s.settings.thumb_size == 1, false, .SetThumbSize { i: 1 })
+                reel.widgets.icon_button(mut v, "s2", "rectangle.grid.1x2", 26.0, s.settings.thumb_size == 2, false, .SetThumbSize { i: 2 })
+            }
+        }
+        v.row("view", ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, gap: 0.0, style: pill }) { mut v =>
+            reel.widgets.icon_button(mut v, "cards", "square.grid.2x2.fill", 26.0, !s.settings.library_list, false, .SetLibraryList { on: false })
+            reel.widgets.icon_button(mut v, "list", "list.bullet", 26.0, s.settings.library_list, false, .SetLibraryList { on: true })
+        }
     }
 }
 

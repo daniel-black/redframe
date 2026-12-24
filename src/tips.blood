@@ -41,6 +41,11 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     out.push(tip(lib.child("banner").child("x"), "Dismiss"))
     let grid = lib.child("grid")
     out.push(tip(lib.child("bar").child("search").child("clear"), "Clear the search (Esc)"))
+    out.push(tip(lib.child("bar").child("size").child("s0"), "Small thumbnails"))
+    out.push(tip(lib.child("bar").child("size").child("s1"), "Medium thumbnails"))
+    out.push(tip(lib.child("bar").child("size").child("s2"), "Large thumbnails"))
+    out.push(tip(lib.child("bar").child("view").child("cards"), "Show as cards"))
+    out.push(tip(lib.child("bar").child("view").child("list"), "Show as a list"))
     // A card's buttons show only while the pointer is over it; `spec` skips hidden ones.
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {

@@ -18,6 +18,10 @@ pub struct Settings {
     pub shot_cursor: bool = false
     /// The library order on Home: reel.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
     pub library_sort: u64 = 0
+    /// The library on Home as a list (true) or as cards (false), and the card size: 0 small,
+    /// 1 medium, 2 large.
+    pub library_list: bool = false
+    pub thumb_size: u64 = 1
     /// The last area screenshot (x, y, w, h in global points from the top-left), for Capture
     /// Previous Area (⌥⇧6). Empty until the first area screenshot.
     pub last_area: Vec<f64> = []

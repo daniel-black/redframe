@@ -444,3 +444,13 @@ test "the transport fits at the smallest editor size, and a sideways scroll pans
     w.input_with(mut s, ui.Input.Wheel { x: area.x + 50.0, y: area.y + 40.0, dy: 0.0, dx: 30.0, precise: true }, draw_editor, tl_on)
     assert s.notice.starts_with("scroll")
 }
+
+test "icon buttons and switches have spoken names" {
+    let s = reel.app.State {}
+    s.shot_dir = "/x/shot"
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.SHOT_W, reel.hud.SHOT_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
+    let said = w.a11y.speak(ui.key("shot").child("b").child("tr"))
+    assert said.contains("Move to the Trash")
+}

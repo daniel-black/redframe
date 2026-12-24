@@ -59,10 +59,30 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, o
     })
     let cg1 = v.open_stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center })
         if !disabled { v.on_click(move msg) }
+        v.describe(if disabled { ui.DISABLED } else { 0u8 }, spoken_name(symbol))
         v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.system_symbol("i", symbol, size * 0.62, size * 0.46, 1, .StyleInk)
         }
     v.end(move cg1)
+}
+
+/// What a screen reader says for an icon-only button, by its symbol.
+pub fn spoken_name(symbol: str) -> str {
+    match symbol {
+        "arrow.clockwise" => "Refresh"
+        "arrow.uturn.backward" => "Undo"
+        "arrow.uturn.forward" => "Redo"
+        "backward.end.fill" => "Go to the start"
+        "forward.end.fill" => "Go to the end"
+        "folder" => "Show in Finder"
+        "gearshape" => "Settings"
+        "minus.magnifyingglass" => "Zoom the timeline out"
+        "plus.magnifyingglass" => "Zoom the timeline in"
+        "pin" => "Pin"
+        "trash" => "Move to the Trash"
+        "xmark" => "Close"
+        _ => symbol.clone()
+    }
 }
 
 /// Opens a row with `label` on the left; add the control, then close it with `v.end(g)`.
@@ -132,6 +152,7 @@ pub fn toggle<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
     let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: (h - 4.0) * 0.5, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.35 })
     let cg2 = v.open_row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: track, pad: ui.Insets.xy(2.0, 0.0), justify: if on { .End } else { .Start } })
         v.on_click(move msg)
+        v.describe(if on { ui.CHECKED } else { 0u8 }, if on { "On" } else { "Off" })
         v.rect("k", ui.Box { w: .Fixed(h - 4.0), h: .Fixed(h - 4.0), style: knob })
     v.end(move cg2)
 }

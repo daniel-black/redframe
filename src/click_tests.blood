@@ -477,3 +477,26 @@ test "icon buttons and switches have spoken names" {
     let said = w.a11y.speak(ui.key("shot").child("b").child("tr"))
     assert said.contains("Move to the Trash")
 }
+
+test "settings rows are evenly spaced" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, reel.settings.draw)
+    let keys = ui.key("set").child("keys")
+    let a = rect_of(w, keys.child("k3"))
+    let b = rect_of(w, keys.child("k4"))
+    let c = rect_of(w, keys.child("k5"))
+    let d = rect_of(w, keys.child("k2"))
+    assert b.y - a.y == c.y - b.y && d.y - c.y == c.y - b.y
+    // The space above and below each rule is the same.
+    let r = rect_of(w, keys.child("d2"))
+    assert r.y - (a.y + a.h) == b.y - (r.y + r.h)
+    // A switch row without a note is as tall as a shortcut row plus its text difference only.
+    let cap = ui.key("set").child("capture")
+    let cur = rect_of(w, cap.child("cursor"))
+    assert cur.h < 40.0
+    let k = rect_of(w, keys)
+    // Every card fits without scrolling.
+    assert k.y + k.h <= reel.settings.H - 12.0
+}

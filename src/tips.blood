@@ -45,7 +45,7 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     // A card's buttons show only while the pointer is over it; `spec` skips hidden ones.
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {
-        let meta = reel.home.card_id(s, i).child("meta")
+        let meta = reel.home.actions_id(s, i)
         if s.library[i].still { out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid }) }
         out.push(Tip { id: meta.child("rn"), text: "Rename (or double-click the name)", clip: grid })
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })

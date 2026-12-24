@@ -471,6 +471,12 @@ pub fn card_id(s: reel.app.State, i: u64) -> ui.Id {
     ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child(if s.settings.library_list { "l" } else { "g" }).child("it$i")
 }
 
+/// Where item `i`'s buttons are: on a card's thumbnail, at the end of a list row.
+pub fn actions_id(s: reel.app.State, i: u64) -> ui.Id {
+    let card = card_id(s, i)
+    if s.settings.library_list { card.child("meta") } else { card.child("th").child("ov").child("acts") }
+}
+
 /// The text field that replaces a card's title while it is renamed.
 pub fn rename_id(s: reel.app.State, i: u64) -> ui.Id { card_id(s, i).child("meta").child("txt").child("nm") }
 
@@ -489,13 +495,22 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     // title and date get the full width the rest of the time.
     let id = v.scope_id().child("it$i")
     let renaming = s.renaming.len() > 0 && s.renaming == it.dir
-    let show_actions = !renaming && (v.hover_within(id) || focus_within(s.home_focus, id))
+    let hot = v.hover_within(id)
+    let show_actions = !renaming && (hot || focus_within(s.home_focus, id))
     let (tw, th) = thumb_size(s)
-    let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
+    // The card looks hovered while the pointer is anywhere inside it. Its own hover paint would
+    // drop whenever the pointer is over the title or a button (they take the hover), which made
+    // the card blink as the pointer moved across it.
+    let card = v.style(ui.Style {
+        radius: 10.0, border_w: 1.0
+        bg: .Some(reel.theme.c(if hot { reel.theme.CONTROL } else { reel.theme.RAISED }))
+        border: .Some(reel.theme.c(if hot { reel.theme.LINE } else { reel.theme.LINE_SOFT }))
+    })
     let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(tw + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
         v.on_click(.OpenItem { i })
-        thumb(s, mut v, i, tw, th, true)
-        item_meta(s, mut v, i, renaming, show_actions)
+        // The buttons float on the thumbnail, so the title and date never move on hover.
+        thumb(s, mut v, i, tw, th, true, show_actions)
+        item_meta(s, mut v, i, renaming, false)
     v.end(move cg4)
 }
 
@@ -505,17 +520,19 @@ priv fn library_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     let it = s.library[i]
     let id = v.scope_id().child("it$i")
     let renaming = s.renaming.len() > 0 && s.renaming == it.dir
-    let show_actions = !renaming && (v.hover_within(id) || focus_within(s.home_focus, id))
-    let row = v.style(ui.Style { radius: 8.0, hover_bg: .Some(reel.theme.c(reel.theme.RAISED)) })
+    let hot = v.hover_within(id)
+    let show_actions = !renaming && (hot || focus_within(s.home_focus, id))
+    // Hovered while the pointer is anywhere in the row (see library_card).
+    let row = v.style(ui.Style { radius: 8.0, bg: if hot { .Some(reel.theme.c(reel.theme.RAISED)) } else { .None } })
     let g = v.open_row("it$i", ui.Box { w: .Fill, h: .Fixed(LIST_THUMB_H + 12.0), style: row, align: .Center, gap: 12.0, pad: ui.Insets.xy(6.0, 0.0) })
         v.on_click(.OpenItem { i })
-        thumb(s, mut v, i, LIST_THUMB_W, LIST_THUMB_H, false)
+        thumb(s, mut v, i, LIST_THUMB_W, LIST_THUMB_H, false, false)
         item_meta(s, mut v, i, renaming, show_actions)
     v.end(move g)
 }
 
 /// An item's thumbnail, with the length on a recording (on cards; a list row shows it as text).
-priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, th: f32, pill: bool) {
+priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, th: f32, pill: bool, actions: bool) {
     let it = s.library[i]
     let frame = v.style(ui.Style { radius: if pill { 6.0 } else { 4.0 }, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
     v.stack("th", ui.Box { w: .Fixed(tw), h: .Fixed(th), style: frame }) { mut v =>
@@ -538,7 +555,27 @@ priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, 
                 }
             }
         }
+        if actions {
+            v.col("ov", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets.all(6.0) }) { mut v =>
+                let back = v.style(ui.Style { bg: .Some(reel.theme.ca(0x0C0A0A, 0.78)), radius: 8.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)) })
+                v.row("acts", ui.Box { w: .Hug, style: back, align: .Center, gap: 1.0, pad: ui.Insets.all(2.0) }) { mut v =>
+                    item_actions(s, mut v, i)
+                }
+            }
+        }
     }
+}
+
+/// An item's buttons: copy (screenshots), rename, show in Finder, trash.
+priv fn item_actions(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
+    let it = s.library[i]
+    if it.still {
+        let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
+        reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
+    }
+    reel.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
+    reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
+    reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
 }
 
 /// The title (or the rename field), the date, and the buttons. Shared by cards and list rows.
@@ -588,15 +625,7 @@ priv fn item_meta(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, renam
             // The buttons' room is kept in a list so the length column does not jump on hover.
             if !show_actions { v.spacer("nb", .Fixed(if it.still { 108.0 } else { 80.0 }), .Fixed(1.0)) }
         }
-        if show_actions {
-            if it.still {
-                let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
-                reel.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
-            }
-            reel.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
-            reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
-            reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
-        }
+        if show_actions { item_actions(s, mut v, i) }
     }
 }
 

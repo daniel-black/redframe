@@ -433,21 +433,26 @@ priv fn dated_library() -> reel.app.State {
 
 priv fn spoken(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> str { w.a11y.speak(id) }
 
-test "cards show their buttons only on hover; the title takes the full width otherwise" {
+test "cards show their buttons on the thumbnail only on hover; the title never moves" {
     let s = dated_library()
     let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let card = reel.home.card_id(s, 0)
-    let meta = card.child("meta")
+    let meta = reel.home.actions_id(s, 0)
+    let txt = card.child("meta").child("txt")
     assert !has(w, meta.child("rv")) && !has(w, meta.child("tr")) && !has(w, meta.child("rn"))
-    let wide = rect_of(w, meta.child("txt")).w
+    let wide = rect_of(w, txt).w
     let c = rect_of(w, card)
     w.input_with(mut s, ui.Input.Move { x: c.x + 30.0, y: c.y + 30.0 }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, meta.child("rv")) && has(w, meta.child("tr")) && has(w, meta.child("rn"))
-    assert rect_of(w, meta.child("txt")).w < wide
+    assert rect_of(w, txt).w == wide
+    // The buttons sit inside the thumbnail.
+    let thr = rect_of(w, card.child("th"))
+    let tr = rect_of(w, meta.child("tr"))
+    assert tr.x >= thr.x && tr.x + tr.w <= thr.x + thr.w && tr.y >= thr.y && tr.y + tr.h <= thr.y + thr.h
     // Over one of its buttons, the card keeps them.
     let rv = rect_of(w, meta.child("rv"))
     w.input_with(mut s, ui.Input.Move { x: rv.x + 5.0, y: rv.y + 5.0 }, draw, home_on)
@@ -455,7 +460,7 @@ test "cards show their buttons only on hover; the title takes the full width oth
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, meta.child("rv"))
     // Another card does not show them.
-    assert !has(w, reel.home.card_id(s, 1).child("meta").child("rv"))
+    assert !has(w, reel.home.actions_id(s, 1).child("rv"))
     // Away from the cards, they hide again.
     w.input_with(mut s, ui.Input.Move { x: 10.0, y: 10.0 }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -1215,4 +1220,44 @@ test "Backspace and Space edit a transcript line instead of running editor short
     w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw_editor, editor_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !s.playing && s.cap_text == "Helo wrld "
+}
+
+/// The fill a node shows now: its hover fill while it is painted hovered, else its own.
+priv fn shown_fill(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> Option<ui.Color> {
+    let .Some(ix) = w.slab.shown.find(id) else { return .None }
+    let st = w.slab.shown.style[ix]
+    if (w.slab.shown.state[ix] & ui.engine.HOVER) != 0u8 && st.hover_bg is .Some(_) { return st.hover_bg }
+    st.bg
+}
+
+test "a library card and a list row stay hovered while the pointer moves over their title and buttons" {
+    for list in [false, true] {
+        let s = lib_state()
+        s.settings.library_list = list
+        let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+        w.prefer(.Full)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let c0 = reel.home.card_id(s, 0)
+        let rest = shown_fill(w, c0)
+        let r0 = rect_of(w, c0)
+        let th = rect_of(w, c0.child("th"))
+        let meta = rect_of(w, c0.child("meta"))
+        // Over the thumbnail, the title, and the buttons at the end of the meta row.
+        let pts: Vec<(f32, f32)> = [(th.x + 10.0, th.y + 10.0), (meta.x + 12.0, meta.y + 6.0), (meta.x + meta.w - 14.0, meta.y + meta.h * 0.5), (meta.x + meta.w - 44.0, meta.y + meta.h * 0.5)]
+        let hot: Option<ui.Color> = .None
+        for p in pts {
+            w.input_with(mut s, ui.Input.Move { x: p.0, y: p.1 }, draw, home_on)
+            for _ in 0..2u64 {
+                let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+                let f = shown_fill(w, c0)
+                assert f != rest && has(w, reel.home.actions_id(s, 0).child("rn"))
+                if hot is .None { hot = f } else { assert f == hot }
+            }
+        }
+        // Leaving it: back to rest.
+        w.input_with(mut s, ui.Input.Move { x: r0.x - 8.0, y: r0.y - 8.0 }, draw, home_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert shown_fill(w, c0) == rest
+    }
 }

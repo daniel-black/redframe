@@ -371,18 +371,18 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     let b = rect_of(w, acts.child("shot"))
     assert r.w == b.w && r.h == b.h && r.y == b.y && r.x + r.w < b.x
     // Each tile shows its shortcut inside it.
-    let k = rect_of(w, acts.child("shot").child("kr").child("k"))
+    let k = rect_of(w, acts.child("shot").child("t").child("kr").child("k"))
     assert k.x >= b.x && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h
-    assert has(w, acts.child("record").child("kr").child("k"))
+    assert has(w, acts.child("record").child("t").child("kr").child("k"))
     // The labels line up.
-    assert rect_of(w, acts.child("record").child("r")).y == rect_of(w, acts.child("shot").child("r")).y
+    assert rect_of(w, acts.child("record").child("t").child("l")).y == rect_of(w, acts.child("shot").child("t").child("l")).y
     assert reel.home.shot_shortcut(2) == "⌥⇧4"
     // With the shortcuts off, neither tile shows one, and the labels still line up.
     s.settings.shot_shortcuts = false
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert !has(w, acts.child("record").child("kr").child("k")) && !has(w, acts.child("shot").child("kr").child("k"))
-    assert rect_of(w, acts.child("record").child("r")).y == rect_of(w, acts.child("shot").child("r")).y
+    assert !has(w, acts.child("record").child("t").child("kr").child("k")) && !has(w, acts.child("shot").child("t").child("kr").child("k"))
+    assert rect_of(w, acts.child("record").child("t").child("l")).y == rect_of(w, acts.child("shot").child("t").child("l")).y
 }
 
 test "the library fits its columns and splits recordings from screenshots" {

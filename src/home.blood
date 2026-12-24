@@ -245,8 +245,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })
             v.end(move g1)
         }
-        // Recording and screenshots are equal actions: two tiles of the same size and weight.
-        // Red marks only the record icon.
+        // Recording and screenshots are the main actions: two equal tiles, each in its own color.
         v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             let rec_label = match s.phase {
                 .PickingArea => "Choose…"
@@ -259,43 +258,52 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
             // ⌥⇧2 records a window you click, from any app; the tooltip says so.
             let rec_keys = if s.settings.shot_shortcuts { "⌥⇧2" } else { "" }
-            action_tile(s, mut v, "record", "record.circle.fill", reel.theme.RECORD, rec_label, rec_keys, .Record)
+            action_tile(s, mut v, "record", "", reel.theme.RECORD, 0x2A1517, 0x351A1D, rec_label, rec_keys, .Record)
             let shot_label = if s.phase == .PickingShot { "Choose…" } else { "Screenshot" }
             let shot_keys = if s.settings.shot_shortcuts { shot_shortcut(s.mode) } else { "" }
-            action_tile(s, mut v, "shot", "camera.viewfinder", reel.theme.TEXT, shot_label, shot_keys, .TakeShot)
+            action_tile(s, mut v, "shot", "camera.viewfinder", reel.theme.ACCENT, 0x1F1733, 0x281E42, shot_label, shot_keys, .TakeShot)
         }
     }
 }
 
-/// One capture action: an icon and a label, with its shortcut below when it has one. Both tiles
-/// keep the same height, with or without a shortcut.
-priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, symbol: str, ink: u32, label: str, keys: str, move msg: reel.app.Msg) {
+/// One capture action: an icon on a colored disc, the label, and the shortcut under it. The two
+/// actions carry equal weight; each is tinted with its own color (red records, violet shoots) so
+/// they stand out as the main actions on Home.
+priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, symbol: str, ink: u32, fill: u32, fill_hover: u32, label: str, keys: str, move msg: reel.app.Msg) {
     let busy = !(s.phase == .Idle)
     let st = v.style(ui.Style {
-        radius: 10.0, border_w: 1.0
-        bg: .Some(reel.theme.c(reel.theme.CONTROL))
-        hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.CONTROL_HOVER }))
-        border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+        radius: 12.0, border_w: 1.0
+        bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { fill }))
+        hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { fill_hover }))
+        pressed_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { fill }))
+        border: .Some(if busy { reel.theme.c(reel.theme.LINE_SOFT) } else { reel.theme.ca(ink, 0.32) })
+        hover_border: .Some(if busy { reel.theme.c(reel.theme.LINE_SOFT) } else { reel.theme.ca(ink, 0.6) })
     })
-    let g = v.open_col(key, ui.Box { w: .Fill, h: .Fixed(TILE_H), style: st, align: .Center, justify: .Center, gap: 6.0 })
+    let g = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(TILE_H), style: st, align: .Center, gap: 11.0, pad: ui.Insets.xy(14.0, 0.0) })
         if !busy { v.on_click(move msg) }
-        v.row("r", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
-            v.col("i", ui.Box { w: .Fixed(18.0), align: .Center }) { mut v =>
-                v.system_symbol("s", symbol, 18.0, 15.0, 1, .Color { color: reel.theme.c(if busy { reel.theme.TEXT3 } else { ink }) })
+        let disc = v.style(ui.Style { radius: 17.0, bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL_HOVER } else { ink })), shadow_blur: if busy { 0.0 } else { 10.0 }, shadow_alpha: 0.35, shadow_dy: 2.0 })
+        v.col("i", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: disc, align: .Center, justify: .Center }) { mut v =>
+            if symbol.len() == 0 {
+                // The record mark: a white dot on the red disc.
+                let dot = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(if busy { reel.theme.TEXT3 } else { 0xFFFFFF })) })
+                v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: dot })
+            } else {
+                v.system_symbol("s", symbol, 18.0, 15.0, 1, .Color { color: reel.theme.c(if busy { reel.theme.TEXT3 } else { 0xFFFFFF }) })
             }
-            let lab = v.style(ui.Style { font: reel.theme.semibold(13.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
-            v.text("l", label, lab)
         }
-        // The shortcut row keeps its height when empty, so both tiles' labels line up.
-        v.row("kr", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v =>
-            if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+        v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            let lab = v.style(ui.Style { font: reel.theme.semibold(15.0), color: .Some(reel.theme.c(if busy { reel.theme.TEXT2 } else { reel.theme.TEXT })) })
+            v.text("l", label, lab)
+            // The shortcut row keeps its height when empty, so both tiles' labels line up.
+            v.row("kr", ui.Box { w: .Hug, h: .Fixed(19.0), align: .Center }) { mut v =>
+                if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+            }
         }
     v.end(move g)
 }
 
 /// The height of a capture action tile.
-pub const TILE_H: f32 = 64.0
-
+pub const TILE_H: f32 = 68.0
 
 /// The shortcut that takes the same kind of screenshot as the selected mode, from any app.
 pub fn shot_shortcut(mode: u64) -> str {

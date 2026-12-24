@@ -15,7 +15,7 @@ pub const ICON_PX: u64 = 40
 
 /// The sidebar height that is not the source area (heading, mode cards, options, actions,
 /// padding). The source area gets the Home height minus this.
-pub const SIDE_CHROME: f32 = 421.0
+pub const SIDE_CHROME: f32 = 425.0
 /// The preview's width (the sidebar's inner width).
 pub const PREVIEW_W: f32 = 320.0
 pub const PREVIEW_GAP: f32 = 8.0
@@ -126,8 +126,8 @@ pub fn box_h(s: reel.app.State) -> f32 {
         let left = room - rows - PREVIEW_GAP
         if left > 180.0 { 180.0 } else { left }
     } else if s.mode == 1 {
-        // The window list keeps a little more than half.
-        let part = (room - PREVIEW_GAP) * 0.45
+        // The window list keeps a little under 60%.
+        let part = (room - PREVIEW_GAP) * 0.42
         if part > 150.0 { 150.0 } else { part }
     } else {
         0.0

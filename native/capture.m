@@ -242,10 +242,20 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 @property(nonatomic, copy) NSString *created;
 @end
 
+@interface ReelRecorder ()
+- (void)stopRecordingWithFailure:(NSString *)failure discard:(BOOL)discard;
+- (void)performStop:(BOOL)discard end:(double)end stream:(SCStream *)stream failure:(BOOL)failed;
+- (void)closeWriterAt:(double)end;
+- (BOOL)hasStarted;
+@end
+
+static ReelRecorder *g_rec;
+
 @implementation ReelRecorder {
     FILE *_events;
     _Atomic(bool) _started;
     _Atomic(bool) _stopping;
+    _Atomic(bool) _footage;
     double _t0;
     double _lastVideo;
     _Atomic(uint32_t) _cursorID;
@@ -256,10 +266,26 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
     uint32_t _downCount[3];
     double _lastRegionPoll;
     BOOL _gotSystem, _gotMic;
+    // Cursor shape cache (main thread only).
+    NSImage *_cachedCursorImage;
+    NSPoint _cachedCursorHotSpot;
+    uint32_t _cachedCursorID;
 }
 
+- (instancetype)init {
+    if ((self = [super init])) {
+        _videoQ = dispatch_queue_create("reel.video", DISPATCH_QUEUE_SERIAL);
+        _audioQ = dispatch_queue_create("reel.audio", DISPATCH_QUEUE_SERIAL);
+        _sampleQ = dispatch_queue_create("reel.sample", DISPATCH_QUEUE_SERIAL);
+    }
+    return self;
+}
+
+// The single failure path: posts rec-error, then finishes the movie and posts rec-done when
+// footage was written, or removes the folder when none was. ALWAYS clears g_rec on main.
+// Runs the rest of the stop on the main thread.
 - (void)fail:(NSString *)msg {
-    reel_post([NSString stringWithFormat:@"rec-error %@", msg]);
+    [self stopRecordingWithFailure:msg ?: @"capture stopped" discard:NO];
 }
 
 - (BOOL)setupWriterError:(NSString **)err {
@@ -324,9 +350,6 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
     if (!_events) { [self fail:@"cannot write the events file"]; return; }
     setvbuf(_events, NULL, _IOFBF, 1 << 16);
     self.cursors = [[ReelCursorBook alloc] initWithDir:[self.dir stringByAppendingPathComponent:@"cursors"]];
-    self.videoQ = dispatch_queue_create("reel.video", DISPATCH_QUEUE_SERIAL);
-    self.audioQ = dispatch_queue_create("reel.audio", DISPATCH_QUEUE_SERIAL);
-    self.sampleQ = dispatch_queue_create("reel.sample", DISPATCH_QUEUE_SERIAL);
     self.stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:self];
     NSError *e = nil;
     if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQ error:&e]) {
@@ -345,7 +368,6 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
     [self startSampling];
     [self.stream startCaptureWithCompletionHandler:^(NSError *error) {
         if (error) {
-            [self stopSampling];
             [self fail:error.localizedDescription ?: @"capture did not start"];
         }
     }];
@@ -371,7 +393,14 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
         ReelRecorder *s = weak;
         if (!s) return;
         NSCursor *c = [NSCursor currentSystemCursor];
-        atomic_store(&s->_cursorID, [s.cursors idFor:c]);
+        NSImage *img = c.image;
+        NSPoint hs = c.hotSpot;
+        if (img != s->_cachedCursorImage || hs.x != s->_cachedCursorHotSpot.x || hs.y != s->_cachedCursorHotSpot.y) {
+            s->_cachedCursorImage = img;
+            s->_cachedCursorHotSpot = hs;
+            s->_cachedCursorID = img ? [s.cursors idFor:c] : 0;
+        }
+        atomic_store(&s->_cursorID, s->_cachedCursorID);
     });
     dispatch_resume(self.cursorTimer);
     self.sampler = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self.sampleQ);
@@ -381,6 +410,10 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 }
 
 - (void)stopSampling {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self stopSampling]; });
+        return;
+    }
     if (self.sampler) { dispatch_source_cancel(self.sampler); self.sampler = nil; }
     if (self.cursorTimer) { dispatch_source_cancel(self.cursorTimer); self.cursorTimer = nil; }
     // Let a running sample finish before the file closes.
@@ -401,7 +434,7 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 }
 
 - (void)sample {
-    if (!_events) return;
+    if (!_events || atomic_load(&_stopping)) return;
     double now = host_seconds();
     [self followWindow:now];
     CGEventRef ev = CGEventCreate(NULL);
@@ -456,7 +489,6 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
         if (!atomic_load(&_started)) {
             if (![self.writer startWriting]) {
                 [self fail:self.writer.error.localizedDescription ?: @"the movie writer did not start"];
-                atomic_store(&_stopping, true);
                 return;
             }
             [self.writer startSessionAtSourceTime:pts];
@@ -465,7 +497,11 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
             reel_post(@"rec-started");
         }
         if (self.videoIn.readyForMoreMediaData) {
-            [self.videoIn appendSampleBuffer:sb];
+            if (![self.videoIn appendSampleBuffer:sb] || self.writer.status == AVAssetWriterStatusFailed) {
+                [self fail:@"Reel could not write the recording (is the disk full?)"];
+                return;
+            }
+            atomic_store(&_footage, true);
             _lastVideo = CMTimeGetSeconds(pts);
         }
         return;
@@ -477,57 +513,93 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
     if (@available(macOS 15.0, *)) {
         if (type == SCStreamOutputTypeMicrophone) { input = self.micIn; _gotMic = YES; }
     }
-    if (input && input.readyForMoreMediaData) [input appendSampleBuffer:sb];
+    if (input && input.readyForMoreMediaData) {
+        if (![input appendSampleBuffer:sb] || self.writer.status == AVAssetWriterStatusFailed) {
+            [self fail:@"Reel could not write the recording (is the disk full?)"];
+            return;
+        }
+    }
 }
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     if (atomic_load(&_stopping)) return;
+    // The stream already stopped; do not wait for stopCapture to complete.
+    self.stream = nil;
     [self fail:error.localizedDescription ?: @"capture stopped"];
 }
 
 // MARK: Stopping
 
 - (double)elapsed { return atomic_load(&_started) ? host_seconds() - _t0 : 0; }
+- (BOOL)hasStarted { return atomic_load(&_started); }
 
-- (void)stopDiscarding:(BOOL)discard {
-    if (atomic_exchange(&_stopping, true) && !self.stream) return;
+// One internal path for stopping, discarding and failures. `failure` is nil for a user stop.
+// Runs from any queue; the stop itself runs on the main thread.
+- (void)stopRecordingWithFailure:(NSString *)failure discard:(BOOL)discard {
+    if (atomic_exchange(&_stopping, true)) return;
     double end = host_seconds();
-    [self stopSampling];
     SCStream *stream = self.stream;
     self.stream = nil;
+    NSString *message = [failure copy];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (message) {
+            if (g_rec == self) g_rec = nil;
+            reel_post([NSString stringWithFormat:@"rec-error %@", message]);
+        }
+        [self performStop:discard end:end stream:stream failure:message != nil];
+    });
+}
+
+- (void)performStop:(BOOL)discard end:(double)end stream:(SCStream *)stream failure:(BOOL)failed {
+    [self stopSampling];
+    __block _Atomic(bool) fin = false;
     void (^finish)(void) = ^{
+        bool expected = false;
+        if (!atomic_compare_exchange_strong(&fin, &expected, true)) return;
         // Wait for in-flight frames before closing the inputs.
-        dispatch_sync(self.videoQ, ^{});
-        dispatch_sync(self.audioQ, ^{});
+        if (self.videoQ) dispatch_sync(self.videoQ, ^{});
+        if (self.audioQ) dispatch_sync(self.audioQ, ^{});
         if (self->_events) { fclose(self->_events); self->_events = NULL; }
         NSString *dir = self.dir;
+        // A failure with no footage deletes the folder and posts only rec-error (already sent).
+        if (failed && !atomic_load(&self->_footage)) {
+            [self.writer cancelWriting];
+            [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
+            return;
+        }
         if (discard || !atomic_load(&self->_started)) {
             [self.writer cancelWriting];
             [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
             reel_post(discard ? @"rec-discarded" : @"rec-error The recording stopped before any frame arrived.");
             return;
         }
-        [self.videoIn markAsFinished];
-        [self.systemIn markAsFinished];
-        [self.micIn markAsFinished];
-        double stop = MAX(end, self->_lastVideo + 1.0 / self.fps);
-        [self.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
-        [self.writer finishWritingWithCompletionHandler:^{
-            if (self.writer.status != AVAssetWriterStatusCompleted) {
-                reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
-                return;
-            }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self writeMetaEnd:stop];
-                reel_post([NSString stringWithFormat:@"rec-done %@", dir]);
-            });
-        }];
+        [self closeWriterAt:end];
     };
     if (stream) {
         [stream stopCaptureWithCompletionHandler:^(NSError *error) { finish(); }];
+        // Do not hang forever if the stream never confirms the stop.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), finish);
     } else {
         finish();
     }
+}
+
+- (void)closeWriterAt:(double)end {
+    [self.videoIn markAsFinished];
+    [self.systemIn markAsFinished];
+    [self.micIn markAsFinished];
+    double stop = MAX(end, self->_lastVideo + 1.0 / self.fps);
+    [self.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
+    [self.writer finishWritingWithCompletionHandler:^{
+        if (self.writer.status != AVAssetWriterStatusCompleted) {
+            reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self writeMetaEnd:stop];
+            reel_post([NSString stringWithFormat:@"rec-done %@", self.dir]);
+        });
+    }];
 }
 
 - (void)writeMetaEnd:(double)stop {
@@ -560,7 +632,7 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 }
 @end
 
-static ReelRecorder *g_rec;
+static uint64_t g_start_token;
 
 // Starts recording. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
@@ -583,6 +655,13 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
     [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
     g_rec = rec;
+    uint64_t start_token = ++g_start_token;
+    // If the source query or stream start never answers, fail cleanly.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (g_rec != rec || g_start_token != start_token || [rec hasStarted]) return;
+        g_rec = nil;
+        [rec fail:@"The recording did not start in time."];
+    });
     CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
     CGWindowID wantWindow = (CGWindowID)[cfg[@"window"] unsignedIntValue];
     NSArray *rect = cfg[@"rect"];
@@ -613,13 +692,15 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                 rec.windowID = win.windowID;
             } else {
                 SCDisplay *disp = nil;
-                for (SCDisplay *d in content.displays) {
-                    if (d.displayID == wantDisplay) disp = d;
-                }
-                if (!disp && [rec.mode isEqualToString:@"area"] && rect.count == 4) {
+                if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {
                     // The area's display: the one holding its center.
                     CGPoint c = CGPointMake([rect[0] doubleValue] + [rect[2] doubleValue] / 2, [rect[1] doubleValue] + [rect[3] doubleValue] / 2);
-                    for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, c)) disp = d;
+                    for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, c)) { disp = d; break; }
+                }
+                if (!disp) {
+                    for (SCDisplay *d in content.displays) {
+                        if (d.displayID == wantDisplay) disp = d;
+                    }
                 }
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
@@ -668,7 +749,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
 void reel_record_stop(uint64_t discard) {
     ReelRecorder *rec = g_rec;
     g_rec = nil;
-    [rec stopDiscarding:discard != 0];
+    [rec stopRecordingWithFailure:nil discard:discard != 0];
 }
 
 double reel_record_elapsed(void) { return g_rec ? [g_rec elapsed] : 0; }
@@ -699,7 +780,11 @@ void reel_hotkey(uint64_t on) {
     if (on && !g_hotkey) {
         ensure_hotkey_handler();
         EventHotKeyID hid = {'REEL', 1};
-        RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_hotkey);
+        OSStatus st = RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_hotkey);
+        if (st != noErr) {
+            g_hotkey = NULL;
+            reel_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
+        }
     } else if (!on && g_hotkey) {
         UnregisterEventHotKey(g_hotkey);
         g_hotkey = NULL;
@@ -722,7 +807,11 @@ void reel_shot_hotkeys(uint64_t on) {
         if (on && !g_shot_keys[i]) {
             ensure_hotkey_handler();
             EventHotKeyID hid = {'REEL', (UInt32)(3 + i)};
-            RegisterEventHotKey(codes[i], optionKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
+            OSStatus st = RegisterEventHotKey(codes[i], optionKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
+            if (st != noErr) {
+                g_shot_keys[i] = NULL;
+                reel_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
+            }
         } else if (!on && g_shot_keys[i]) {
             UnregisterEventHotKey(g_shot_keys[i]);
             g_shot_keys[i] = NULL;

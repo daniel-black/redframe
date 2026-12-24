@@ -298,8 +298,11 @@ pub struct State {
     // Library
     pub library_root: str = ""
     pub library: Vec<reel.store.Item> = []
+    /// Library thumbnails: whether each item's thumbnail is bound, the Home image slot it has
+    /// (0: none; only cards on or near the screen get one), and the size it was bound at.
     pub thumbs: Vec<bool> = []
-    pub thumbs_dirty: bool = true
+    pub thumb_slot: Vec<u32> = []
+    pub thumb_key: Vec<str> = []
     pub home_hidden: bool = false
     pub error: str = ""
     pub notice: str = ""
@@ -335,6 +338,8 @@ pub struct State {
     /// waiting to be bound.
     pub src_preview_key: str = ""
     pub src_preview_ready: str = ""
+    /// Bloodshot is the frontmost app (Home's live preview and window list update only then).
+    pub app_active: bool = true
     /// A recording error to show once its saved part opens (the recorder posts rec-error, then
     /// rec-done for the footage written before the failure).
     pub rec_error: str = ""
@@ -549,16 +554,14 @@ priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
 priv fn set_library_list(mut s: State, on: bool) needs { std.sys.Fs } {
     if on == s.settings.library_list { return }
     s.settings.library_list = on
-    // Thumbnails are drawn at the size they show: draw them again. The old ones stay until the
-    // new ones arrive.
-    s.thumbs_dirty = true
+    // Thumbnails are drawn at the size they show; the main loop draws them again and keeps the
+    // old ones until the new ones arrive.
     save_settings(mut s)
 }
 
 priv fn set_thumb_size(mut s: State, i: u64) needs { std.sys.Fs } {
     if i > 2 || i == s.settings.thumb_size { return }
     s.settings.thumb_size = i
-    s.thumbs_dirty = true
     save_settings(mut s)
 }
 
@@ -1083,9 +1086,7 @@ pub fn State.track_width(s: State) -> f32 {
 pub fn State.refresh_library(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
     s.library = reel.store.library(s.library_root)
-    s.thumbs = []
-    for _ in 0..s.library.len() { s.thumbs.push(false) }
-    s.thumbs_dirty = true
+    reel.home.reset_thumbs(mut s)
     // The item being renamed is gone (trashed, or moved in Finder).
     if s.renaming.len() > 0 && library_index(s, s.renaming).is_none() { s.renaming = "" }
 }
@@ -1745,7 +1746,12 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if reel.sources.target(s) != had { reel.sources.request_preview(s) }
     } else if name == "source-preview" {
         s.src_preview_ready = arg
+    } else if name == "app-inactive" {
+        // In the background, Home keeps its last preview frame and stops polling: every timer
+        // message redraws the open windows, which is wasted work nobody sees.
+        s.app_active = false
     } else if name == "app-active" {
+        s.app_active = true
         if reel.sources.home_visible(s) {
             reel.native.Native.sources_refresh()
             reel.sources.request_preview(s)
@@ -1914,6 +1920,10 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "window-pick-cancel" {
         if s.phase == .PickingWindow { s.phase = .Idle }
         s.picked_window = 0
+    } else if name == "thumb-ready" {
+        // A thumbnail finished decoding: the main loop binds library cards on its next pass;
+        // the screenshot panel asks again if it is still waiting for its picture.
+        if s.shot_dir.len() > 0 && !s.shot_thumb { s.shot_thumb_dirty = true }
     } else if name == "thumb" {
         s.refresh_library()
     } else if name == "waveform" {

@@ -128,9 +128,13 @@ priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Wi
             let slot = ui.ExternalSlot.new(reel.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: reel.sources.PREVIEW_SLOT }
             let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
         }
-        if ok { s.src_preview_key = s.src_preview_ready.clone() }
+        // A new frame for the same source shows without a redraw (the slot's image changes in
+        // place); only the first frame of a new selection replaces the placeholder.
+        if ok && s.src_preview_key != s.src_preview_ready {
+            s.src_preview_key = s.src_preview_ready.clone()
+            r.invalidate(.Home)
+        }
         s.src_preview_ready = ""
-        r.invalidate(.Home)
     }
 }
 
@@ -228,10 +232,12 @@ pub fn main() -> u8 {
                 s.today = today
                 r.invalidate(.Home)
             }
+            let wanted_thumbs: Vec<bool> = []
             if r.find_slot(.Home) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     let home_focus = lw.session.scene.focused()
                     let spec = reel.tips.spec(lw.session.scene, reel.tips.home(s))
+                    wanted_thumbs = reel.home.visible_thumbs(lw.session.scene, s)
                     r.restore_slot(ix, move lw)
                     // A focused card shows its buttons; leaving the rename field saves the name.
                     if s.set_home_focus(home_focus) {
@@ -283,28 +289,33 @@ pub fn main() -> u8 {
                 s.icons_bound = []
                 s.src_preview_key = ""
             }
-            // Library thumbnails.
-            if r.is_open(.Home) && s.thumbs_dirty {
-                s.thumbs_dirty = false
-                let n = std.num.min<u64>(s.library.len(), reel.home.MAX_THUMBS)
-                for i in 0..n {
+            // Library thumbnails: cards on or near the screen get a slot, and a thumbnail at the
+            // size they show. Decoding runs in the background; "thumb-ready" brings us back here.
+            if r.is_open(.Home) {
+                let changed = reel.home.assign_slots(mut s, wanted_thumbs)
+                let (tw, th) = reel.home.thumb_size(s)
+                let w = std.f32.round(tw * 2.0).to_u64()
+                let h = std.f32.round(th * 2.0).to_u64()
+                let key = "${w}x$h"
+                for i in 0..s.thumb_slot.len() {
+                    if s.thumb_slot[i] == 0u32 || s.thumb_key[i] == key { continue }
                     let path = s.library[i].thumb.clone()
                     if path.len() == 0 { continue }
-                    let (tw, th) = reel.home.thumb_size(s)
-                    let w = std.f32.round(tw * 2.0).to_u64()
-                    let h = std.f32.round(th * 2.0).to_u64()
                     let pb = reel.native.Native.thumb(reel.app.bytes(path), w, h)
                     if pb == 0 { continue }
-                    let slot = ui.ExternalSlot.new(reel.home.THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
+                    let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
                     let ok = false
-                    let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) })
-                    if ok && i < s.thumbs.len() { s.thumbs[i] = true }
+                    let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
+                    if ok {
+                        s.thumbs[i] = true
+                        s.thumb_key[i] = key.clone()
+                        changed = true
+                    }
                 }
-                r.invalidate(.Home)
-            } else if !r.is_open(.Home) && !s.thumbs_dirty && s.library.len() > 0 {
-                // Bindings belong to a window; rebind when it opens again.
-                s.thumbs_dirty = true
-                for i in 0..s.thumbs.len() { s.thumbs[i] = false }
+                if changed { r.invalidate(.Home) }
+            } else if s.thumb_slot.len() > 0 && s.thumb_slot[0] != 0u32 || s.thumbs.contains(true) {
+                // Bindings belong to the window; bind again when it opens.
+                reel.home.reset_thumbs(mut s)
             }
         }
         // Save pending edits before quitting.

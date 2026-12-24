@@ -52,7 +52,71 @@ pub fn thumb_size(s: reel.app.State) -> (f32, f32) {
 }
 /// External image slots for library thumbnails start here.
 pub const THUMB_SLOT: u32 = 16u32
-pub const MAX_THUMBS: u64 = 48
+/// Slots 16 through 64 (the window's last) are for thumbnails: one per card on or near the screen.
+pub const THUMB_SLOTS: u32 = 49u32
+
+/// No thumbnails bound and no slots given (a new library, or Home closed: bindings belong to
+/// the window).
+pub fn reset_thumbs(mut s: reel.app.State) {
+    s.thumbs = []
+    s.thumb_slot = []
+    s.thumb_key = []
+    for _ in 0..s.library.len() {
+        s.thumbs.push(false)
+        s.thumb_slot.push(0u32)
+        s.thumb_key.push("")
+    }
+}
+
+/// Gives the items in `wanted` a slot, keeping the slot of any item that stays wanted and
+/// taking slots back from items that are not. An item whose slot changes is no longer bound.
+/// Returns true when anything changed.
+pub fn assign_slots(mut s: reel.app.State, wanted: Vec<bool>) -> bool {
+    if s.thumb_slot.len() != s.library.len() { reset_thumbs(mut s) }
+    let n = s.thumb_slot.len()
+    let changed = false
+    let used: Vec<bool> = Vec.filled(THUMB_SLOTS.to_u64(), false)
+    for i in 0..n {
+        let keep = i < wanted.len() && wanted[i]
+        if s.thumb_slot[i] > 0u32 && !keep {
+            s.thumb_slot[i] = 0u32
+            s.thumbs[i] = false
+            s.thumb_key[i] = ""
+            changed = true
+        }
+        if s.thumb_slot[i] > 0u32 { used[(s.thumb_slot[i] - THUMB_SLOT).to_u64()] = true }
+    }
+    let next: u64 = 0
+    for i in 0..n {
+        if !(i < wanted.len() && wanted[i]) || s.thumb_slot[i] > 0u32 { continue }
+        while next < used.len() && used[next] { next += 1 }
+        // More cards on screen than slots: the rest keep their placeholder.
+        if next >= used.len() { break }
+        used[next] = true
+        s.thumb_slot[i] = THUMB_SLOT + next.to_u32()
+        s.thumbs[i] = false
+        s.thumb_key[i] = ""
+        changed = true
+    }
+    changed
+}
+
+/// Which cards are on or near the screen: their thumbnail is inside the library's scroll view,
+/// or within one view height above or below it.
+pub fn visible_thumbs<Msg>(w: ui.Scene<Msg>, s: reel.app.State) -> Vec<bool> {
+    let out: Vec<bool> = []
+    let .Some((_, gy, _, gh)) = reel.tips.rect(w, ui.key("root").child("lib").child("grid")) else { return out }
+    let top = gy - gh
+    let bottom = gy + gh * 2.0
+    for i in 0..s.library.len() {
+        let on = match reel.tips.rect(w, card_id(s, i).child("th")) {
+            .Some((_, y, _, h)) => y + h >= top && y <= bottom
+            .None => false
+        }
+        out.push(on)
+    }
+    out
+}
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(color)) })
@@ -415,8 +479,8 @@ priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, 
     let it = s.library[i]
     let frame = v.style(ui.Style { radius: if pill { 6.0 } else { 4.0 }, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
     v.stack("th", ui.Box { w: .Fixed(tw), h: .Fixed(th), style: frame }) { mut v =>
-        if i < s.thumbs.len() && s.thumbs[i] {
-            let slot = ui.ExternalSlot.new(THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: THUMB_SLOT }
+        if i < s.thumbs.len() && s.thumbs[i] && i < s.thumb_slot.len() && s.thumb_slot[i] > 0u32 {
+            let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: THUMB_SLOT }
             v.image("img", ui.Size { w: tw, h: th }, ui.ImageId.external(slot))
         } else {
             v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>

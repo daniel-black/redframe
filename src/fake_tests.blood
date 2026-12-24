@@ -1457,20 +1457,20 @@ test "the render scale steps by 2 and never passes the export size" {
     assert reel.app.render_scale(4.0, 2000.0, 800.0) == 1.0
 }
 
-test "the library view and card size are saved, and thumbnails are drawn again" {
+test "the library view and card size are saved, and thumbnails follow the view" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
         let s = reel.app.State {}
         s.library_root = "/lib"
-        s.thumbs_dirty = false
         send(mut s, .SetThumbSize { i: 2 })
-        assert s.settings.thumb_size == 2 && s.thumbs_dirty
+        assert s.settings.thumb_size == 2
         assert reel.settings.load("/lib").thumb_size == 2
-        s.thumbs_dirty = false
         send(mut s, .SetThumbSize { i: 7 })
-        assert s.settings.thumb_size == 2 && !s.thumbs_dirty
+        assert s.settings.thumb_size == 2
         send(mut s, .SetLibraryList { on: true })
-        assert s.settings.library_list && s.thumbs_dirty && reel.settings.load("/lib").library_list
+        assert s.settings.library_list && reel.settings.load("/lib").library_list
+        // The thumbnail size follows the view, so the main loop binds them again.
+        assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
         // Old settings files load with cards at medium size.
         mkdir("/old")
         write("/old/.settings.json", "{\"library_sort\":1}")
@@ -1508,5 +1508,18 @@ test "the View menu lists the views, sizes and orders, and its choices apply" {
         assert s.settings.thumb_size == 1
         event(mut s, "view cards")
         assert !s.settings.library_list
+    }
+}
+
+test "in the background, Home's live preview and window list stop updating" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = home_with_sources()
+        s.home_h = reel.home.H
+        s.mode = 1
+        assert reel.sources.wants_preview(s) && reel.sources.wants_poll(s)
+        event(mut s, "app-inactive")
+        assert !s.app_active && !reel.sources.wants_preview(s) && !reel.sources.wants_poll(s)
+        event(mut s, "app-active")
+        assert s.app_active && reel.sources.wants_preview(s) && reel.sources.wants_poll(s)
     }
 }

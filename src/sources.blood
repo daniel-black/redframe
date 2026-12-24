@@ -151,12 +151,12 @@ pub fn fit(s: reel.app.State) -> (f32, f32) {
 /// The preview updates now: Home is on screen, Bloodshot is idle, permission is there, and a
 /// display or window is selected with room for the preview.
 pub fn wants_preview(s: reel.app.State) -> bool {
-    home_visible(s) && s.phase == .Idle && target(s).len() > 0 && box_h(s) > 0.0
+    home_visible(s) && s.app_active && s.phase == .Idle && target(s).len() > 0 && box_h(s) > 0.0
 }
 
 /// The source list refreshes by itself every few seconds (windows come and go).
 pub fn wants_poll(s: reel.app.State) -> bool {
-    home_visible(s) && s.phase == .Idle && s.screen_ok && s.mode == 1
+    home_visible(s) && s.app_active && s.phase == .Idle && s.screen_ok && s.mode == 1
 }
 
 /// Asks the native side for a fresh preview frame, if one is wanted and Home is not covered.

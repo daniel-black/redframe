@@ -1415,15 +1415,48 @@ void reel_thumbs_forget_prefix(NSString *prefix) {
     }
 }
 
-// A BGRA CVPixelBufferRef of the image at `path`, filled to `w` x `h` pixels (cropped to keep
-// its shape). Cached per path; Bloodshot keeps it alive. 0 when the file cannot be read.
+// Decodes the image at `path` into a BGRA pixel buffer filled to `w` x `h` (cropped to keep its
+// shape). Plain Core Graphics, so it is safe on any thread. NULL when the file cannot be read.
+static CVPixelBufferRef thumb_decode(NSString *path, size_t w, size_t h) {
+    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    if (!src) return NULL;
+    CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+    CFRelease(src);
+    if (!img) return NULL;
+    CVPixelBufferRef pb = NULL;
+    NSDictionary *attrs = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs, &pb);
+    if (pb) {
+        CVPixelBufferLockBaseAddress(pb, 0);
+        CGContextRef c = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(pb), w, h, 8, CVPixelBufferGetBytesPerRow(pb), srgb(),
+            (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        if (c) {
+            double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img);
+            double k = MAX(w / MAX(iw, 1), h / MAX(ih, 1));
+            CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+            CGContextDrawImage(c, CGRectMake((w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k), img);
+            CGContextRelease(c);
+        }
+        CVPixelBufferUnlockBaseAddress(pb, 0);
+    }
+    CGImageRelease(img);
+    return pb;
+}
+
+static NSMutableSet<NSString *> *g_thumb_pending;
+
+// The thumbnail of the image at `path` at `w` x `h` pixels, as a BGRA CVPixelBufferRef, if it is
+// ready. Never blocks: when it is not ready it is decoded in the background, and "thumb-ready"
+// is posted when it is. Cached per path and size; Bloodshot keeps it alive. 0 when not ready.
 uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
     NSString *path = reel_str(p, n);
+    if (!path.length || w == 0 || h == 0) return 0;
     NSString *key = [NSString stringWithFormat:@"%@|%llux%llu", path, w, h];
     if (!g_thumbs) {
         g_thumbs = [NSMutableDictionary dictionary];
         g_thumb_order = [NSMutableArray array];
+        g_thumb_pending = [NSMutableSet set];
     }
     id known = g_thumbs[key];
     if (known) {
@@ -1432,27 +1465,26 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
         [g_thumb_order addObject:key];
         return (uint64_t)(uintptr_t)(__bridge void *)known;
     }
-    CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
-    if (!img || w == 0 || h == 0) return 0;
-    CGRect e = img.extent;
-    double k = MAX(w / e.size.width, h / e.size.height);
-    img = [img imageByApplyingTransform:CGAffineTransformMakeScale(k, k)];
-    e = img.extent;
-    img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-e.origin.x - (e.size.width - w) / 2, -e.origin.y - (e.size.height - h) / 2)];
-    CVPixelBufferRef pb = NULL;
-    NSDictionary *attrs = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
-    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs, &pb);
-    if (!pb) return 0;
-    [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, w, h) colorSpace:srgb()];
-    id obj = (__bridge_transfer id)pb;
-    g_thumbs[key] = obj;
-    [g_thumb_order addObject:key];
-    while (g_thumb_order.count > REEL_THUMB_MAX) {
-        NSString *old = g_thumb_order.firstObject;
-        if ([old isEqualToString:key]) break;
-        [g_thumb_order removeObjectAtIndex:0];
-        [g_thumbs removeObjectForKey:old];
-    }
-    return (uint64_t)(uintptr_t)(__bridge void *)obj;
+    if ([g_thumb_pending containsObject:key]) return 0;
+    [g_thumb_pending addObject:key];
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("bloodshot.thumbs", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(q, ^{
+        CVPixelBufferRef pb = thumb_decode(path, (size_t)w, (size_t)h);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [g_thumb_pending removeObject:key];
+            if (!pb) return;
+            g_thumbs[key] = (__bridge_transfer id)pb;
+            [g_thumb_order addObject:key];
+            while (g_thumb_order.count > REEL_THUMB_MAX) {
+                NSString *old = g_thumb_order.firstObject;
+                [g_thumb_order removeObjectAtIndex:0];
+                [g_thumbs removeObjectForKey:old];
+            }
+            reel_post(@"thumb-ready");
+        });
+    });
+    return 0;
     }
 }

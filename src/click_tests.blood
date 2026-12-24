@@ -1074,3 +1074,42 @@ test "library cards come in three sizes, and the list view shows rows" {
     assert !has(w, ui.key("root").child("lib").child("bar").child("size"))
     assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
 }
+
+test "thumbnail slots go to the cards on screen and are reused as they scroll away" {
+    let s = lib_state()
+    for k in 4..120u64 {
+        s.library.push(reel.store.Item { dir: "/lib/x$k", name: "x$k", source: "App", still: true })
+    }
+    reel.home.reset_thumbs(mut s)
+    let w = ui.Scene.open<reel.app.Msg>(65536u64, reel.home.W, reel.home.H)
+    w.prefer(.Full)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let wanted = reel.home.visible_thumbs(w, s)
+    // The first cards are on screen; the last ones are far below.
+    assert wanted[0] && wanted[2] && !wanted[119]
+    assert reel.home.assign_slots(mut s, wanted)
+    assert s.thumb_slot[0] >= reel.home.THUMB_SLOT && s.thumb_slot[119] == 0u32
+    // Every slot in use is distinct and in range.
+    let seen: Vec<u32> = []
+    for sl in s.thumb_slot {
+        if sl == 0u32 { continue }
+        assert sl < reel.home.THUMB_SLOT + reel.home.THUMB_SLOTS && !seen.contains(sl)
+        seen.push(sl)
+    }
+    // Nothing changed: no work.
+    s.thumbs[0] = true
+    assert !reel.home.assign_slots(mut s, wanted)
+    assert s.thumbs[0]
+    // Scrolled to the end: the first card gives its slot to the last one.
+    let far: Vec<bool> = Vec.filled(120, false)
+    far[119] = true
+    assert reel.home.assign_slots(mut s, far)
+    assert s.thumb_slot[0] == 0u32 && !s.thumbs[0] && s.thumb_slot[119] >= reel.home.THUMB_SLOT
+    // More cards than slots: the extra ones wait with their placeholder.
+    let all: Vec<bool> = Vec.filled(120, true)
+    let _ = reel.home.assign_slots(mut s, all)
+    let given: u64 = 0
+    for sl in s.thumb_slot { if sl > 0u32 { given += 1 } }
+    assert given == reel.home.THUMB_SLOTS.to_u64()
+}

@@ -224,10 +224,13 @@ uint64_t reel_window_visible(const uint8_t *tp, size_t tn) {
     return 0;
 }
 
-// Posts `app-active` each time Bloodshot becomes the active app. Call once.
+// Posts `app-active` each time Bloodshot becomes the active app, and `app-inactive` each time
+// another app does. Call once.
 void reel_watch_active(void) {
-    static id observer;
-    if (observer) return;
+    static id observer, resign;
+    if (observer || resign) return;
     observer = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { reel_post(@"app-active"); }];
+    resign = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { reel_post(@"app-inactive"); }];
 }

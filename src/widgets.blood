@@ -198,6 +198,20 @@ pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) 
     v.end(move cg)
 }
 
+/// A small keycap that shows a keyboard shortcut, such as "⌥⇧3". `on_color` is for keycaps on a
+/// colored button (white ink), else they use the quiet text color.
+pub fn keycap<Msg>(mut v: ui.View<Msg>, key: str, text: str, on_color: bool) {
+    let st = v.style(ui.Style {
+        radius: 5.0, border_w: 1.0
+        border: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.35) } else { reel.theme.c(reel.theme.LINE) })
+        bg: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.12) } else { reel.theme.ca(0xFFFFFF, 0.04) })
+        font: reel.theme.centered(11.0, ui.FACE_MEDIUM)
+        color: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.9) } else { reel.theme.c(reel.theme.TEXT3) })
+        pad: ui.Insets.xy(6.0, 2.0)
+    })
+    v.text(key, text, st)
+}
+
 /// Opens a rounded card; close it with `v.end(g)`.
 pub fn card_open<Msg>(mut v: ui.View<Msg>, key: str) -> ui.Group {
     let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })

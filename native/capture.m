@@ -760,10 +760,20 @@ static void area_finish(NSRect global, BOOL ok);
 }
 
 - (void)drawRect:(NSRect)dirty {
+    // Start from a clear view, then dim everything except the selection. The selection is cut
+    // out of the dim shape (even-odd fill), so it is never painted and stays at full brightness.
+    [[NSColor clearColor] set];
+    NSRectFillUsingOperation(self.bounds, NSCompositingOperationCopy);
+    NSRect sel = self.dragging ? [self selection] : NSZeroRect;
+    NSBezierPath *dim = [NSBezierPath bezierPathWithRect:self.bounds];
+    if (self.dragging && sel.size.width > 0 && sel.size.height > 0) {
+        [dim appendBezierPathWithRect:sel];
+        dim.windingRule = NSWindingRuleEvenOdd;
+    }
     [[NSColor colorWithWhite:0 alpha:0.42] setFill];
-    NSRectFill(self.bounds);
+    [dim fill];
     if (!self.dragging) {
-        NSString *hint = @"Drag to select an area to record  ·  Esc to cancel";
+        NSString *hint = @"Drag to select an area  ·  Esc to cancel";
         NSDictionary *a = @{NSFontAttributeName: [NSFont systemFontOfSize:15 weight:NSFontWeightMedium],
             NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.92]};
         NSSize sz = [hint sizeWithAttributes:a];
@@ -773,10 +783,7 @@ static void area_finish(NSRect global, BOOL ok);
         [hint drawAtPoint:NSMakePoint(NSMinX(pill) + 18, NSMinY(pill) + 10) withAttributes:a];
         return;
     }
-    NSRect r = [self selection];
-    [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationClear];
-    NSRectFill(r);
-    [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationSourceOver];
+    NSRect r = sel;
     NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(r, -1, -1)];
     border.lineWidth = 2;
     [[NSColor colorWithRed:1 green:0.27 blue:0.33 alpha:1] setStroke];

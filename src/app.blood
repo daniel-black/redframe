@@ -97,6 +97,7 @@ pub enum Msg {
     ShotDismiss
     /// The quick-actions panel's slow timer.
     ShotTick
+    HomeResized { w: f32 }
     CopyStill
     SaveFrame
     // Recording
@@ -222,6 +223,8 @@ pub struct State {
     pub shot_thumb_dirty: bool = false
     pub shot_thumb: bool = false
     pub shot_styled: bool = false
+    /// The Home window's width, for the library's column count.
+    pub home_w: f32 = reel.home.W
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -1287,6 +1290,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.shot_until = now() + SHOT_SECS
         }
         .ShotDismiss => s.shot_dir = ""
+        .HomeResized { w } => s.home_w = w
         .ShotTick => { if s.shot_dir.len() > 0 && now() >= s.shot_until { s.shot_dir = "" } }
         .CopyStill => {
             if !s.is_still() { return }

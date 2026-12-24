@@ -33,6 +33,7 @@ pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 v.on_click(.StopRecording)
                 v.system_symbol("i", "stop.fill", 14.0, 11.0, 1, .StyleInk)
                 v.text("l", "Stop", lab)
+                reel.widgets.keycap(mut v, "k", "⌘⇧2", true)
             v.end(move cg1)
         }
     }

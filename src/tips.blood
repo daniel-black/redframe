@@ -17,12 +17,14 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let side = ui.key("root").child("side")
     out.push(tip(side.child("brand").child("refresh"), "Refresh the displays, windows and recordings"))
+    out.push(tip(side.child("shot"), "Shortcuts work in any app: ⌥⇧3 the screen under the pointer, ⌥⇧4 an area you drag, ⌥⇧5 the front window"))
     let lib = ui.key("root").child("lib")
     out.push(tip(lib.child("banner").child("x"), "Dismiss"))
     let grid = lib.child("grid")
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {
-        let meta = grid.child("g").child("it$i").child("meta")
+        let section = if s.library[i].still { "shots" } else { "recs" }
+        let meta = grid.child(section).child("g").child("it$i").child("meta")
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
         out.push(Tip { id: meta.child("tr"), text: "Move to Trash", clip: grid })
     }

@@ -2,7 +2,7 @@
 /// open earlier recordings from the library.
 namespace reel.home
 
-pub const W: f32 = 1000.0
+pub const W: f32 = 1080.0
 pub const H: f32 = 640.0
 const SIDE_W: f32 = 360.0
 pub const THUMB_W: f32 = 184.0
@@ -164,12 +164,46 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.system_symbol("i", "record.circle.fill", 20.0, 16.0, 1, .StyleInk)
             v.text("l", label, lab)
         v.end(move cg3)
-        reel.widgets.button_sized(mut v, "shot", if s.phase == .PickingShot { "Choose an area…" } else { "Take Screenshot" }, .Plain, .Fill, 36.0, 13.0, .TakeShot)
-        let hint = v.style(ui.Style { font: reel.theme.centered(11.0, ui.FACE_REGULAR), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.text_box("hint", "⌘⇧2 stops a recording", .Fill, .Hug, hint)
-        v.text_box("hint2", "Screenshots from anywhere: ⌥⇧3 screen · ⌥⇧4 area · ⌥⇧5 window", .Fill, .Hug, hint)
+        shot_button(s, mut v)
     }
 }
+
+/// The shortcut that takes the same kind of screenshot as the selected mode, from any app.
+pub fn shot_shortcut(mode: u64) -> str {
+    match mode {
+        1 => "⌥⇧5"
+        2 => "⌥⇧4"
+        _ => "⌥⇧3"
+    }
+}
+
+/// Take Screenshot, with the selected mode's shortcut as a keycap on the right. A spacer of the
+/// same width on the left keeps the label centered.
+priv fn shot_button(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let busy = !(s.phase == .Idle)
+    let st = v.style(ui.Style {
+        radius: 10.0, border_w: 1.0
+        bg: .Some(reel.theme.c(reel.theme.CONTROL))
+        hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.CONTROL_HOVER }))
+        border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+        color: .Some(reel.theme.c(reel.theme.TEXT))
+    })
+    let lab = v.style(ui.Style { font: reel.theme.medium(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+    let label = if s.phase == .PickingShot { "Choose an area…" } else { "Take Screenshot" }
+    let g = v.open_row("shot", ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
+        if !busy { v.on_click(.TakeShot) }
+        v.spacer("l", .Fixed(SHORTCUT_W), .Fixed(1.0))
+        v.spacer("f1", .Fill, .Fixed(1.0))
+        v.system_symbol("i", "camera.viewfinder", 16.0, 13.0, 1, .StyleInk)
+        v.text("t", label, lab)
+        v.spacer("f2", .Fill, .Fixed(1.0))
+        v.col("k", ui.Box { w: .Fixed(SHORTCUT_W), align: .End }) { mut v =>
+            reel.widgets.keycap(mut v, "c", shot_shortcut(s.mode), false)
+        }
+    v.end(move g)
+}
+
+const SHORTCUT_W: f32 = 40.0
 
 priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     if s.error.len() == 0 && s.screen_ok { return }
@@ -199,9 +233,11 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
                     v.system_symbol("i", "film", 30.0, 22.0, 1, .StyleInk)
                 }
             }
-            v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
-                let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.65)), radius: 4.0, pad: ui.Insets.xy(5.0, 2.0), font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
-                v.text("t", if it.still { "Still" } else { reel.theme.clock(it.duration, false) }, pill)
+            if !it.still {
+                v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
+                    let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.65)), radius: 4.0, pad: ui.Insets.xy(5.0, 2.0), font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
+                    v.text("t", reel.theme.clock(it.duration, false), pill)
+                }
             }
         }
         v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
@@ -218,29 +254,49 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     v.end(move cg4)
 }
 
+/// How many library columns fit in the Home window.
+pub fn library_columns(home_w: f32) -> u64 {
+    let room = home_w - SIDE_W - 44.0
+    let n = std.f32.floor((room + 14.0) / (THUMB_W + 12.0 + 14.0))
+    if n < 1.0 { 1 } else { n.to_u64() }
+}
+
+/// One library section: a heading with a count, then a grid of cards.
+priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, title: str, one: str, many: str, still: bool) {
+    let n: u64 = 0
+    for it in s.library { if it.still == still { n += 1 } }
+    if n == 0 { return }
+    v.col(key, ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
+            text(mut v, "t", title, 17.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+            v.spacer("sp", .Fill, .Fixed(1.0))
+            text(mut v, "n", if n == 1 { "1 $one" } else { "$n $many" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+        let cols: Vec<ui.GridTrack> = []
+        for _ in 0..library_columns(s.home_w) { cols.push(.Fixed(THUMB_W + 12.0)) }
+        v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
+            for i in 0..s.library.len() {
+                if s.library[i].still == still { library_card(s, mut v, i) }
+            }
+        }
+    }
+}
+
 priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
         banner(s, mut v)
-        v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            text(mut v, "t", "Recordings", 17.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-            v.spacer("sp", .Fill, .Fixed(1.0))
-            let n = s.library.len()
-            text(mut v, "n", if n == 1 { "1 recording" } else { "$n recordings" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
-        }
         if s.library.len() == 0 {
             let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
                 v.system_symbol("i", "film.stack", 56.0, 40.0, 1, .StyleInk)
-                text(mut v, "a", "No recordings yet", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT2)
-                text(mut v, "b", "Pick a display, a window or an area, then press Start Recording.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "a", "Nothing here yet", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT2)
+                text(mut v, "b", "Pick a display, a window or an area, then record or take a screenshot.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
             }
             return
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
-            let cols: Vec<ui.GridTrack> = [.Fixed(THUMB_W + 12.0), .Fixed(THUMB_W + 12.0), .Fixed(THUMB_W + 12.0)]
-            v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
-                for i in 0..s.library.len() { library_card(s, mut v, i) }
-            }
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 28.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
+            library_section(s, mut v, "recs", "Recordings", "recording", "recordings", false)
+            library_section(s, mut v, "shots", "Screenshots", "screenshot", "screenshots", true)
         }
     }
 }

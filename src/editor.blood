@@ -55,7 +55,10 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         })
         let cg1 = v.open_stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play })
             v.on_click(.TogglePlay)
-            v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            // A triangle looks centered when its centroid is, which sits right of its box center:
+            // nudge the play glyph 1.5 pt right. The pause bars are symmetric and stay put.
+            let nudge: f32 = if s.playing { 0.0 } else { 3.0 }
+            v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: nudge, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x111114) })
             }
         v.end(move cg1)

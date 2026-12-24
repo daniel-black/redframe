@@ -36,9 +36,10 @@ thin Objective-C layer for the macOS media APIs.
   the video editor saves the frame under the playhead the same way.
 - Mark up a screenshot: arrows, boxes, text, highlights, redactions (a mosaic that hides what
   is under it) and numbered steps. Pick a tool in the toolbar (or press V, A, R, T, H, B or N)
-  and drag on the picture. Click a mark to select it, drag it or its handles, and press Delete
-  to remove it. The Markup section in the inspector sets the color, the size and a text mark's
-  words. Marks stay on the same pixels when you crop or reframe.
+  and drag on the picture. Click a placed mark (with any tool) to select it, drag it or its
+  handles, and press Delete to remove it. A new text mark takes your typing at once; double-click
+  a text mark to change its words. The Markup section in the inspector sets the color, the size
+  and the words. Marks stay on the same pixels when you crop or reframe.
 - Zoom the editor preview: ⌘+ and ⌘− (screenshots), ⌘-scroll at the pointer, or the control in
   the corner. Scroll to pan; ⌘0 or "Fit" shows it all.
 - Home shows app icons and a live preview of the chosen display or window, and keeps the list

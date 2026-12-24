@@ -1290,13 +1290,14 @@ test "markup: text marks take typed text; marks reach the preview and the export
         s.open_doc("/lib/s")
         send(mut s, .MarkTool { tool: reel.markup.TEXT })
         drag(mut s, 0.2, 0.2, 0.2, 0.2)
-        assert s.doc.project.marks.len() == 1 && s.doc.project.marks[0].text == "Text"
+        assert s.doc.project.marks.len() == 1 && s.doc.project.marks[0].text == ""
         send(mut s, .MarkText { value: "Click here" })
         send(mut s, .MarkText { value: "Click here!" })
         assert s.doc.project.marks[0].text == "Click here!"
         // Typing is one undo step.
         send(mut s, .Undo)
-        assert s.doc.project.marks[0].text == "Text"
+        assert s.doc.project.marks[0].text == ""
+        send(mut s, .Redo)
         // The preview gets the marks separately from the style.
         s.preview_dirty = true
         s.sync_preview()
@@ -1521,5 +1522,60 @@ test "in the background, Home's live preview and window list stop updating" {
         assert !s.app_active && !reel.sources.wants_preview(s) && !reel.sources.wants_poll(s)
         event(mut s, "app-active")
         assert s.app_active && reel.sources.wants_preview(s) && reel.sources.wants_poll(s)
+    }
+}
+
+priv fn press(mut s: reel.app.State, x: f64, y: f64) -> bool needs { std.sys.Fs, reel.native.Native } {
+    // True when the press asked for keyboard focus (the text field).
+    let c = ui.Cmds.new<reel.app.Msg>()
+    reel.app.on(mut s, .MarkDrag { kind: reel.app.DRAG_START, x, y, w: 1000.0, h: 800.0 }, mut c)
+    let asked = !c.is_empty()
+    let c2 = ui.Cmds.new<reel.app.Msg>()
+    reel.app.on(mut s, .MarkDrag { kind: reel.app.DRAG_END, x, y, w: 1000.0, h: 800.0 }, mut c2)
+    asked
+}
+
+test "markup: placed marks can be picked up again with any tool, and text is typed at once" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        send(mut s, .MarkTool { tool: reel.markup.RECT })
+        drag(mut s, 0.2, 0.2, 0.6, 0.6)
+        send(mut s, .MarkTool { tool: reel.markup.HIGHLIGHT })
+        drag(mut s, 0.7, 0.1, 0.9, 0.3)
+        assert s.doc.project.marks.len() == 2
+        // With the arrow tool, a press on the box's outline picks the box up; no new arrow.
+        send(mut s, .MarkTool { tool: reel.markup.ARROW })
+        let _ = press(mut s, 0.2, 0.4)
+        assert s.mark_sel == 0 && s.doc.project.marks.len() == 2
+        // A press inside the highlight picks it up too (it is filled).
+        let _ = press(mut s, 0.8, 0.2)
+        assert s.mark_sel == 1 && s.doc.project.marks.len() == 2
+        // Inside the box (not on its outline) a drawing tool still draws.
+        drag(mut s, 0.35, 0.35, 0.5, 0.5)
+        assert s.doc.project.marks.len() == 3
+        // With Select, a press anywhere inside the box picks it.
+        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        let _ = press(mut s, 0.3, 0.55)
+        assert s.mark_sel == 0
+        // A new text asks for the cursor at once.
+        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        assert press(mut s, 0.1, 0.8)
+        let t = s.mark_sel
+        assert s.doc.project.marks[t].kind == reel.markup.TEXT && s.doc.project.marks[t].text == ""
+        // Left empty, it goes away when another tool is picked.
+        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        assert s.doc.project.marks.len() == 3 && s.mark_sel == reel.app.NO_MARK
+        // A typed text stays; a double-click on it puts the cursor back in its field.
+        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        let _ = press(mut s, 0.1, 0.8)
+        send(mut s, .MarkText { value: "Hi" })
+        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        assert s.doc.project.marks.len() == 4
+        FakeCtrl.advance(2.0)
+        let first = press(mut s, 0.105, 0.81)
+        let second = press(mut s, 0.105, 0.81)
+        assert s.doc.project.marks[s.mark_sel].text == "Hi" && !first && second
     }
 }

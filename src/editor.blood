@@ -135,6 +135,15 @@ priv fn marks_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, 
             let edge = v.style(ui.Style { border_w: 1.0, border: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) })
             place(mut v, "sel", x0 - 3.0, y0 - 3.0, x1 - x0 + 6.0, y1 - y0 + 6.0, edge)
         }
+        if m.kind == reel.markup.TEXT && m.text.len() == 0 {
+            // Nothing typed yet: a faint hint where the words will go.
+            let size = std.f32.max((y1 - y0) / 1.25 * 0.8, 9.0)
+            let hint = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_BOLD), color: .Some(reel.theme.ca(reel.markup.COLORS[std.num.min<u64>(m.color, 7)], 0.45)) })
+            v.col("ph", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0, top: y0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.decorative()
+                v.text("t", "Type…", hint)
+            }
+        }
         let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: 4.0, border_w: 1.5, border: .Some(reel.theme.c(reel.theme.ACCENT)), shadow_blur: 3.0, shadow_alpha: 0.35 })
         let k: f32 = 8.0
         let hi: u64 = 0

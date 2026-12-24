@@ -392,6 +392,10 @@ pub struct State {
     pub mark_grab: u64 = 0
     pub mark_start: reel.markup.Mark = reel.markup.Mark {}
     pub mark_ax: f64 = 0.0
+    /// The last press on a mark (for double-clicks), and a request to focus the text field.
+    pub mark_click_i: u64 = NO_MARK
+    pub mark_click_at: f64 = 0.0
+    pub focus_mark_text: bool = false
     pub copy_menu: bool = false
     /// The preview's zoom (1: the whole canvas) and the top-left of the part it shows (fractions).
     pub pv_zoom: f64 = 1.0
@@ -749,20 +753,28 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         let grab_sel: Option<u64> = match s.sel_mark() {
             .Some(sm) => {
                 let g = reel.markup.grab_at(sm, ix, iy, pw, ph, tol)
-                if g != reel.markup.GRAB_MOVE || reel.markup.hits(sm, ix, iy, pw, ph, tol) { .Some(g) } else { .None }
+                if g != reel.markup.GRAB_MOVE || reel.markup.hits(sm, ix, iy, pw, ph, tol, true) { .Some(g) } else { .None }
             }
             .None => .None
         }
+        // Any tool: a press on a placed mark picks it up rather than drawing over it. With the
+        // Select tool a box counts anywhere inside; with a drawing tool only on its outline, so a
+        // new mark can still start inside a box.
+        let hit = if grab_sel is .Some(_) { Option<u64>.None } else { reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == reel.markup.TOOL_SELECT) }
         if grab_sel is .Some(g) {
             s.mark_grab = g
-        } else if s.tool == reel.markup.TOOL_SELECT {
-            let .Some(i) = reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol) else {
-                s.mark_sel = NO_MARK
-                return
-            }
-            s.mark_sel = i
+        } else if hit is .Some(i) {
+            drop_empty_text(mut s, i)
+            // The index may have moved if an empty text before it went away.
+            let j = reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == reel.markup.TOOL_SELECT) ?? i
+            s.mark_sel = j
             s.mark_grab = reel.markup.GRAB_MOVE
+        } else if s.tool == reel.markup.TOOL_SELECT {
+            drop_empty_text(mut s, NO_MARK)
+            s.mark_sel = NO_MARK
+            return
         } else {
+            drop_empty_text(mut s, NO_MARK)
             begin_edit(mut s, 0)
             let n = if s.tool == reel.markup.STEP { reel.markup.next_step(s.doc.project.marks) } else { 0 }
             let mk = reel.markup.made(s.tool, ix, iy, ix, iy, s.mark_color, s.mark_size, n)
@@ -779,6 +791,13 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         s.mark_ax = ix
         s.mark_ay = iy
         s.mark_dragging = true
+        // A new text, or a double-click on one, puts the cursor in its text field.
+        let t = now()
+        if s.mark_start.kind == reel.markup.TEXT && (s.mark_new || (s.mark_click_i == s.mark_sel && t - s.mark_click_at < 0.45)) {
+            s.focus_mark_text = true
+        }
+        s.mark_click_i = s.mark_sel
+        s.mark_click_at = t
         return
     }
     if !s.mark_dragging || s.mark_sel >= s.doc.project.marks.len() { return }
@@ -815,6 +834,16 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         }
     }
     changed(mut s)
+}
+
+/// Removes the selected mark if it is a text with nothing typed, unless it is mark `keep`. Text
+/// marks start empty; one left empty is a click that made nothing.
+priv fn drop_empty_text(mut s: State, keep: u64) {
+    let .Some(m) = s.sel_mark() else { return }
+    if s.mark_sel == keep || m.kind != reel.markup.TEXT || m.text.trim().len() > 0 { return }
+    let _ = s.doc.project.marks.remove(s.mark_sel) ?? reel.markup.Mark {}
+    s.mark_sel = NO_MARK
+    s.preview_dirty = true
 }
 
 /// Starts an undo step (one per `kind` burst) for a change to the selected mark. False: none.
@@ -2325,10 +2354,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .MarkTool { tool } => {
             if !s.marking() { return }
+            drop_empty_text(mut s, NO_MARK)
             s.tool = tool
             s.mark_sel = NO_MARK
         }
-        .MarkDrag { kind, x, y, w, h } => mark_drag(mut s, kind, x, y, w, h)
+        .MarkDrag { kind, x, y, w, h } => {
+            mark_drag(mut s, kind, x, y, w, h)
+            if s.focus_mark_text {
+                s.focus_mark_text = false
+                // Typing goes to the selected text; the field appears in this same turn.
+                if s.tab != TAB_LOOK { s.tab = TAB_LOOK }
+                c.focus(editor_field_ids()[2])
+            }
+        }
         .CopyMenu { open } => s.copy_menu = open && s.is_still()
         .PreviewZoom { factor, at_x, at_y } => zoom_preview(mut s, factor, at_x, at_y)
         .PreviewFit => {
@@ -2362,6 +2400,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             changed(mut s)
         }
         .MarkEscape => {
+            drop_empty_text(mut s, NO_MARK)
             if s.mark_sel != NO_MARK { s.mark_sel = NO_MARK } else { s.tool = reel.markup.TOOL_SELECT }
         }
         .CropDrag { kind, x, y, w, h } => {

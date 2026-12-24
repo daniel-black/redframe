@@ -106,7 +106,8 @@ pub fn next_step(marks: Vec<Mark>) -> u64 {
 
 /// A mark made by dragging from (ax, ay) to (bx, by). Text and steps use the start point only.
 pub fn made(kind: u64, ax: f64, ay: f64, bx: f64, by: f64, color: u64, size: u64, n: u64) -> Mark {
-    Mark { kind, x0: ax, y0: ay, x1: bx, y1: by, color: default_color(kind, color), size, text: if kind == TEXT { "Text" } else { "" }, n }
+    // A new text starts empty: the cursor goes to its text field so typing fills it.
+    Mark { kind, x0: ax, y0: ay, x1: bx, y1: by, color: default_color(kind, color), size, text: "", n }
 }
 
 /// True when a mark made by a drag of this length should be kept. A box needs some area; an
@@ -135,7 +136,8 @@ pub fn text_height(m: Mark, px_w: f64, px_h: f64) -> f64 {
 
 /// A rough text width in image pixels (bold system font: about 0.6 of the height per character).
 pub fn text_width(m: Mark, px_w: f64, px_h: f64) -> f64 {
-    let n = reel.math.max(m.text.len().to_f64(), 1.0)
+    // An empty text still has room for a few letters, so it can be seen and clicked.
+    let n = if m.text.len() == 0 { 4.0 } else { m.text.len().to_f64() }
     n * text_height(m, px_w, px_h) * 0.6
 }
 
@@ -154,7 +156,9 @@ priv fn seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 }
 
 /// True when the point (x, y) (fractions of the image) touches mark `m`. `tol` is in image pixels.
-pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> bool {
+/// A box counts anywhere inside it when `inside`, else only on its outline (so a new mark can
+/// still start inside a box).
+pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: bool) -> bool {
     let px = x * px_w
     let py = y * px_h
     let ax = m.x0 * px_w
@@ -177,10 +181,10 @@ pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> bool {
     let r = reel.math.max(ax, bx)
     let t = reel.math.min(ay, by)
     let b = reel.math.max(ay, by)
-    let inside = px >= l - tol && px <= r + tol && py >= t - tol && py <= b + tol
-    if !inside { return false }
-    // A box is picked by its outline; filled marks anywhere inside.
-    if m.kind == RECT {
+    let within = px >= l - tol && px <= r + tol && py >= t - tol && py <= b + tol
+    if !within { return false }
+    // Filled marks count anywhere inside; a box too when `inside`, else by its outline.
+    if m.kind == RECT && !inside {
         let near_edge = (px - l).abs() <= tol || (px - r).abs() <= tol || (py - t).abs() <= tol || (py - b).abs() <= tol
         return near_edge
     }
@@ -188,11 +192,11 @@ pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> bool {
 }
 
 /// The topmost mark at (x, y), if any.
-pub fn hit_index(marks: Vec<Mark>, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> Option<u64> {
+pub fn hit_index(marks: Vec<Mark>, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: bool) -> Option<u64> {
     let i = marks.len()
     while i > 0 {
         i -= 1
-        if hits(marks[i], x, y, px_w, px_h, tol) { return .Some(i) }
+        if hits(marks[i], x, y, px_w, px_h, tol, inside) { return .Some(i) }
     }
     .None
 }
@@ -311,14 +315,16 @@ test "hit testing finds the topmost mark; a box is picked by its outline" {
     marks.push(Mark { kind: RECT, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 })
     marks.push(Mark { kind: ARROW, x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 })
     // On the arrow's line, inside the box: the arrow (on top) wins.
-    assert hit_index(marks, 0.3, 0.3, 1000.0, 1000.0, 6.0) == .Some(1)
-    // Inside the box but away from its outline and the arrow: nothing.
-    assert hit_index(marks, 0.2, 0.4, 1000.0, 1000.0, 6.0) is .None
+    assert hit_index(marks, 0.3, 0.3, 1000.0, 1000.0, 6.0, false) == .Some(1)
+    // Inside the box but away from its outline and the arrow: nothing while drawing...
+    assert hit_index(marks, 0.2, 0.4, 1000.0, 1000.0, 6.0, false) is .None
+    // ...and the box with the Select tool.
+    assert hit_index(marks, 0.2, 0.4, 1000.0, 1000.0, 6.0, true) == .Some(0)
     // On the box's left edge.
-    assert hit_index(marks, 0.1, 0.3, 1000.0, 1000.0, 6.0) == .Some(0)
+    assert hit_index(marks, 0.1, 0.3, 1000.0, 1000.0, 6.0, false) == .Some(0)
     // A highlight is picked anywhere inside.
     let hl: Vec<Mark> = [Mark { kind: HIGHLIGHT, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5 }]
-    assert hit_index(hl, 0.3, 0.3, 1000.0, 1000.0, 6.0) == .Some(0)
+    assert hit_index(hl, 0.3, 0.3, 1000.0, 1000.0, 6.0, false) == .Some(0)
 }
 
 test "steps count up; tiny drags are dropped" {
@@ -331,7 +337,7 @@ test "steps count up; tiny drags are dropped" {
     assert worth_keeping(made(ARROW, 0.1, 0.1, 0.3, 0.3, 0, 1, 0), 1000.0, 1000.0)
     assert worth_keeping(made(STEP, 0.5, 0.5, 0.5, 0.5, 0, 1, 1), 1000.0, 1000.0)
     assert made(HIGHLIGHT, 0.0, 0.0, 0.1, 0.1, 0, 1, 0).color == 2
-    assert made(TEXT, 0.0, 0.0, 0.0, 0.0, 4, 1, 0).text == "Text"
+    assert made(TEXT, 0.0, 0.0, 0.0, 0.0, 4, 1, 0).text == ""
 }
 
 test "dragging a handle resizes; dragging the body moves and stays inside" {

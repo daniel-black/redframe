@@ -1,0 +1,327 @@
+/// The facecam: the presenter's camera shown over the screen recording.
+///
+/// The recorder writes the camera to `camera.mov`, on the same timeline as `screen.mov`. The
+/// editor draws it as a bubble in a corner of the canvas. `Look` holds its settings, and layout
+/// segments (`Span`) hide it or grow it to fill the canvas for a stretch. `build` turns all of
+/// this into per-frame paths: how shown the bubble is, how far it has grown, and where its center
+/// is. While the screen is zoomed in and the cursor comes close to the bubble, the bubble glides
+/// to the other side so it never covers what the zoom is showing.
+///
+/// Positions are fractions of the output canvas from the top left.
+namespace reel.face
+
+pub const SHAPE_CIRCLE: u64 = 0
+pub const SHAPE_SQUARE: u64 = 1
+pub const SHAPE_RECT: u64 = 2
+pub const SHAPE_LABELS: [str; 3] = ["Circle", "Square", "Rectangle"]
+
+pub const CORNER_TL: u64 = 0
+pub const CORNER_TR: u64 = 1
+pub const CORNER_BL: u64 = 2
+pub const CORNER_BR: u64 = 3
+
+pub const BG_NONE: u64 = 0
+pub const BG_BLUR: u64 = 1
+pub const BG_REMOVE: u64 = 2
+pub const BG_LABELS: [str; 3] = ["Keep", "Blur", "Remove"]
+
+/// Bubble sizes (its height, as a share of the canvas height).
+pub const SIZES: [f64; 3] = [0.2, 0.28, 0.38]
+pub const SIZE_LABELS: [str; 3] = ["S", "M", "L"]
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Look {
+    /// Show the camera on the video at all.
+    pub show: bool = true
+    pub shape: u64 = SHAPE_CIRCLE
+    pub corner: u64 = CORNER_BR
+    /// The bubble's height as a share of the canvas height.
+    pub size: f64 = 0.28
+    /// A mirror image, as people see themselves in a mirror (and in the live bubble).
+    pub mirror: bool = true
+    pub bg: u64 = BG_NONE
+    /// How strong the background blur is, 0 to 1.
+    pub blur: f64 = 0.6
+    pub border: bool = false
+    pub border_color: u32 = 0xFFFFFF
+    pub shadow: bool = true
+    /// Crops into the camera image (1 shows it all).
+    pub frame_zoom: f64 = 1.0
+    /// Moves out of the way of zoomed-in content.
+    pub avoid: bool = true
+}
+
+/// What a layout segment does with the camera.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Mode { Hidden, Full }
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Span {
+    pub start: f64
+    pub end: f64
+    pub mode: Mode = .Hidden
+}
+
+/// The camera's width over height for a shape.
+pub fn shape_aspect(shape: u64) -> f64 { if shape == SHAPE_RECT { 4.0 / 3.0 } else { 1.0 } }
+
+/// The bubble's size in canvas fractions (width, height) on a canvas `ratio` wide per unit high.
+pub fn bubble_size(l: Look, ratio: f64) -> (f64, f64) {
+    let h = reel.math.clamp(l.size, 0.08, 0.6)
+    (h * shape_aspect(l.shape) / reel.math.max(ratio, 0.1), h)
+}
+
+/// The space between the bubble and the canvas edges: a share of the canvas height.
+pub const MARGIN: f64 = 0.04
+
+/// The bubble's center in `corner`.
+pub fn corner_center(l: Look, corner: u64, ratio: f64) -> (f64, f64) {
+    let (bw, bh) = bubble_size(l, ratio)
+    let mx = MARGIN / reel.math.max(ratio, 0.1)
+    let left = corner == CORNER_TL || corner == CORNER_BL
+    let top = corner == CORNER_TL || corner == CORNER_TR
+    let x = if left { mx + bw * 0.5 } else { 1.0 - mx - bw * 0.5 }
+    let y = if top { MARGIN + bh * 0.5 } else { 1.0 - MARGIN - bh * 0.5 }
+    (x, y)
+}
+
+/// The corner across from `corner`, left to right.
+pub fn across(corner: u64) -> u64 {
+    match corner {
+        CORNER_TL => CORNER_TR
+        CORNER_TR => CORNER_TL
+        CORNER_BL => CORNER_BR
+        _ => CORNER_BL
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------------------------
+
+pub const HZ: f64 = 60.0
+/// How long the camera takes to fade or grow at a segment's edge.
+pub const RAMP: f64 = 0.4
+/// Once moved aside, the bubble stays at least this long, so it does not bounce.
+const HOLD: f64 = 1.5
+/// The glide between corners (rad/s).
+const GLIDE: f64 = 7.0
+/// Zoomed in at least this much counts as zoomed.
+const ZOOMED: f64 = 1.05
+
+pub struct Path {
+    pub show: reel.math.Track = reel.math.Track {}
+    pub full: reel.math.Track = reel.math.Track {}
+    pub x: reel.math.Track = reel.math.Track {}
+    pub y: reel.math.Track = reel.math.Track {}
+}
+
+/// How far into span `s` time `t` is, eased at both edges (0 outside, 1 well inside).
+pub fn envelope(s: Span, t: f64) -> f64 {
+    if t <= s.start || t >= s.end { return 0.0 }
+    let ramp = reel.math.min(RAMP, (s.end - s.start) * 0.5)
+    if ramp <= 0.0 { return 0.0 }
+    reel.math.min(reel.math.smooth((t - s.start) / ramp), reel.math.smooth((s.end - t) / ramp))
+}
+
+/// Whether the point (x, y) is inside the bubble centered at (cx, cy), with some room around it.
+priv fn near_bubble(l: Look, ratio: f64, cx: f64, cy: f64, x: f64, y: f64) -> bool {
+    let (bw, bh) = bubble_size(l, ratio)
+    let room = 0.04
+    reel.math.abs(x - cx) <= bw * 0.5 + room / reel.math.max(ratio, 0.1) && reel.math.abs(y - cy) <= bh * 0.5 + room
+}
+
+/// Builds the facecam paths over `duration` seconds of source time. `ratio` is the canvas's
+/// width over height; `cam` and `cursor` give where the zoom looks and where the pointer is (in
+/// canvas fractions, through `content`).
+pub fn build(l: Look, spans: [Span], cam: reel.camera.Path, cursor: reel.cursor.Path, content: reel.camera.Content, ratio: f64, duration: f64) -> Path {
+    let n = reel.math.sample_count(duration, HZ)
+    let shows: Vec<f64> = Vec.with_capacity(n)
+    let fulls: Vec<f64> = Vec.with_capacity(n)
+    let xs: Vec<f64> = Vec.with_capacity(n)
+    let ys: Vec<f64> = Vec.with_capacity(n)
+    let dt = 1.0 / HZ
+    let home = l.corner
+    let corner = home
+    let since: f64 = -1e9
+    let (x, y) = corner_center(l, corner, ratio)
+    let vx: f64 = 0.0
+    let vy: f64 = 0.0
+    for i in 0..n {
+        let t = i.to_f64() * dt
+        let hidden: f64 = 0.0
+        let full: f64 = 0.0
+        for s in spans {
+            let e = envelope(s, t)
+            match s.mode {
+                .Hidden => hidden = reel.math.max(hidden, e)
+                .Full => full = reel.math.max(full, e)
+            }
+        }
+        // Out of the way of zoomed-in content: where the cursor shows on the output.
+        if l.avoid && t - since >= HOLD {
+            let z = cam.zoom.at(t)
+            let want = home
+            if z > ZOOMED {
+                let (px, py) = content.to_canvas(cursor.x.at(t), cursor.y.at(t))
+                let ox = (px - cam.x.at(t)) * z + 0.5
+                let oy = (py - cam.y.at(t)) * z + 0.5
+                let (hx, hy) = corner_center(l, corner, ratio)
+                if near_bubble(l, ratio, hx, hy, ox, oy) {
+                    let other = if corner == home { across(home) } else { home }
+                    let (ax, ay) = corner_center(l, other, ratio)
+                    // Only move if the other side is clear.
+                    want = if near_bubble(l, ratio, ax, ay, ox, oy) { corner } else { other }
+                } else {
+                    want = corner
+                }
+            }
+            if want != corner {
+                corner = want
+                since = t
+            }
+        }
+        let (gx, gy) = corner_center(l, corner, ratio)
+        reel.math.spring_step(mut x, mut vx, gx, GLIDE, dt)
+        reel.math.spring_step(mut y, mut vy, gy, GLIDE, dt)
+        shows.push(1.0 - hidden)
+        fulls.push(full)
+        xs.push(x)
+        ys.push(y)
+    }
+    Path {
+        show: reel.math.Track { hz: HZ, v: shows }
+        full: reel.math.Track { hz: HZ, v: fulls }
+        x: reel.math.Track { hz: HZ, v: xs }
+        y: reel.math.Track { hz: HZ, v: ys }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the native renderer needs
+// ---------------------------------------------------------------------------------------------
+
+@derive(Show, std.Json)
+pub struct Style {
+    pub shape: u64
+    pub size: f64
+    pub mirror: bool
+    pub bg: u64
+    pub blur: f64
+    pub border: bool
+    pub border_color: u32
+    pub border_w: f64
+    pub shadow: bool
+    pub frame_zoom: f64
+    pub frame_x: f64
+    pub frame_y: f64
+}
+
+pub fn style(l: Look) -> Style {
+    Style {
+        shape: l.shape
+        size: reel.math.clamp(l.size, 0.08, 0.6)
+        mirror: l.mirror
+        bg: l.bg
+        blur: reel.math.clamp(l.blur, 0.0, 1.0)
+        border: l.border
+        border_color: l.border_color
+        border_w: 0.015
+        shadow: l.shadow
+        frame_zoom: reel.math.clamp(l.frame_zoom, 1.0, 2.5)
+        frame_x: 0.5
+        frame_y: 0.5
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layout segments
+// ---------------------------------------------------------------------------------------------
+
+/// The free room around time `t` among `spans` (skipping span `skip`).
+pub fn room(spans: [Span], skip: u64, t: f64, dur: f64) -> (f64, f64) {
+    let lo = 0.0
+    let hi = dur
+    for i in 0..spans.len() {
+        if i == skip { continue }
+        let z = spans[i]
+        if z.end <= t && z.end > lo { lo = z.end }
+        if z.start >= t && z.start < hi { hi = z.start }
+    }
+    (lo, hi)
+}
+
+pub fn inside_any(spans: [Span], t: f64) -> bool {
+    for z in spans { if t >= z.start && t < z.end { return true } }
+    false
+}
+
+pub fn sort(mut spans: Vec<Span>) {
+    spans.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+priv fn still_cursor(x: f64, y: f64, duration: f64) -> reel.cursor.Path {
+    let n = reel.math.sample_count(duration, reel.cursor.HZ)
+    reel.cursor.Path {
+        x: reel.math.Track { hz: reel.cursor.HZ, v: Vec.filled(n, x) }
+        y: reel.math.Track { hz: reel.cursor.HZ, v: Vec.filled(n, y) }
+    }
+}
+
+test "the bubble sits in its corner, inside the margin, whatever the canvas shape" {
+    let l = Look {}
+    let (x, y) = corner_center(l, CORNER_BR, 16.0 / 9.0)
+    let (bw, bh) = bubble_size(l, 16.0 / 9.0)
+    assert reel.math.abs(y + bh * 0.5 - (1.0 - MARGIN)) < 1e-9
+    assert x + bw * 0.5 < 1.0 && x > 0.5
+    // A circle is as wide as it is tall in pixels.
+    assert reel.math.abs(bw * 16.0 / 9.0 - bh) < 1e-9
+    let (tx, ty) = corner_center(l, CORNER_TL, 1.0)
+    assert tx < 0.5 && ty < 0.5
+    let r = Look { shape: SHAPE_RECT }
+    assert reel.math.abs(bubble_size(r, 1.0).0 - bubble_size(r, 1.0).1 * 4.0 / 3.0) < 1e-9
+    assert across(CORNER_BR) == CORNER_BL && across(CORNER_TL) == CORNER_TR
+}
+
+test "layout segments hide the camera or grow it, easing at their edges" {
+    let l = Look {}
+    let spans: Vec<Span> = [Span { start: 2.0, end: 4.0, mode: .Hidden }, Span { start: 6.0, end: 9.0, mode: .Full }]
+    let cam = reel.camera.build([], still_cursor(0.5, 0.5, 10.0), reel.camera.Content {}, 10.0, .Medium)
+    let p = build(l, spans, cam, still_cursor(0.5, 0.5, 10.0), reel.camera.Content {}, 16.0 / 9.0, 10.0)
+    assert p.show.at(1.0) == 1.0 && p.show.at(3.0) < 0.01
+    // Half-way through the ramp, half shown.
+    assert p.show.at(2.0 + RAMP * 0.5) > 0.3 && p.show.at(2.0 + RAMP * 0.5) < 0.7
+    assert p.full.at(5.0) == 0.0 && p.full.at(7.5) > 0.99 && p.full.at(9.5) == 0.0
+    // Without zooms the bubble stays home.
+    let (hx, hy) = corner_center(l, CORNER_BR, 16.0 / 9.0)
+    assert reel.math.abs(p.x.at(8.0) - hx) < 1e-6 && reel.math.abs(p.y.at(8.0) - hy) < 1e-6
+}
+
+test "while zoomed, the bubble moves aside from the cursor, then comes home" {
+    let l = Look {}
+    let dur = 12.0
+    // The cursor rests at the bottom right of the recording, under the bubble once zoomed.
+    let cur = still_cursor(0.97, 0.95, dur)
+    let zooms: Vec<reel.camera.Zoom> = [reel.camera.Zoom { start: 2.0, end: 7.0, scale: 2.0, focus: .Point { x: 0.97, y: 0.95 } }]
+    let cam = reel.camera.build(zooms, cur, reel.camera.Content {}, dur, .Medium)
+    let p = build(l, [], cam, cur, reel.camera.Content {}, 16.0 / 9.0, dur)
+    let (hx, _) = corner_center(l, CORNER_BR, 16.0 / 9.0)
+    let (ax, _) = corner_center(l, CORNER_BL, 16.0 / 9.0)
+    assert reel.math.abs(p.x.at(1.0) - hx) < 1e-6
+    // Well into the zoom it sits bottom left...
+    assert reel.math.abs(p.x.at(5.5) - ax) < 0.01
+    // ...and after the zoom it is back home.
+    assert reel.math.abs(p.x.at(11.5) - hx) < 0.01
+    // Switched off: it stays put.
+    let still = build(Look { avoid: false }, [], cam, cur, reel.camera.Content {}, 16.0 / 9.0, dur)
+    assert reel.math.abs(still.x.at(5.5) - hx) < 1e-6
+}
+
+test "the style keeps values in range" {
+    let s = style(Look { size: 2.0, frame_zoom: 9.0, blur: -1.0 })
+    assert s.size == 0.6 && s.frame_zoom == 2.5 && s.blur == 0.0
+}

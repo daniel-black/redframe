@@ -3,7 +3,7 @@
 namespace reel.home
 
 pub const W: f32 = 1080.0
-pub const H: f32 = 640.0
+pub const H: f32 = 680.0
 const SIDE_W: f32 = 360.0
 /// The medium card thumbnail (the default).
 pub const THUMB_W: f32 = 184.0
@@ -271,6 +271,43 @@ priv fn option_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: s
     }
 }
 
+/// The Camera switch; while on, which camera, as a small menu button.
+priv fn camera_row(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let ic = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+    v.row("cam", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
+            v.system_symbol("s", "video", 18.0, 13.0, 1, .StyleInk)
+        }
+        v.text("l", "Camera", lab)
+        v.spacer("sp", .Fill, .Fixed(1.0))
+        if s.camera {
+            let pick = v.style(ui.Style {
+                radius: 6.0, hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), pressed_bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER))
+                color: .Some(reel.theme.c(reel.theme.TEXT2)), hover_color: .Some(reel.theme.c(reel.theme.TEXT)), font: reel.theme.font(12.0)
+            })
+            let g = v.open_row("pick", ui.Box { w: .Hug, h: .Fixed(24.0), style: pick, align: .Center, gap: 4.0, pad: ui.Insets.xy(7.0, 0.0) })
+                v.on_click(.CameraMenu)
+                v.describe(0u8, "Choose the camera")
+                v.text("t", short_name(reel.webcam.name(s), 20), pick)
+                v.system_symbol("c", "chevron.down", 10.0, 8.0, 1, .StyleInk)
+            v.end(move g)
+        }
+        reel.widgets.toggle(mut v, "t", s.camera, .ToggleCamera)
+    }
+}
+
+/// `name` cut to `max` characters with an ellipsis.
+pub fn short_name(name: str, max: u64) -> str {
+    if std.text.char_count(name) <= max { return name.clone() }
+    // Cut on a character boundary near `max` bytes (camera names are mostly ASCII).
+    let cut = std.num.min<u64>(name.len(), max - 1)
+    while cut > 0 && !name.is_char_boundary(cut) { cut -= 1 }
+    let out = name[0..cut].trim()
+    out.push("…")
+    out
+}
+
 priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), border_w: 0.0 })
     v.col("side", ui.Box { w: .Fixed(SIDE_W), h: .Fill, style: st, gap: 14.0, pad: ui.Insets { left: 20.0, top: 40.0, right: 20.0, bottom: 20.0 } }) { mut v =>
@@ -304,6 +341,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.col("opts", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
             option_row(mut v, "sys", "speaker.wave.2", "System audio", s.system_audio, -1.0, .ToggleSystem)
             option_row(mut v, "mic", "mic", "Microphone", s.mic, reel.audio.home_level(s), .ToggleMic)
+            camera_row(s, mut v)
             let g1 = reel.widgets.row_open(mut v, "cd", "Countdown")
                 let labels: Vec<str> = ["Off", "3 s", "5 s"]
                 reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })

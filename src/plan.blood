@@ -6,7 +6,7 @@
 namespace reel.plan
 
 /// Numbers per frame.
-pub const SPEC: u64 = 24
+pub const SPEC: u64 = 28
 pub const F_SRC_T: u64 = 0
 pub const F_ZOOM: u64 = 1
 pub const F_CAM_X: u64 = 2
@@ -20,6 +20,11 @@ pub const F_CUR_VX: u64 = 9
 pub const F_CUR_VY: u64 = 10
 /// Ripples: `x, y, progress` each; progress below zero marks an empty slot.
 pub const F_RIPPLES: u64 = 11
+/// The facecam: how shown (0..1), how far grown to fill the canvas (0..1), and its center.
+pub const F_FACE_SHOW: u64 = 23
+pub const F_FACE_FULL: u64 = 24
+pub const F_FACE_X: u64 = 25
+pub const F_FACE_Y: u64 = 26
 
 pub struct Model {
     pub duration: f64 = 0.0
@@ -27,9 +32,11 @@ pub struct Model {
     pub cursor: reel.cursor.Path = reel.cursor.Path {}
     pub camera: reel.camera.Path = reel.camera.Path {}
     pub content: reel.camera.Content = reel.camera.Content {}
+    pub face: reel.face.Path = reel.face.Path {}
     /// The settings each cache was built from.
     priv cursor_key: Option<reel.cursor.Params> = .None
     priv camera_key: str = ""
+    priv face_key: str = ""
 }
 
 pub fn Model.new() -> Model { Model {} }
@@ -48,9 +55,22 @@ pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording
     // The camera depends on the zooms, their pace, the layout and the cursor path.
     let key = std.json.encode(p.edits.zooms)
     key.push("|${p.zoom.pace.ramp_in()}|${m.content.x}|${m.content.y}|${m.content.w}|${m.content.h}")
-    if cursor_changed || !(key == m.camera_key) {
+    let camera_changed = cursor_changed || !(key == m.camera_key)
+    if camera_changed {
         m.camera = reel.camera.build(p.edits.zooms, m.cursor, m.content, m.duration, p.zoom.pace)
         m.camera_key = key
+    }
+    // The facecam follows its look and segments, and moves aside from zoomed content.
+    if r.meta.has_camera {
+        let ratio = p.look.ratio(r.aspect())
+        let fkey = std.json.encode(p.face)
+        fkey.push("|")
+        fkey.push(std.json.encode(p.edits.faces))
+        fkey.push("|$ratio")
+        if camera_changed || !(fkey == m.face_key) {
+            m.face = reel.face.build(p.face, p.edits.faces, m.camera, m.cursor, m.content, ratio, m.duration)
+            m.face_key = fkey
+        }
     }
 }
 
@@ -79,6 +99,10 @@ pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src:
     let h = 1.0 / reel.cursor.HZ
     out[at + F_CUR_VX] = (m.cursor.x.at(src + h) - m.cursor.x.at(src - h)) / (2.0 * h)
     out[at + F_CUR_VY] = (m.cursor.y.at(src + h) - m.cursor.y.at(src - h)) / (2.0 * h)
+    out[at + F_FACE_SHOW] = if r.meta.has_camera { m.face.show.at(src) } else { 0.0 }
+    out[at + F_FACE_FULL] = m.face.full.at(src)
+    out[at + F_FACE_X] = m.face.x.at(src)
+    out[at + F_FACE_Y] = m.face.y.at(src)
     let rp: Vec<reel.cursor.Ripple> = if p.cursor.ripples && p.cursor.show { reel.cursor.ripples(r.clicks, src) } else { [] }
     for k in 0..reel.cursor.MAX_RIPPLES {
         let base = at + F_RIPPLES + k * 3

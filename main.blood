@@ -153,6 +153,8 @@ pub fn main() -> u8 {
         while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => reel.app.on(mut st, move m, mut c) }) {
             // Home's microphone meter: the monitor runs only while Home shows the switch on.
             reel.audio.sync_monitor(mut s, r.is_open(.Home))
+            // The live camera bubble follows the Camera switch, Home and the recording.
+            reel.webcam.sync_bubble(mut s, r.is_open(.Home))
             // The menu bar item turns red while recording.
             reel.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
             // With no Bloodshot window open, Bloodshot lives in the menu bar only (no Dock icon).

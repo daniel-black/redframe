@@ -25,6 +25,11 @@ pub struct Settings {
     /// The last area screenshot (x, y, w, h in global points from the top-left), for Capture
     /// Previous Area (⌥⇧6). Empty until the first area screenshot.
     pub last_area: Vec<f64> = []
+    /// The camera for the facecam (its id; empty: the first one connected).
+    pub camera_id: str = ""
+    /// The live camera bubble's corner and shape, which new recordings start with.
+    pub face_corner: u64 = 3
+    pub face_shape: u64 = 0
 }
 
 /// True when there is a previous area to capture again.

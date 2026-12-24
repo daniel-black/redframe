@@ -153,6 +153,8 @@ pub struct Edits {
     pub cuts: Vec<reel.timeline.Span> = []
     pub speeds: Vec<reel.timeline.SpeedSpan> = []
     pub zooms: Vec<reel.camera.Zoom> = []
+    /// Facecam layout segments: stretches where the camera hides or fills the canvas.
+    pub faces: Vec<reel.face.Span> = []
 }
 
 @derive(Show, std.Json)
@@ -162,6 +164,8 @@ pub struct Project {
     pub look: Look = Look {}
     pub cursor: CursorLook = CursorLook {}
     pub zoom: ZoomLook = ZoomLook {}
+    /// The facecam's look (recordings with a camera).
+    pub face: reel.face.Look = reel.face.Look {}
     pub output: Output = Output {}
     pub system_volume: f64 = 1.0
     pub mic_volume: f64 = 1.0
@@ -360,6 +364,8 @@ pub struct RenderStyle {
     pub ripple_size: f64
     pub blur: f64
     pub marks: Vec<reel.markup.Mark>
+    /// The facecam, when the recording has one and it is shown.
+    pub face: Option<reel.face.Style> = .None
 }
 
 /// How the background is painted: the renderer's kind, its colors and angle, an image path and a
@@ -433,6 +439,7 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         ripple_size: content_px_w / reel.math.max(sw.to_f64(), 1.0) * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
         blur: p.cursor.blur
         marks: p.marks.clone()
+        face: if meta.has_camera && p.face.show && meta.kind != "still" { .Some(reel.face.style(p.face)) } else { .None }
     }
 }
 

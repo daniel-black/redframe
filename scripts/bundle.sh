@@ -52,6 +52,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Bloodshot records your microphone with the screen when you turn the microphone on.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Bloodshot shows your camera on your recordings when you turn it on.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Bloodshot records your screen and takes screenshots of the displays, windows and areas you choose.</string>
 </dict>

@@ -12,6 +12,9 @@ pub extern service NativeSys {
     // Permissions and sources (native/capture.m)
     fn screen_access(request: u64) -> u64 = "reel_screen_access"
     fn mic_access(request: u64) -> u64 = "reel_mic_access"
+    fn camera_access(request: u64) -> u64 = "reel_camera_access"
+    fn cameras_json(mut buf: [u8]) -> u64 = "reel_cameras_json"
+    fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) = "reel_camera_bubble"
     fn open_privacy(which: u64) = "reel_open_privacy"
     fn sources_refresh() = "reel_sources_refresh"
     fn sources_json(mut buf: [u8]) -> u64 = "reel_sources_json"
@@ -108,6 +111,14 @@ pub service Native {
     fn event_next(mut buf: [u8]) -> u64
     fn screen_access(request: u64) -> u64
     fn mic_access(request: u64) -> u64
+    /// Camera permission: 0 not asked yet, 1 denied, 2 allowed. With `request` and not asked
+    /// yet, asks and posts `camera-access 0|1`.
+    fn camera_access(request: u64) -> u64
+    /// The cameras as JSON `[{"id", "name"}]`; posts `cameras-changed` when one comes or goes.
+    fn cameras_json(mut buf: [u8]) -> u64
+    /// Shows (`on` 1) or hides the live camera bubble: a floating self-view in a corner of the
+    /// main screen. Dragging it to another corner posts `camera-corner N`.
+    fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64)
     fn open_privacy(which: u64)
     fn sources_refresh()
     fn sources_json(mut buf: [u8]) -> u64
@@ -203,6 +214,9 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn event_next(mut buf: [u8]) -> u64 { NativeSys.event_next(mut buf) }
     fn screen_access(request: u64) -> u64 { NativeSys.screen_access(request) }
     fn mic_access(request: u64) -> u64 { NativeSys.mic_access(request) }
+    fn camera_access(request: u64) -> u64 { NativeSys.camera_access(request) }
+    fn cameras_json(mut buf: [u8]) -> u64 { NativeSys.cameras_json(mut buf) }
+    fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) { NativeSys.camera_bubble(id, on, shape, corner, size) }
     fn open_privacy(which: u64) { NativeSys.open_privacy(which) }
     fn sources_refresh() { NativeSys.sources_refresh() }
     fn sources_json(mut buf: [u8]) -> u64 { NativeSys.sources_json(mut buf) }
@@ -304,6 +318,17 @@ pub fn library_dir() -> str needs { Native } {
 pub fn new_recording_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.new_recording_dir(mut buf)
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// The cameras (JSON).
+pub fn cameras_json() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(16384, 0u8)
+    let n = Native.cameras_json(mut buf)
+    if n > buf.len() {
+        buf = Vec.filled(n, 0u8)
+        let _ = Native.cameras_json(mut buf)
+    }
     std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
 }
 

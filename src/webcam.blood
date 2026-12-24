@@ -1,0 +1,129 @@
+/// The camera on Home: the Camera switch, which camera, its permission, and the live bubble
+/// that shows the presenter while they get ready and while they record.
+namespace reel.webcam
+
+@derive(Eq, Show, std.Json)
+pub struct Camera {
+    pub id: str = ""
+    pub name: str = ""
+}
+
+/// The live bubble's height in points.
+pub const BUBBLE_PT: f64 = 180.0
+
+pub fn parse(text: str) -> Vec<Camera> {
+    try { std.json.decode(text)? } catch { std.json.Bad { .. } => [] }
+}
+
+/// Reads the camera list again.
+pub fn refresh(mut s: reel.app.State) needs { reel.native.Native } {
+    s.cameras = parse(reel.native.cameras_json())
+}
+
+/// The camera to use: the one chosen in Settings when it is connected, else the first.
+pub fn current(s: reel.app.State) -> Option<Camera> {
+    for c in s.cameras { if c.id == s.settings.camera_id { return .Some(Camera { id: c.id.clone(), name: c.name.clone() }) } }
+    if s.cameras.len() == 0 { return .None }
+    .Some(Camera { id: s.cameras[0].id.clone(), name: s.cameras[0].name.clone() })
+}
+
+/// The camera's name for Home ("No camera" when none is connected).
+pub fn name(s: reel.app.State) -> str {
+    match current(s) {
+        .Some(c) => c.name
+        .None => "No camera"
+    }
+}
+
+/// What the record config asks for: the camera's id, or "" for none.
+pub fn record_id(s: reel.app.State) -> str needs { reel.native.Native } {
+    if !s.camera || reel.native.Native.camera_access(0) != 2 { return "" }
+    match current(s) {
+        .Some(c) => c.id
+        .None => ""
+    }
+}
+
+/// The live bubble shows while the Camera switch is on and allowed: on Home before recording,
+/// through the countdown, and while recording (not while saving).
+pub fn wants_bubble(s: reel.app.State, home_open: bool) -> bool {
+    if !s.camera || !s.camera_ok || s.cameras.len() == 0 { return false }
+    let getting_ready = home_open && !s.home_hidden && s.phase == .Idle
+    let recording = s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording
+    getting_ready || recording
+}
+
+/// Shows, moves or hides the bubble to follow `wants_bubble`. Call after each turn; it only
+/// talks to the native side when something changed.
+pub fn sync_bubble(mut s: reel.app.State, home_open: bool) needs { reel.native.Native } {
+    if wants_bubble(s, home_open) {
+        let id = match current(s) {
+            .Some(c) => c.id
+            .None => ""
+        }
+        let key = "$id|${s.settings.face_shape}|${s.settings.face_corner}"
+        if key == s.bubble_key { return }
+        reel.native.Native.camera_bubble(reel.app.bytes(id), 1, s.settings.face_shape, s.settings.face_corner, BUBBLE_PT)
+        s.bubble_key = key
+    } else if s.bubble_key.len() > 0 {
+        reel.native.Native.camera_bubble(reel.app.bytes(""), 0, 0, 0, BUBBLE_PT)
+        s.bubble_key = ""
+    }
+}
+
+/// The Camera switch. Turning it on asks for permission the first time.
+pub fn toggle(mut s: reel.app.State) needs { reel.native.Native } {
+    if s.camera {
+        s.camera = false
+        return
+    }
+    let st = reel.native.Native.camera_access(1)
+    if st == 1 {
+        s.camera_ok = false
+        s.error = "Bloodshot cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
+        return
+    }
+    refresh(mut s)
+    s.camera = true
+    // Not asked yet: the switch is on, and the bubble shows once the answer is yes.
+    s.camera_ok = st == 2
+}
+
+/// Handles `camera-access 0|1`.
+pub fn access_answer(mut s: reel.app.State, ok: bool) needs { reel.native.Native } {
+    s.camera_ok = ok
+    if ok {
+        refresh(mut s)
+    } else {
+        s.camera = false
+        s.error = "Bloodshot cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
+    }
+}
+
+/// The camera menu (see reel_popup_menu for the format). Each choice posts `camera ID`.
+pub fn menu(s: reel.app.State) -> str {
+    let out = "#Camera\n"
+    let cur = match current(s) {
+        .Some(c) => c.id
+        .None => ""
+    }
+    for c in s.cameras {
+        out.push("camera ${c.id}\t${c.name}\t${if c.id == cur { "c" } else { "" }}\n")
+    }
+    if s.cameras.len() == 0 { out.push("camera -\tNo camera connected\td\n") }
+    out
+}
+
+test "the camera list parses, and the chosen camera wins when connected" {
+    let s = reel.app.State {}
+    s.cameras = parse("[{\"id\":\"a\",\"name\":\"FaceTime HD Camera\"},{\"id\":\"b\",\"name\":\"Desk\"}]")
+    assert s.cameras.len() == 2 && name(s) == "FaceTime HD Camera"
+    s.settings.camera_id = "b"
+    assert name(s) == "Desk"
+    // A chosen camera that is gone falls back to the first.
+    s.settings.camera_id = "z"
+    assert name(s) == "FaceTime HD Camera"
+    assert parse("nonsense").len() == 0
+    s.cameras = []
+    assert name(s) == "No camera" && menu(s).contains("\td\n")
+}

@@ -12,6 +12,9 @@ pub struct FakeState {
     /// What `mic_access` answers: 0 not asked, 1 denied, 2 allowed.
     pub mic_status: u64 = 1
     pub mic_level: f64 = 0.0
+    /// What `camera_access` answers, and the cameras.
+    pub camera_status: u64 = 2
+    pub cameras: str = "[{\"id\":\"cam-a\",\"name\":\"FaceTime HD Camera\"},{\"id\":\"cam-b\",\"name\":\"Studio Display Camera\"}]"
     /// The Home window is covered or minimized.
     pub home_covered: bool = false
     /// What `screens` answers: one 1440×900 screen by default.
@@ -28,6 +31,7 @@ pub service FakeCtrl {
     fn calls() -> Vec<str>
     fn clear_calls()
     fn set_mic(status: u64, level: f64)
+    fn set_camera(status: u64, cameras: str)
     fn set_screens(v: Vec<f64>)
 }
 
@@ -72,6 +76,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn set_mic(status: u64, level: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.mic_status = status; st.mic_level = level })
     }
+    fn set_camera(status: u64, cameras: str) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.camera_status = status; st.cameras = cameras.clone() })
+    }
 
     fn set_screens(v: Vec<f64>) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.screens = v.clone() })
@@ -92,6 +99,16 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn screen_access(request: u64) -> u64 {
         1
+    }
+    fn camera_access(request: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("camera_access ${request}"); st.camera_status })
+    }
+    fn cameras_json(mut buf: [u8]) -> u64 {
+        let text = std.sync.Shared.with_mutex<FakeState, str>(state, |mut st: FakeState| -> str { st.cameras.clone() })
+        put(reel.app.bytes(text), mut buf)
+    }
+    fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("camera_bubble ${std.text.from_utf8_lossy(id)} ${on} ${shape} ${corner}") })
     }
     fn mic_access(request: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("mic_access ${request}"); st.mic_status })
@@ -1642,5 +1659,84 @@ test "voice isolation: nothing to do without a microphone; a failure plays the t
         FakeCtrl.clear_calls()
         s.sync_preview()
         assert s.voice == reel.audio.VOICE_FAILED && !called("voice_isolate") && !called("media_voice /lib/m/voice.m4a")
+    }
+}
+
+test "camera: the switch asks once, the bubble shows on Home and while recording, and the recording takes the camera" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        reel.webcam.sync_bubble(mut s, true)
+        assert !called("camera_bubble")
+        send(mut s, .ToggleCamera)
+        assert s.camera && s.camera_ok && called("camera_access 1") && s.cameras.len() == 2
+        reel.webcam.sync_bubble(mut s, true)
+        assert called("camera_bubble cam-a 1 0 3")
+        // Nothing changed: nothing sent again.
+        FakeCtrl.clear_calls()
+        reel.webcam.sync_bubble(mut s, true)
+        assert !called("camera_bubble")
+        // Another camera from the menu: the bubble follows, and the choice is saved.
+        event(mut s, "camera cam-b")
+        reel.webcam.sync_bubble(mut s, true)
+        assert called("camera_bubble cam-b 1 0 3") && reel.settings.load("/lib").camera_id == "cam-b"
+        // Dragged to the top left: saved, and new recordings start there.
+        event(mut s, "camera-corner 0")
+        assert s.settings.face_corner == 0 && reel.settings.load("/lib").face_corner == 0
+        // Recording sends the camera and keeps the bubble.
+        s.countdown = 0
+        send(mut s, .Record)
+        assert FakeCtrl.calls().contains("record_start")
+        let cfg = ""
+        for c in FakeCtrl.calls() { if c.starts_with("record_start {") { cfg = c.clone() } }
+        assert cfg.contains("\"camera\":\"cam-b\"")
+        assert reel.webcam.wants_bubble(s, false)
+        // Hidden Home and not recording: no bubble.
+        s.phase = .Idle
+        s.home_hidden = true
+        FakeCtrl.clear_calls()
+        reel.webcam.sync_bubble(mut s, true)
+        assert called("camera_bubble  0")
+        // Off: the recording leaves the camera out.
+        send(mut s, .ToggleCamera)
+        assert !s.camera && reel.webcam.record_id(s) == ""
+    }
+}
+
+test "camera: denied asks the user to allow it; a new answer of no turns the switch off" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = home_with_sources()
+        FakeCtrl.set_camera(1, "[]")
+        send(mut s, .ToggleCamera)
+        assert !s.camera && s.error.contains("Privacy & Security > Camera")
+        // Not asked yet: on at once, the bubble waits for the answer.
+        s.error = ""
+        FakeCtrl.set_camera(0, "[{\"id\":\"x\",\"name\":\"Cam\"}]")
+        send(mut s, .ToggleCamera)
+        assert s.camera && !s.camera_ok && !reel.webcam.wants_bubble(s, true)
+        event(mut s, "camera-access 0")
+        assert !s.camera && s.error.len() > 0
+    }
+}
+
+test "a new recording with a camera starts in the live bubble's corner and shape" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib/c")
+        write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
+        let s = reel.app.State {}
+        s.settings.face_corner = 0
+        s.settings.face_shape = 2
+        s.open_doc("/lib/c")
+        assert s.doc.project.face.corner == 0 && s.doc.project.face.shape == 2
+        // The style carries the camera; the frame spec places it top left.
+        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
+        assert st.face is .Some(_)
+        let out: Vec<f64> = []
+        s.model.spec(s.doc.project, s.doc.rec, 1.0, mut out, 0)
+        assert out[reel.plan.F_FACE_SHOW] == 1.0 && out[reel.plan.F_FACE_X] < 0.5 && out[reel.plan.F_FACE_Y] < 0.5
+        // Hidden from the look: no camera in the style.
+        s.doc.project.face.show = false
+        assert reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080).face is .None
     }
 }

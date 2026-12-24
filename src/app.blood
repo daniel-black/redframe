@@ -81,6 +81,8 @@ pub enum Msg {
     PickArea
     ToggleMic
     ToggleSystem
+    ToggleCamera
+    CameraMenu
     SetCountdown { i: u64 }
     RefreshSources
     /// The source list's slow timer (Window mode): fetch the windows again.
@@ -277,6 +279,12 @@ pub struct State {
     pub window: u64 = 0
     pub area: Vec<f64> = []
     pub mic: bool = false
+    /// Record the presenter's camera (Home's Camera switch), whether it is allowed, the cameras
+    /// connected, and what the live bubble last showed ("" when hidden).
+    pub camera: bool = false
+    pub camera_ok: bool = false
+    pub cameras: Vec<reel.webcam.Camera> = []
+    pub bubble_key: str = ""
     pub system_audio: bool = true
     pub countdown: u64 = 1
     pub screen_ok: bool = false
@@ -1206,6 +1214,8 @@ priv struct RecConfig {
     system_audio: bool
     hide_desktop: bool
     source_name: str
+    /// The camera to record ("" for none).
+    camera: str
 }
 
 priv fn begin_record(mut s: State) needs { reel.native.Native } {
@@ -1271,6 +1281,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
         dir, mode, display, window, rect: s.area.clone(), fps: 60, mic: s.mic, system_audio: s.system_audio
         hide_desktop: s.settings.hide_desktop
         source_name
+        camera: reel.webcam.record_id(s)
     }
     let started = reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
     if !started {
@@ -1308,6 +1319,7 @@ priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
 pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
     if s.has_doc { close_doc(mut s) }
     if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
+    let fresh = !file_exists(std.path.join(dir, "project.json"))
     let d = match open_still_doc(dir) {
         .Ok(v) => v
         .Err(e) => {
@@ -1315,6 +1327,11 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
             s.home_hidden = false
             return
         }
+    }
+    // A new recording's camera starts where the live bubble was, in its shape.
+    if fresh && d.rec.meta.has_camera {
+        d.project.face.corner = std.num.min<u64>(s.settings.face_corner, 3)
+        d.project.face.shape = std.num.min<u64>(s.settings.face_shape, 2)
     }
     if d.rec.meta.kind == "still" {
         if reel.native.Native.still_open(bytes(still_png(dir))) == 0 {
@@ -1972,6 +1989,25 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         }
     } else if name == "waveform" {
         reel.audio.wave_ready(mut s, arg)
+    } else if name == "camera-access" {
+        reel.webcam.access_answer(mut s, arg == "1")
+    } else if name == "cameras-changed" {
+        reel.webcam.refresh(mut s)
+    } else if name == "camera" {
+        // The camera menu.
+        if arg != "-" && arg != s.settings.camera_id {
+            s.settings.camera_id = arg
+            save_settings(mut s)
+        }
+    } else if name == "camera-corner" {
+        // The live bubble was dragged to another corner; new recordings start there.
+        let corner = std.text.parse_u64(arg) ?? 3
+        if corner <= 3 && corner != s.settings.face_corner {
+            s.settings.face_corner = corner
+            save_settings(mut s)
+        }
+    } else if name == "camera-error" {
+        s.error = "The camera stopped: $arg"
     } else if name == "mic-access" {
         if arg == "0" {
             s.mic = false
@@ -2296,6 +2332,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.mic = !s.mic
         }
         .ToggleSystem => s.system_audio = !s.system_audio
+        .ToggleCamera => reel.webcam.toggle(mut s)
+        .CameraMenu => {
+            reel.webcam.refresh(mut s)
+            reel.native.Native.popup_menu(bytes(reel.webcam.menu(s)))
+        }
         .SetCountdown { i } => s.countdown = i
         .RefreshSources => {
             s.screen_ok = reel.native.Native.screen_access(0) == 1

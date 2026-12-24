@@ -15,7 +15,7 @@ pub const ICON_PX: u64 = 40
 
 /// The sidebar height that is not the source area (heading, mode cards, options, actions,
 /// padding). The source area gets the Home height minus this.
-pub const SIDE_CHROME: f32 = 425.0
+pub const SIDE_CHROME: f32 = 457.0
 /// The preview's width (the sidebar's inner width).
 pub const PREVIEW_W: f32 = 320.0
 pub const PREVIEW_GAP: f32 = 8.0

@@ -43,9 +43,9 @@ uint64_t reel_mic_access(uint64_t request) {
     return 0;
 }
 
-// Opens a Privacy & Security pane: 0 screen recording, 1 microphone.
+// Opens a Privacy & Security pane: 0 screen recording, 1 microphone, 2 camera.
 void reel_open_privacy(uint64_t which) {
-    NSString *pane = which == 1 ? @"Privacy_Microphone" : @"Privacy_ScreenCapture";
+    NSString *pane = which == 1 ? @"Privacy_Microphone" : which == 2 ? @"Privacy_Camera" : @"Privacy_ScreenCapture";
     NSString *s = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane];
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:s]];
 }
@@ -234,8 +234,17 @@ static NSString *cursor_key(NSCursor *c) {
 
 static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
 
-// A retained copy of `sb` with every timing entry shifted back by `offset` seconds.
-static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset) CF_RETURNS_RETAINED {
+// The camera session shared with the live bubble (facecam.m). The sink gets each camera frame
+// on the camera's queue with its time on the host clock. `facecam_attach` runs on the main
+// thread and returns 0 with `*err` when the camera cannot be used; `facecam_detach` returns
+// when no frame is in the sink.
+typedef void (^ReelCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
+uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSString **err);
+void facecam_detach(uint64_t token);
+
+// A retained copy of `sb` with every timing entry shifted back by `offset` seconds, at
+// `timescale` (0 keeps each time's own timescale).
+static CMSampleBufferRef copy_shifted_sample(CMSampleBufferRef sb, double offset, int32_t timescale) CF_RETURNS_RETAINED {
     CMItemCount count = 0;
     OSStatus st = CMSampleBufferGetSampleTimingInfoArray(sb, 0, NULL, &count);
     if (st != noErr || count <= 0) return NULL;
@@ -247,17 +256,21 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
     for (CMItemCount i = 0; i < got; i++) {
         if (CMTIME_IS_VALID(timings[i].presentationTimeStamp)) {
             CMTime t = timings[i].presentationTimeStamp;
-            timings[i].presentationTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, t.timescale);
+            timings[i].presentationTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, timescale ?: t.timescale);
         }
         if (CMTIME_IS_VALID(timings[i].decodeTimeStamp)) {
             CMTime t = timings[i].decodeTimeStamp;
-            timings[i].decodeTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, t.timescale);
+            timings[i].decodeTimeStamp = CMTimeMakeWithSeconds(CMTimeGetSeconds(t) - offset, timescale ?: t.timescale);
         }
     }
     CMSampleBufferRef out = NULL;
     st = CMSampleBufferCreateCopyWithNewTiming(kCFAllocatorDefault, sb, got, timings, &out);
     free(timings);
     return st == noErr ? out : NULL;
+}
+
+static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset) CF_RETURNS_RETAINED {
+    return copy_shifted_sample(sb, offset, 0);
 }
 
 @interface ReelRecorder : NSObject <SCStreamOutput, SCStreamDelegate>
@@ -279,6 +292,11 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic, strong) dispatch_source_t sampler, cursorTimer;
 @property(nonatomic, strong) ReelCursorBook *cursors;
 @property(nonatomic, copy) NSString *created;
+// The facecam: the requested camera (nil: none), its name, and camera.mov's writer. The
+// writer is made on the camera queue at the first camera frame after the screen's first frame.
+@property(nonatomic, copy) NSString *cameraID, *cameraName;
+@property(nonatomic, strong) AVAssetWriter *camWriter;
+@property(nonatomic, strong) AVAssetWriterInput *camIn;
 @end
 
 @interface ReelRecorder ()
@@ -291,6 +309,9 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 
 static ReelRecorder *g_rec;
 
+// How long the end of a recording waits for camera.mov after screen.mov is saved.
+static const double CAMERA_GRACE = 5.0;
+
 @implementation ReelRecorder {
     FILE *_events;
     _Atomic(bool) _started;
@@ -302,7 +323,18 @@ static ReelRecorder *g_rec;
     _Atomic(double) _pausedTotal;
     _Atomic(double) _pauseStart;
     double _t0;
+    CMTime _t0Time;         // `_t0` as the first frame's exact time; camera.mov starts here too.
     double _lastVideo;      // Retimed presentation time of the last appended video frame.
+    // Camera state. `_camToken` is set on the main thread; the rest is the camera queue's until
+    // the camera is detached. `_camOK` is set when camera.mov is saved.
+    uint64_t _camToken;
+    _Atomic(bool) _camFailed;
+    bool _camFrames;
+    size_t _camW, _camH;
+    BOOL _camOK;
+    // Closing (main thread only): screen.mov is saved, camera.mov is still finishing, the
+    // camera was dropped for being late, and the end of the recording was posted.
+    BOOL _screenClosed, _camPending, _camGaveUp, _delivered;
     _Atomic(uint32_t) _cursorID;
     // Sampler state (sample queue only).
     double _lastX, _lastY, _lastBeat, _lastKeyAgo;
@@ -563,6 +595,7 @@ static ReelRecorder *g_rec;
                 return;
             }
             [self.writer startSessionAtSourceTime:pts];
+            _t0Time = pts;
             _t0 = CMTimeGetSeconds(pts);
             atomic_store(&_started, true);
             reel_post(@"rec-started");
@@ -632,6 +665,152 @@ static ReelRecorder *g_rec;
     [self fail:error.localizedDescription ?: @"capture stopped"];
 }
 
+// MARK: Camera
+
+// Main thread. Starts taking frames from the shared camera session. A camera that cannot be
+// used does not stop the recording: it is recorded without the camera.
+- (void)attachCamera {
+    if (!self.cameraID) return;
+    NSString *name = nil, *err = nil;
+    __weak ReelRecorder *weak = self;
+    _camToken = facecam_attach(self.cameraID, ^(CMSampleBufferRef sb, CMTime hostPTS) {
+        [weak cameraFrame:sb at:hostPTS];
+    }, &name, &err);
+    if (!_camToken) {
+        self.cameraID = nil;
+        reel_post([@"camera-error " stringByAppendingString:err ?: @"The camera is not available."]);
+        return;
+    }
+    self.cameraName = name;
+}
+
+// Any thread except the camera queue. After this no camera frame arrives.
+- (void)detachCamera {
+    uint64_t token = _camToken;
+    _camToken = 0;
+    if (token) facecam_detach(token);
+}
+
+// Camera queue. Records the camera into its own movie, which shares screen.mov's timeline:
+// the same start time, the same pauses removed.
+- (void)cameraFrame:(CMSampleBufferRef)sb at:(CMTime)host {
+    if (atomic_load(&_stopping) || !atomic_load(&_started) || atomic_load(&_camFailed)) return;
+    if (atomic_load(&_paused)) return;
+    double t = CMTimeGetSeconds(host);
+    if (!(t >= _t0)) return;
+    if (!self.camWriter) {
+        NSString *err = [self openCameraWriterFor:sb];
+        if (err) { [self cameraFailed:err]; return; }
+    }
+    if (!self.camIn.readyForMoreMediaData) return;
+    if (atomic_load(&_paused)) return;
+    double offset = atomic_load(&_pausedTotal);
+    // One shift maps the session clock to the host clock and removes the pauses.
+    double shift = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) - t + offset;
+    CMSampleBufferRef copy = copy_shifted_sample(sb, shift, 1000000000);
+    if (!copy) { [self cameraFailed:@"Bloodshot could not retime the camera."]; return; }
+    BOOL ok = [self.camIn appendSampleBuffer:copy];
+    CFRelease(copy);
+    if (!ok || self.camWriter.status == AVAssetWriterStatusFailed) {
+        [self cameraFailed:self.camWriter.error.localizedDescription ?: @"Bloodshot could not write the camera."];
+        return;
+    }
+    _camFrames = true;
+}
+
+// Camera queue. Stops recording the camera; the screen recording goes on.
+- (void)cameraFailed:(NSString *)msg {
+    if (atomic_exchange(&_camFailed, true)) return;
+    NSLog(@"Bloodshot camera: %@", msg);
+    reel_post([@"camera-error " stringByAppendingString:msg]);
+}
+
+// Camera queue. Makes camera.mov at the camera's frame size and starts it at `_t0`. Returns
+// nil, or the reason it failed.
+- (NSString *)openCameraWriterFor:(CMSampleBufferRef)sb {
+    CVImageBufferRef px = CMSampleBufferGetImageBuffer(sb);
+    if (!px) return @"The camera sent a frame without an image.";
+    size_t w = CVPixelBufferGetWidth(px), h = CVPixelBufferGetHeight(px);
+    if (w < 16 || h < 16) return @"The camera sent an empty frame.";
+    NSURL *url = [NSURL fileURLWithPath:[self.dir stringByAppendingPathComponent:@"camera.mov"]];
+    [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    NSError *e = nil;
+    AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeQuickTimeMovie error:&e];
+    if (!writer) return e.localizedDescription ?: @"Bloodshot cannot create the camera file.";
+    // About 6 Mbit/s at 1080p30.
+    double bits = MIN(MAX((double)w * (double)h * 30 * 0.1, 2e6), 12e6);
+    NSDictionary *video = @{
+        AVVideoCodecKey: AVVideoCodecTypeH264,
+        AVVideoWidthKey: @(w),
+        AVVideoHeightKey: @(h),
+        AVVideoColorPropertiesKey: @{
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        },
+        AVVideoCompressionPropertiesKey: @{
+            AVVideoAverageBitRateKey: @(bits),
+            AVVideoExpectedSourceFrameRateKey: @30,
+            AVVideoMaxKeyFrameIntervalKey: @30,
+            AVVideoAllowFrameReorderingKey: @NO,
+        },
+    };
+    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video];
+    input.expectsMediaDataInRealTime = YES;
+    if (![writer canAddInput:input]) return @"The camera encoder is not available.";
+    [writer addInput:input];
+    if (![writer startWriting]) return writer.error.localizedDescription ?: @"The camera writer did not start.";
+    [writer startSessionAtSourceTime:_t0Time];
+    _camW = w;
+    _camH = h;
+    self.camIn = input;
+    self.camWriter = writer;
+    return nil;
+}
+
+// After the camera is detached. Starts finishing camera.mov at `stop` and returns YES; `done`
+// runs later on the main thread. Returns NO (and drops camera.mov) when there is nothing to
+// finish: no camera, or a broken or empty movie.
+- (BOOL)closeCameraAt:(double)stop done:(void (^)(BOOL ok))done {
+    AVAssetWriter *w = self.camWriter;
+    if (!w) return NO;
+    if (w.status != AVAssetWriterStatusWriting || atomic_load(&_camFailed) || !_camFrames) {
+        [self cancelCamera];
+        return NO;
+    }
+    [self.camIn markAsFinished];
+    [w endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
+    [w finishWritingWithCompletionHandler:^{
+        BOOL ok = w.status == AVAssetWriterStatusCompleted;
+        if (!ok) NSLog(@"Bloodshot camera: %@", w.error.localizedDescription ?: @"camera.mov was not saved");
+        dispatch_async(dispatch_get_main_queue(), ^{ done(ok); });
+    }];
+    return YES;
+}
+
+// Main thread. camera.mov did not finish in time: drop it so the screen recording is saved.
+// cancelWriting can block while the finish is in flight, so it runs off the main thread.
+- (void)abandonCamera {
+    _camGaveUp = YES;
+    _camPending = NO;
+    _camOK = NO;
+    AVAssetWriter *w = self.camWriter;
+    NSLog(@"Bloodshot camera: camera.mov did not finish in time; it was dropped");
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (w.status == AVAssetWriterStatusWriting) [w cancelWriting];
+        [[NSFileManager defaultManager] removeItemAtURL:w.outputURL error:nil];
+    });
+}
+
+// After the camera is detached. Drops camera.mov.
+- (void)cancelCamera {
+    AVAssetWriter *w = self.camWriter;
+    if (!w) return;
+    if (w.status == AVAssetWriterStatusWriting) [w cancelWriting];
+    [[NSFileManager defaultManager] removeItemAtURL:w.outputURL error:nil];
+    _camOK = NO;
+}
+
 // MARK: Stopping
 
 - (double)elapsed {
@@ -680,16 +859,20 @@ static ReelRecorder *g_rec;
         // Wait for in-flight frames before closing the inputs.
         if (self.videoQ) dispatch_sync(self.videoQ, ^{});
         if (self.audioQ) dispatch_sync(self.audioQ, ^{});
+        // The camera keeps running for the bubble; this recording takes no more frames.
+        [self detachCamera];
         if (self->_events) { fclose(self->_events); self->_events = NULL; }
         NSString *dir = self.dir;
         // A failure with no footage deletes the folder and posts only rec-error (already sent).
         if (failed && !atomic_load(&self->_footage)) {
             [self.writer cancelWriting];
+            [self cancelCamera];
             [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
             return;
         }
         if (discard || !atomic_load(&self->_started)) {
             [self.writer cancelWriting];
+            [self cancelCamera];
             [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
             reel_post(discard ? @"rec-discarded" : @"rec-error The recording stopped before any frame arrived.");
             return;
@@ -706,6 +889,11 @@ static ReelRecorder *g_rec;
 }
 
 - (void)closeWriterAt:(double)end {
+    // The closing flags belong to the main thread; the stream's stop can finish elsewhere.
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self closeWriterAt:end]; });
+        return;
+    }
     [self.videoIn markAsFinished];
     [self.systemIn markAsFinished];
     [self.micIn markAsFinished];
@@ -717,16 +905,48 @@ static ReelRecorder *g_rec;
     }
     double stop = MAX(end - paused, self->_lastVideo + 1.0 / self.fps);
     [self.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
-    [self.writer finishWritingWithCompletionHandler:^{
-        if (self.writer.status != AVAssetWriterStatusCompleted) {
-            reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
+    // Both movies end at the same time, and rec-done waits for both, but never more than
+    // CAMERA_GRACE seconds for the camera after the screen movie is saved. A broken, late or
+    // missing camera.mov is deleted and never costs the screen recording.
+    _camPending = [self closeCameraAt:stop done:^(BOOL ok) {
+        if (self->_camGaveUp) {
+            // Too late: the recording was already delivered without the camera.
+            [[NSFileManager defaultManager] removeItemAtURL:self.camWriter.outputURL error:nil];
             return;
         }
+        if (!ok) [[NSFileManager defaultManager] removeItemAtURL:self.camWriter.outputURL error:nil];
+        self->_camPending = NO;
+        self->_camOK = ok;
+        [self deliverAt:stop];
+    }];
+    [self.writer finishWritingWithCompletionHandler:^{
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self writeMetaEnd:stop];
-            reel_post([NSString stringWithFormat:@"rec-done %@", self.dir]);
+            self->_screenClosed = YES;
+            if (self->_camPending) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(CAMERA_GRACE * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (!self->_camPending || self->_delivered) return;
+                    [self abandonCamera];
+                    [self deliverAt:stop];
+                });
+            }
+            [self deliverAt:stop];
         });
     }];
+}
+
+// Main thread. Posts the end of the recording exactly once: rec-error when screen.mov failed
+// (without waiting for the camera), else rec-done when the camera is finished or dropped.
+- (void)deliverAt:(double)stop {
+    if (_delivered || !_screenClosed) return;
+    BOOL screenOK = self.writer.status == AVAssetWriterStatusCompleted;
+    if (screenOK && _camPending) return;
+    _delivered = YES;
+    if (!screenOK) {
+        reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
+        return;
+    }
+    [self writeMetaEnd:stop];
+    reel_post([NSString stringWithFormat:@"rec-done %@", self.dir]);
 }
 
 - (void)writeMetaEnd:(double)stop {
@@ -736,6 +956,9 @@ static ReelRecorder *g_rec;
         @"mode": self.mode ?: @"display", @"source_name": self.sourceName ?: @"", @"source_bundle": self.sourceBundle ?: @"",
         @"has_system_audio": (self.systemIn != nil && _gotSystem) ? @YES : @NO, @"has_mic": (self.micIn != nil && _gotMic) ? @YES : @NO,
         @"created": self.created ?: @"", @"cursors": self.cursors.list ?: @[],
+        // camera.mov shares screen.mov's timeline and is not mirrored.
+        @"has_camera": _camOK ? @YES : @NO, @"camera_w": @(_camOK ? _camW : 0), @"camera_h": @(_camOK ? _camH : 0),
+        @"camera_name": _camOK ? (self.cameraName ?: @"") : @"",
     };
     NSData *d = [NSJSONSerialization dataWithJSONObject:meta options:NSJSONWritingPrettyPrinted error:nil];
     [d writeToFile:[self.dir stringByAppendingPathComponent:@"meta.json"] atomically:YES];
@@ -764,7 +987,11 @@ static uint64_t g_start_token;
 // Starts recording. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
 //    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
-//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "..."}
+//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "...",
+//    "camera": "ID"}
+// "camera" (an id from `reel_cameras_json`, or "default") also records that camera into
+// camera.mov, on screen.mov's timeline; absent or "" records no camera. A camera that cannot
+// be used posts `camera-error MESSAGE` and the recording goes on without it.
 // Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
 // `rec-error MESSAGE`.
 uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
@@ -781,8 +1008,13 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.wantMic = [cfg[@"mic"] boolValue];
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
+    id camera = cfg[@"camera"];
+    if ([camera isKindOfClass:[NSString class]] && [camera length]) rec.cameraID = camera;
     [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
     g_rec = rec;
+    // Start the camera now: it takes about a second to deliver frames, and frames before the
+    // first screen frame are dropped anyway.
+    [rec attachCamera];
     uint64_t start_token = ++g_start_token;
     // If the source query or stream start never answers, fail cleanly.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

@@ -47,6 +47,11 @@ pub struct Meta {
     pub source_bundle: str = ""
     pub has_system_audio: bool = false
     pub has_mic: bool = false
+    /// The presenter's camera, in `camera.mov` on the same timeline (its size and name).
+    pub has_camera: bool = false
+    pub camera_w: u64 = 0
+    pub camera_h: u64 = 0
+    pub camera_name: str = ""
     /// Local time the recording started, "YYYY-MM-DD HH:MM:SS".
     pub created: str = ""
     pub cursors: Vec<CursorImage> = []

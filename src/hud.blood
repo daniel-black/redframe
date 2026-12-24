@@ -23,7 +23,15 @@ pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         let t = v.style(ui.Style { font: reel.theme.digits(15.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
         // Paused shows as an amber, steady dot and a Resume button; the time stays readable.
         let label = if saving { "Saving…" } else if live { reel.theme.clock(s.elapsed, false) } else { "Starting…" }
-        v.text_box("time", label, .Fill, .Hug, t)
+        // The microphone meter sits right after the time.
+        let level = reel.audio.hud_level(s)
+        if level >= 0.0 && !saving {
+            v.text_box("time", label, .Hug, .Hug, t)
+            reel.audio.meter(mut v, "meter", level, reel.audio.HUD_BARS)
+            v.spacer("sp", .Fill, .Fixed(1.0))
+        } else {
+            v.text_box("time", label, .Fill, .Hug, t)
+        }
         if !saving {
             reel.widgets.icon_button(mut v, "pause", if s.paused { "play.fill" } else { "pause.fill" }, 30.0, s.paused, !live, .TogglePause)
             if s.discard_armed_until > 0.0 {

@@ -118,7 +118,8 @@ priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
-priv fn option_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, move msg: reel.app.Msg) {
+/// `level` >= 0 shows a level meter before the switch.
+priv fn option_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, level: f64, move msg: reel.app.Msg) {
     let ic = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
     let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
     v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
@@ -127,6 +128,7 @@ priv fn option_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: s
         }
         v.text("l", label, lab)
         v.spacer("sp", .Fill, .Fixed(1.0))
+        if level >= 0.0 { reel.audio.meter(mut v, "meter", level, reel.audio.HOME_BARS) }
         reel.widgets.toggle(mut v, "t", on, move msg)
     }
 }
@@ -163,8 +165,8 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.col("src", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v => sources(s, mut v) }
         reel.widgets.divider(mut v, "div")
         v.col("opts", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
-            option_row(mut v, "sys", "speaker.wave.2", "System audio", s.system_audio, .ToggleSystem)
-            option_row(mut v, "mic", "mic", "Microphone", s.mic, .ToggleMic)
+            option_row(mut v, "sys", "speaker.wave.2", "System audio", s.system_audio, -1.0, .ToggleSystem)
+            option_row(mut v, "mic", "mic", "Microphone", s.mic, reel.audio.home_level(s), .ToggleMic)
             let g1 = reel.widgets.row_open(mut v, "cd", "Countdown")
                 let labels: Vec<str> = ["Off", "3 s", "5 s"]
                 reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })

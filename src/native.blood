@@ -80,6 +80,11 @@ pub extern service NativeSys {
     fn pin(path: [u8]) -> u64 = "reel_pin"
     fn copy_file(path: [u8]) -> u64 = "reel_copy_file"
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) = "reel_copy_text"
+
+    // Audio feedback (native/audio.m)
+    fn mic_level() -> f64 = "reel_mic_level"
+    fn mic_monitor(on: u64) -> u64 = "reel_mic_monitor"
+    fn waveform(dir: [u8]) = "reel_waveform"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -144,6 +149,12 @@ pub service Native {
     fn pin(path: [u8]) -> u64
     fn copy_file(path: [u8]) -> u64
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64)
+    /// The microphone level for the meter, 0..1 (about -60..0 dBFS).
+    fn mic_level() -> f64
+    /// Starts or stops the microphone monitor for Home's meter. Returns 1 while it runs.
+    fn mic_monitor(on: u64) -> u64
+    /// Makes (or finds) the recording's waveform cache; posts `waveform DIR`.
+    fn waveform(dir: [u8])
 }
 
 /// Forwards every call to the native code.
@@ -208,6 +219,9 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn pin(path: [u8]) -> u64 { NativeSys.pin(path) }
     fn copy_file(path: [u8]) -> u64 { NativeSys.copy_file(path) }
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) { NativeSys.copy_text(path, x, y, w, h) }
+    fn mic_level() -> f64 { NativeSys.mic_level() }
+    fn mic_monitor(on: u64) -> u64 { NativeSys.mic_monitor(on) }
+    fn waveform(dir: [u8]) { NativeSys.waveform(dir) }
 }
 
 /// Reads one pending native event line, or none.

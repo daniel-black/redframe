@@ -106,6 +106,7 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `main.blood` | The runner loop: windows, timers, the preview and thumbnail bindings. |
 | `src/app.blood` | State, messages and the update function. |
 | `src/home.blood`, `src/editor.blood`, `src/inspector.blood`, `src/tracks.blood`, `src/hud.blood` | Views. |
+| `src/audio.blood` | Microphone meters, the Home monitor rules, waveform loading and bucketing. |
 | `src/rec.blood`, `src/timeline.blood`, `src/cursor.blood`, `src/camera.blood`, `src/project.blood`, `src/plan.blood` | Core algorithms (unit tested). |
 | `src/store.blood` | Library, recording and project files. |
 | `src/settings.blood` | Settings and the Settings window. |
@@ -116,9 +117,10 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `native/render.m` | Compositor, preview player, export, thumbnails. |
 | `native/menubar.m` | Menu bar item, Settings helpers (folder picker, login item), Trash with undo, screen frames. |
 | `native/pin.m` | Dragging out of the screenshot panel, pinned screenshots, copying files. |
+| `native/audio.m` | The microphone level meter, the Home microphone monitor, waveform peaks. |
 
 A recording folder holds `screen.mov` (HEVC, captured without the cursor), `events.tsv` (pointer,
-click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `project.json` and
-`thumb.jpg`.
+click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `project.json`,
+`thumb.jpg` and `waveform.bin` (cached audio peaks for the timeline, made on first open).
 
 Run the tests with `blood test src/`.

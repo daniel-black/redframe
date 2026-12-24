@@ -73,6 +73,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     if s.shot_dir.len() > 0 { sh.every("shot", std.time.millis(500), .ShotTick) }
     if s.trash_until > 0.0 || s.copied_until > 0.0 { sh.every("toast", std.time.millis(250), .ToastTick) }
     if s.quit_at > 0.0 { sh.every("quit", std.time.millis(500), .QuitTick) }
+    // Home's microphone meter, while the monitor runs.
+    if s.mic_monitor == reel.audio.MON_ON { sh.every("meter", std.time.millis(reel.audio.METER_MS), .MeterTick) }
     if fd >= 0 { sh.fd(fd, .Wake) }
     // Tick only while something moves; an idle window costs nothing.
     if s.needs_tick() {
@@ -104,6 +106,8 @@ pub fn main() -> u8 {
         let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
         let preview_slot = ui.ExternalSlot.new(PREVIEW_SLOT) ?? ui.ExternalSlot { raw: 1u32 }
         while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => reel.app.on(mut st, move m, mut c) }) {
+            // Home's microphone meter: the monitor runs only while Home shows the switch on.
+            reel.audio.sync_monitor(mut s, r.is_open(.Home))
             // The menu bar item turns red while recording.
             reel.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
             // With no Bloodshot window open, Bloodshot lives in the menu bar only (no Dock icon).

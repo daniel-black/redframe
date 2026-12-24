@@ -257,6 +257,9 @@ pub struct State {
     pub settings_note: str = ""
     /// True while Reel has no Dock icon (no Reel window is open; the menu bar item remains).
     pub accessory: bool = false
+    /// The screen frames (x, y, w, h) for the recording controls and the screenshot panel.
+    pub hud_screen: Vec<f64> = []
+    pub shot_screen: Vec<f64> = []
     /// Discarding a recording takes a second click before this time.
     pub discard_armed_until: f64 = 0.0
     /// The still editor shows the whole image with the crop box.
@@ -341,6 +344,22 @@ priv fn sort_spans(mut v: Vec<reel.timeline.Span>) {
 priv fn say(mut s: State, text: str) needs { reel.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 3.5
+}
+
+/// A screen's visible frame: display id 0 is the screen under the pointer.
+priv fn screen_frame(display_id: u64) -> Vec<f64> needs { reel.native.Native } {
+    let out: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+    reel.native.Native.screen_frame(display_id, mut out)
+    if out[2] > 0.0 { out } else { [] }
+}
+
+/// The screen being recorded: the chosen display, or the one under the pointer (where the
+/// window or area was just picked).
+priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
+    if s.mode == 0 {
+        if s.sources.displays.get_view(s.display) is .Some(d) { return screen_frame(d.id) }
+    }
+    screen_frame(0)
 }
 
 /// Saves the settings; a failure shows in the Settings window.
@@ -676,6 +695,7 @@ priv fn start_countdown(mut s: State) needs { reel.native.Native } {
         start_capture(mut s)
         return
     }
+    s.hud_screen = capture_screen(s)
     s.phase = .Countdown
     s.count_end = now() + secs.to_f64()
     s.count_left = secs
@@ -701,6 +721,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
         s.phase = .Idle
         return
     }
+    s.hud_screen = capture_screen(s)
     s.phase = .Starting
     s.elapsed = 0.0
     reel.native.Native.hotkey(1)
@@ -1153,6 +1174,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             if !copy_still_dir(s, arg) { s.error = "Reel could not copy the screenshot." }
         }
         if s.settings.show_panel {
+            s.shot_screen = screen_frame(0)
             s.shot_dir = arg.clone()
             s.shot_until = now() + SHOT_SECS
             s.shot_thumb_dirty = true

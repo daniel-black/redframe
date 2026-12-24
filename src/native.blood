@@ -68,6 +68,7 @@ pub extern service NativeSys {
     fn menubar_recording(on: u64) = "reel_menubar_recording"
     fn choose_folder(start: [u8]) = "reel_choose_folder"
     fn login_item(set: u64) -> u64 = "reel_login_item"
+    fn screen_frame(display_id: u64, mut out: [f64]) = "reel_screen_frame"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -122,6 +123,7 @@ pub service Native {
     fn menubar_recording(on: u64)
     fn choose_folder(start: [u8])
     fn login_item(set: u64) -> u64
+    fn screen_frame(display_id: u64, mut out: [f64])
 }
 
 /// Forwards every call to the native code.
@@ -176,6 +178,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn menubar_recording(on: u64) { NativeSys.menubar_recording(on) }
     fn choose_folder(start: [u8]) { NativeSys.choose_folder(start) }
     fn login_item(set: u64) -> u64 { NativeSys.login_item(set) }
+    fn screen_frame(display_id: u64, mut out: [f64]) { NativeSys.screen_frame(display_id, mut out) }
 }
 
 /// Reads one pending native event line, or none.

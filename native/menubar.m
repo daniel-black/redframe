@@ -141,3 +141,27 @@ uint64_t reel_login_item(uint64_t set) {
         default: return 0;
     }
 }
+
+// The visible frame (x, y, w, h in the coordinates reel_main_screen uses) of a screen:
+// display_id 0 is the screen under the pointer, else the screen of that CGDirectDisplayID.
+void reel_screen_frame(uint64_t display_id, double *out, size_t n) {
+    if (n < 4) return;
+    NSScreen *pick = nil;
+    if (display_id) {
+        for (NSScreen *s in [NSScreen screens]) {
+            if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == (uint32_t)display_id) { pick = s; break; }
+        }
+    } else {
+        NSPoint m = [NSEvent mouseLocation];
+        for (NSScreen *s in [NSScreen screens]) {
+            if (NSPointInRect(m, s.frame)) { pick = s; break; }
+        }
+    }
+    if (!pick) pick = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
+    if (!pick) return;
+    NSRect v = pick.visibleFrame;
+    out[0] = v.origin.x;
+    out[1] = v.origin.y;
+    out[2] = v.size.width;
+    out[3] = v.size.height;
+}

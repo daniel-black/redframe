@@ -227,6 +227,14 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn choose_folder(start: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("choose_folder") })
     }
+    fn screen_frame(display_id: u64, mut out: [f64]) {
+        if out.len() >= 4 {
+            out[0] = 0.0
+            out[1] = 0.0
+            out[2] = 1440.0
+            out[3] = 900.0
+        }
+    }
     fn login_item(set: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("login_item ${set}") })
         if set == 1 { 1 } else { 0 }

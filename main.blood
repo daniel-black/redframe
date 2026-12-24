@@ -28,10 +28,17 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         })
         sh.on_close(.SettingsClosed)
     }
-    let vx = s.screen[0].to_f32()
-    let vy = s.screen[1].to_f32()
-    let vw = s.screen[2].to_f32()
-    let vh = s.screen[3].to_f32()
+    // The controls go on the recorded screen, the panel on the screen of the screenshot.
+    let hs = if s.hud_screen.len() == 4 { s.hud_screen.clone() } else { s.screen.clone() }
+    let vx = hs[0].to_f32()
+    let vy = hs[1].to_f32()
+    let vw = hs[2].to_f32()
+    let vh = hs[3].to_f32()
+    let ps = if s.shot_screen.len() == 4 { s.shot_screen.clone() } else { s.screen.clone() }
+    let px = ps[0].to_f32()
+    let py = ps[1].to_f32()
+    let pw = ps[2].to_f32()
+    let ph = ps[3].to_f32()
     if s.phase == .Starting || s.phase == .Recording || s.phase == .Saving {
         sh.window_with(.Hud, "Reel Recording", ui.app.WindowSpec {
             kind: .FloatingPanel {
@@ -53,11 +60,11 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         })
     }
     if s.shot_dir.len() > 0 && !recording {
-        // The quick-actions panel sits in the bottom-right corner of the main display.
+        // The quick-actions panel sits in the bottom-right corner of the screen it captured.
         sh.window_with(.Shot, "Reel Screenshot", ui.app.WindowSpec {
             kind: .FloatingPanel {
                 size: ui.app.Size { w: reel.hud.SHOT_W, h: reel.hud.SHOT_H }
-                origin: .Some(ui.app.Point { x: vx + vw - reel.hud.SHOT_W - 20.0, y: vy + vh - reel.hud.SHOT_H - 20.0 })
+                origin: .Some(ui.app.Point { x: px + pw - reel.hud.SHOT_W - 20.0, y: py + ph - reel.hud.SHOT_H - 20.0 })
                 focus: .NonActivating
             }
             screen_share_private: true

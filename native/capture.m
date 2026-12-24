@@ -963,8 +963,11 @@ void reel_open_file(const uint8_t *p, size_t n) {
 
 // Moves a file or folder to the Trash. Returns 1 on success.
 uint64_t reel_trash(const uint8_t *p, size_t n) {
-    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
-    return [[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:nil] ? 1 : 0;
+    NSString *path = reel_str(p, n);
+    NSURL *url = [NSURL fileURLWithPath:path];
+    uint64_t ok = [[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:nil] ? 1 : 0;
+    if (ok) reel_thumbs_forget_prefix(path);
+    return ok;
 }
 
 // Brings Reel to the front.

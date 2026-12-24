@@ -1,0 +1,884 @@
+// Screen recording: permissions, the list of displays and windows, ScreenCaptureKit capture
+// into a HEVC movie with optional system audio and microphone tracks, the input sampler that
+// logs pointer moves, clicks, key presses and cursor shapes, the area picker and the global
+// stop shortcut.
+//
+// The video is captured without the cursor. Reel draws the cursor itself from `events.tsv`,
+// so it can smooth it, enlarge it and add click effects.
+#if !__has_feature(objc_arc)
+#error "Reel's native code requires ARC"
+#endif
+#import "reel.h"
+#import <AVFoundation/AVFoundation.h>
+#import <Carbon/Carbon.h>
+#import <Cocoa/Cocoa.h>
+#import <CoreMedia/CoreMedia.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#include <mach/mach_time.h>
+#include <stdatomic.h>
+
+// ---------------------------------------------------------------------------------------------
+// Permissions
+// ---------------------------------------------------------------------------------------------
+
+// 1 when Reel may record the screen. With `request`, asks macOS (once) and returns the result.
+uint64_t reel_screen_access(uint64_t request) {
+    if (CGPreflightScreenCaptureAccess()) return 1;
+    if (request) return CGRequestScreenCaptureAccess() ? 1 : 0;
+    return 0;
+}
+
+// Microphone permission: 0 not asked yet, 1 denied, 2 allowed. With `request` and not asked
+// yet, shows the prompt and posts `mic-access 0|1` when the user answers.
+uint64_t reel_mic_access(uint64_t request) {
+    AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (st == AVAuthorizationStatusAuthorized) return 2;
+    if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) return 1;
+    if (request) {
+        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
+            reel_post([NSString stringWithFormat:@"mic-access %d", granted ? 1 : 0]);
+        }];
+    }
+    return 0;
+}
+
+// Opens a Privacy & Security pane: 0 screen recording, 1 microphone.
+void reel_open_privacy(uint64_t which) {
+    NSString *pane = which == 1 ? @"Privacy_Microphone" : @"Privacy_ScreenCapture";
+    NSString *s = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane];
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:s]];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sources
+// ---------------------------------------------------------------------------------------------
+
+static NSString *g_sources_json = @"{\"displays\":[],\"windows\":[]}";
+static NSDictionary<NSNumber *, NSString *> *g_screen_names;
+
+static double primary_height(void) {
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    return screens.count ? screens[0].frame.size.height : 0;
+}
+
+static CGDirectDisplayID screen_id(NSScreen *s) {
+    return (CGDirectDisplayID)[s.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+}
+
+static double scale_for_display(CGDirectDisplayID did) {
+    for (NSScreen *s in [NSScreen screens]) {
+        if (screen_id(s) == did) return s.backingScaleFactor;
+    }
+    return 2.0;
+}
+
+static NSSet<NSString *> *ignored_apps(void) {
+    static NSSet *set;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        set = [NSSet setWithArray:@[@"com.apple.dock", @"com.apple.WindowManager", @"com.apple.controlcenter",
+            @"com.apple.notificationcenterui", @"com.apple.Spotlight", @"com.apple.systemuiserver",
+            @"com.apple.wallpaper.agent", @"com.apple.screencaptureui", @"com.apple.TextInputMenuAgent"]];
+    });
+    return set;
+}
+
+// Starts fetching displays and windows. Posts `sources` when `reel_sources_json` is ready, or
+// `sources-error MESSAGE`.
+void reel_sources_refresh(void) {
+    // Screen names come from AppKit on this (main) thread.
+    NSMutableDictionary *names = [NSMutableDictionary dictionary];
+    for (NSScreen *s in [NSScreen screens]) names[@(screen_id(s))] = s.localizedName ?: @"Display";
+    g_screen_names = names;
+    pid_t me = getpid();
+    [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
+        completionHandler:^(SCShareableContent *content, NSError *error) {
+        if (error || !content) {
+            reel_post([NSString stringWithFormat:@"sources-error %@", error.localizedDescription ?: @"unknown"]);
+            return;
+        }
+        NSMutableArray *displays = [NSMutableArray array];
+        for (SCDisplay *d in content.displays) {
+            [displays addObject:@{
+                @"id": @(d.displayID), @"name": g_screen_names[@(d.displayID)] ?: @"Display",
+                @"x": @(d.frame.origin.x), @"y": @(d.frame.origin.y),
+                @"w": @(d.frame.size.width), @"h": @(d.frame.size.height),
+                @"scale": @(scale_for_display(d.displayID)),
+            }];
+        }
+        NSMutableArray *windows = [NSMutableArray array];
+        for (SCWindow *w in content.windows) {
+            SCRunningApplication *app = w.owningApplication;
+            if (!app || app.processID == me || w.windowLayer != 0 || !w.isOnScreen) continue;
+            if ([ignored_apps() containsObject:app.bundleIdentifier ?: @""]) continue;
+            if (w.frame.size.width < 120 || w.frame.size.height < 80) continue;
+            NSString *title = w.title ?: @"";
+            NSString *appName = app.applicationName ?: @"";
+            if (title.length == 0 && appName.length == 0) continue;
+            [windows addObject:@{
+                @"id": @(w.windowID), @"app": appName, @"title": title,
+                @"x": @(w.frame.origin.x), @"y": @(w.frame.origin.y),
+                @"w": @(w.frame.size.width), @"h": @(w.frame.size.height),
+            }];
+        }
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"displays": displays, @"windows": windows} options:0 error:nil];
+        NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (json) g_sources_json = json;
+            reel_post(@"sources");
+        });
+    }];
+}
+
+// The latest source list as JSON. Returns the full length (call again with a bigger buffer if
+// it exceeds `cap`).
+uint64_t reel_sources_json(uint8_t *buf, size_t cap) { return reel_copy_out(g_sources_json, buf, cap); }
+
+// ---------------------------------------------------------------------------------------------
+// Cursor shapes
+// ---------------------------------------------------------------------------------------------
+
+// Cursor images are saved this many times larger than their point size, so the enlarged cursor
+// stays sharp.
+static const double CURSOR_RES = 4.0;
+
+typedef struct {
+    double w, h, hx, hy;
+} CursorInfo;
+
+@interface ReelCursorBook : NSObject
+@property(nonatomic, copy) NSString *dir;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *ids;
+@property(nonatomic, strong) NSMutableArray<NSDictionary *> *list;
+@end
+
+@implementation ReelCursorBook
+- (instancetype)initWithDir:(NSString *)dir {
+    if ((self = [super init])) {
+        _dir = [dir copy];
+        _ids = [NSMutableDictionary dictionary];
+        _list = [NSMutableArray array];
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    return self;
+}
+
+// A key that tells cursor shapes apart: size, hot spot and a small rendering of the image.
+static NSString *cursor_key(NSCursor *c) {
+    NSImage *img = c.image;
+    NSSize sz = img.size;
+    NSPoint hs = c.hotSpot;
+    uint8_t px[16 * 16 * 4] = {0};
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, 16, 16, 8, 64, cs, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    uint64_t h = 1469598103934665603ULL;
+    if (ctx) {
+        NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = g;
+        [img drawInRect:NSMakeRect(0, 0, 16, 16) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
+        CGContextRelease(ctx);
+        for (size_t i = 0; i < sizeof px; i++) { h ^= (uint64_t)(px[i] >> 4); h *= 1099511628211ULL; }
+    }
+    return [NSString stringWithFormat:@"%.1fx%.1f@%.1f,%.1f#%llx", sz.width, sz.height, hs.x, hs.y, h];
+}
+
+// The id of `c`, saving its image the first time it is seen. Main thread only.
+- (uint32_t)idFor:(NSCursor *)c {
+    if (!c || !c.image) return 0;
+    NSString *key = cursor_key(c);
+    NSNumber *known = self.ids[key];
+    if (known) return known.unsignedIntValue;
+    uint32_t cid = (uint32_t)self.list.count + 1;
+    NSSize sz = c.image.size;
+    NSInteger pw = (NSInteger)ceil(sz.width * CURSOR_RES), ph = (NSInteger)ceil(sz.height * CURSOR_RES);
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:pw pixelsHigh:ph
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:0 bitsPerPixel:0];
+    NSString *file = [NSString stringWithFormat:@"%u.png", cid];
+    if (rep) {
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        [[NSColor clearColor] set];
+        NSRectFill(NSMakeRect(0, 0, pw, ph));
+        [c.image drawInRect:NSMakeRect(0, 0, pw, ph) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        [png writeToFile:[self.dir stringByAppendingPathComponent:file] atomically:YES];
+    }
+    self.ids[key] = @(cid);
+    [self.list addObject:@{@"id": @(cid), @"file": file, @"w": @(sz.width), @"h": @(sz.height),
+        @"hot_x": @(c.hotSpot.x), @"hot_y": @(c.hotSpot.y)}];
+    return cid;
+}
+@end
+
+// ---------------------------------------------------------------------------------------------
+// The recorder
+// ---------------------------------------------------------------------------------------------
+
+static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
+
+@interface ReelRecorder : NSObject <SCStreamOutput, SCStreamDelegate>
+@property(nonatomic, copy) NSString *dir;
+@property(nonatomic, copy) NSString *mode;
+@property(nonatomic, copy) NSString *sourceName;
+@property(nonatomic) BOOL wantMic, wantSystem;
+@property(nonatomic) int fps;
+@property(nonatomic) CGRect region;      // Global points, top-left origin.
+@property(nonatomic) CGWindowID windowID; // For window mode: the region follows the window.
+@property(nonatomic) double scale;
+@property(nonatomic) size_t pixelW, pixelH;
+@property(nonatomic, strong) SCStream *stream;
+@property(nonatomic, strong) AVAssetWriter *writer;
+@property(nonatomic, strong) AVAssetWriterInput *videoIn, *systemIn, *micIn;
+@property(nonatomic, strong) dispatch_queue_t videoQ, audioQ, sampleQ;
+@property(nonatomic, strong) dispatch_source_t sampler, cursorTimer;
+@property(nonatomic, strong) ReelCursorBook *cursors;
+@property(nonatomic, copy) NSString *created;
+@end
+
+@implementation ReelRecorder {
+    FILE *_events;
+    _Atomic(bool) _started;
+    _Atomic(bool) _stopping;
+    double _t0;
+    double _lastVideo;
+    _Atomic(uint32_t) _cursorID;
+    // Sampler state (sample queue only).
+    double _lastX, _lastY, _lastBeat, _lastKeyAgo;
+    uint32_t _lastCursor;
+    bool _down[3];
+    uint32_t _downCount[3];
+    double _lastRegionPoll;
+    BOOL _gotSystem, _gotMic;
+}
+
+- (void)fail:(NSString *)msg {
+    reel_post([NSString stringWithFormat:@"rec-error %@", msg]);
+}
+
+- (BOOL)setupWriterError:(NSString **)err {
+    NSURL *url = [NSURL fileURLWithPath:[self.dir stringByAppendingPathComponent:@"screen.mov"]];
+    [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    NSError *e = nil;
+    self.writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeQuickTimeMovie error:&e];
+    if (!self.writer) { *err = e.localizedDescription ?: @"cannot create the movie file"; return NO; }
+    double bits = (double)self.pixelW * (double)self.pixelH * self.fps * 0.11;
+    if (bits < 8e6) bits = 8e6;
+    if (bits > 80e6) bits = 80e6;
+    NSDictionary *video = @{
+        AVVideoCodecKey: AVVideoCodecTypeHEVC,
+        AVVideoWidthKey: @(self.pixelW),
+        AVVideoHeightKey: @(self.pixelH),
+        AVVideoColorPropertiesKey: @{
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        },
+        AVVideoCompressionPropertiesKey: @{
+            AVVideoAverageBitRateKey: @(bits),
+            AVVideoExpectedSourceFrameRateKey: @(self.fps),
+            AVVideoMaxKeyFrameIntervalKey: @(self.fps),
+            AVVideoAllowFrameReorderingKey: @NO,
+        },
+    };
+    self.videoIn = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:video];
+    self.videoIn.expectsMediaDataInRealTime = YES;
+    if (![self.writer canAddInput:self.videoIn]) { *err = @"the video encoder is not available"; return NO; }
+    [self.writer addInput:self.videoIn];
+    AudioChannelLayout stereo = {0};
+    stereo.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo;
+    NSDictionary *aac = @{
+        AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2,
+        AVChannelLayoutKey: [NSData dataWithBytes:&stereo length:sizeof stereo], AVEncoderBitRateKey: @192000,
+    };
+    if (self.wantSystem) {
+        self.systemIn = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:aac];
+        self.systemIn.expectsMediaDataInRealTime = YES;
+        if ([self.writer canAddInput:self.systemIn]) [self.writer addInput:self.systemIn]; else self.systemIn = nil;
+    }
+    if (self.wantMic) {
+        AudioChannelLayout mono = {0};
+        mono.mChannelLayoutTag = kAudioChannelLayoutTag_Mono;
+        NSDictionary *micAac = @{
+            AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1,
+            AVChannelLayoutKey: [NSData dataWithBytes:&mono length:sizeof mono], AVEncoderBitRateKey: @128000,
+        };
+        self.micIn = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:micAac];
+        self.micIn.expectsMediaDataInRealTime = YES;
+        if ([self.writer canAddInput:self.micIn]) [self.writer addInput:self.micIn]; else self.micIn = nil;
+    }
+    return YES;
+}
+
+- (void)startWithFilter:(SCContentFilter *)filter config:(SCStreamConfiguration *)cfg {
+    NSString *err = nil;
+    if (![self setupWriterError:&err]) { [self fail:err]; return; }
+    NSString *events = [self.dir stringByAppendingPathComponent:@"events.tsv"];
+    _events = fopen(events.fileSystemRepresentation, "w");
+    if (!_events) { [self fail:@"cannot write the events file"]; return; }
+    setvbuf(_events, NULL, _IOFBF, 1 << 16);
+    self.cursors = [[ReelCursorBook alloc] initWithDir:[self.dir stringByAppendingPathComponent:@"cursors"]];
+    self.videoQ = dispatch_queue_create("reel.video", DISPATCH_QUEUE_SERIAL);
+    self.audioQ = dispatch_queue_create("reel.audio", DISPATCH_QUEUE_SERIAL);
+    self.sampleQ = dispatch_queue_create("reel.sample", DISPATCH_QUEUE_SERIAL);
+    self.stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:self];
+    NSError *e = nil;
+    if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQ error:&e]) {
+        [self fail:e.localizedDescription ?: @"cannot capture the screen"];
+        return;
+    }
+    if (self.systemIn) [self.stream addStreamOutput:self type:SCStreamOutputTypeAudio sampleHandlerQueue:self.audioQ error:nil];
+    if (self.micIn) {
+        if (@available(macOS 15.0, *)) {
+            [self.stream addStreamOutput:self type:SCStreamOutputTypeMicrophone sampleHandlerQueue:self.audioQ error:nil];
+        }
+    }
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+    self.created = [f stringFromDate:[NSDate date]];
+    [self startSampling];
+    [self.stream startCaptureWithCompletionHandler:^(NSError *error) {
+        if (error) {
+            [self stopSampling];
+            [self fail:error.localizedDescription ?: @"capture did not start"];
+        }
+    }];
+}
+
+// MARK: Input sampling
+
+- (void)startSampling {
+    _lastX = _lastY = -1e9;
+    _lastBeat = 0;
+    _lastKeyAgo = 1e9;
+    _lastCursor = UINT32_MAX;
+    for (int b = 0; b < 3; b++) {
+        _down[b] = false;
+        _downCount[b] = CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState,
+            b == 0 ? kCGEventLeftMouseDown : b == 1 ? kCGEventRightMouseDown : kCGEventOtherMouseDown);
+    }
+    // Cursor shapes come from AppKit on the main thread.
+    self.cursorTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(self.cursorTimer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 30, NSEC_PER_MSEC);
+    __weak ReelRecorder *weak = self;
+    dispatch_source_set_event_handler(self.cursorTimer, ^{
+        ReelRecorder *s = weak;
+        if (!s) return;
+        NSCursor *c = [NSCursor currentSystemCursor];
+        atomic_store(&s->_cursorID, [s.cursors idFor:c]);
+    });
+    dispatch_resume(self.cursorTimer);
+    self.sampler = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self.sampleQ);
+    dispatch_source_set_timer(self.sampler, DISPATCH_TIME_NOW, NSEC_PER_SEC / 120, NSEC_PER_MSEC / 2);
+    dispatch_source_set_event_handler(self.sampler, ^{ [weak sample]; });
+    dispatch_resume(self.sampler);
+}
+
+- (void)stopSampling {
+    if (self.sampler) { dispatch_source_cancel(self.sampler); self.sampler = nil; }
+    if (self.cursorTimer) { dispatch_source_cancel(self.cursorTimer); self.cursorTimer = nil; }
+    // Let a running sample finish before the file closes.
+    if (self.sampleQ) dispatch_sync(self.sampleQ, ^{});
+}
+
+- (void)followWindow:(double)now {
+    if (self.windowID == 0 || now - _lastRegionPoll < 0.1) return;
+    _lastRegionPoll = now;
+    CFArrayRef info = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, self.windowID);
+    if (!info) return;
+    if (CFArrayGetCount(info) > 0) {
+        NSDictionary *d = (__bridge NSDictionary *)CFArrayGetValueAtIndex(info, 0);
+        CGRect r;
+        if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &r)) self.region = r;
+    }
+    CFRelease(info);
+}
+
+- (void)sample {
+    if (!_events) return;
+    double now = host_seconds();
+    [self followWindow:now];
+    CGEventRef ev = CGEventCreate(NULL);
+    CGPoint p = ev ? CGEventGetLocation(ev) : CGPointZero;
+    if (ev) CFRelease(ev);
+    CGRect r = self.region;
+    double x = r.size.width > 0 ? (p.x - r.origin.x) / r.size.width : 0;
+    double y = r.size.height > 0 ? (p.y - r.origin.y) / r.size.height : 0;
+    uint32_t cid = atomic_load(&_cursorID);
+    bool moved = fabs(x - _lastX) > 1e-5 || fabs(y - _lastY) > 1e-5;
+    if (moved || cid != _lastCursor || now - _lastBeat > 0.5) {
+        fprintf(_events, "m %.6f %.6f %.6f %u\n", now, x, y, cid);
+        _lastX = x;
+        _lastY = y;
+        _lastCursor = cid;
+        _lastBeat = now;
+    }
+    for (int b = 0; b < 3; b++) {
+        CGMouseButton mb = b == 0 ? kCGMouseButtonLeft : b == 1 ? kCGMouseButtonRight : kCGMouseButtonCenter;
+        CGEventType downType = b == 0 ? kCGEventLeftMouseDown : b == 1 ? kCGEventRightMouseDown : kCGEventOtherMouseDown;
+        bool isDown = CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, mb);
+        uint32_t count = CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState, downType);
+        bool newPress = count != _downCount[b];
+        _downCount[b] = count;
+        if (newPress && !_down[b] && !isDown) {
+            // A click shorter than one sample: log both edges.
+            fprintf(_events, "d %.6f %d %.6f %.6f\nu %.6f %d %.6f %.6f\n", now, b, x, y, now + 0.05, b, x, y);
+        } else if (isDown && (!_down[b] || newPress)) {
+            if (_down[b]) fprintf(_events, "u %.6f %d %.6f %.6f\n", now, b, x, y);
+            fprintf(_events, "d %.6f %d %.6f %.6f\n", now, b, x, y);
+        } else if (!isDown && _down[b]) {
+            fprintf(_events, "u %.6f %d %.6f %.6f\n", now, b, x, y);
+        }
+        _down[b] = isDown;
+    }
+    double ago = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGEventKeyDown);
+    if (ago < _lastKeyAgo - 1e-4 && ago < 0.05) fprintf(_events, "k %.6f\n", now - ago);
+    _lastKeyAgo = ago;
+}
+
+// MARK: Stream output
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sb ofType:(SCStreamOutputType)type {
+    if (atomic_load(&_stopping) || !CMSampleBufferIsValid(sb)) return;
+    if (type == SCStreamOutputTypeScreen) {
+        CFArrayRef att = CMSampleBufferGetSampleAttachmentsArray(sb, false);
+        if (!att || CFArrayGetCount(att) == 0) return;
+        NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(att, 0);
+        NSNumber *status = info[SCStreamFrameInfoStatus];
+        if (!status || status.integerValue != SCFrameStatusComplete) return;
+        CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
+        if (!atomic_load(&_started)) {
+            if (![self.writer startWriting]) {
+                [self fail:self.writer.error.localizedDescription ?: @"the movie writer did not start"];
+                atomic_store(&_stopping, true);
+                return;
+            }
+            [self.writer startSessionAtSourceTime:pts];
+            _t0 = CMTimeGetSeconds(pts);
+            atomic_store(&_started, true);
+            reel_post(@"rec-started");
+        }
+        if (self.videoIn.readyForMoreMediaData) {
+            [self.videoIn appendSampleBuffer:sb];
+            _lastVideo = CMTimeGetSeconds(pts);
+        }
+        return;
+    }
+    if (!atomic_load(&_started)) return;
+    if (CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) < _t0) return;
+    AVAssetWriterInput *input = nil;
+    if (type == SCStreamOutputTypeAudio) { input = self.systemIn; _gotSystem = YES; }
+    if (@available(macOS 15.0, *)) {
+        if (type == SCStreamOutputTypeMicrophone) { input = self.micIn; _gotMic = YES; }
+    }
+    if (input && input.readyForMoreMediaData) [input appendSampleBuffer:sb];
+}
+
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
+    if (atomic_load(&_stopping)) return;
+    [self fail:error.localizedDescription ?: @"capture stopped"];
+}
+
+// MARK: Stopping
+
+- (double)elapsed { return atomic_load(&_started) ? host_seconds() - _t0 : 0; }
+
+- (void)stopDiscarding:(BOOL)discard {
+    if (atomic_exchange(&_stopping, true) && !self.stream) return;
+    double end = host_seconds();
+    [self stopSampling];
+    SCStream *stream = self.stream;
+    self.stream = nil;
+    void (^finish)(void) = ^{
+        // Wait for in-flight frames before closing the inputs.
+        dispatch_sync(self.videoQ, ^{});
+        dispatch_sync(self.audioQ, ^{});
+        if (self->_events) { fclose(self->_events); self->_events = NULL; }
+        NSString *dir = self.dir;
+        if (discard || !atomic_load(&self->_started)) {
+            [self.writer cancelWriting];
+            [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
+            reel_post(discard ? @"rec-discarded" : @"rec-error The recording stopped before any frame arrived.");
+            return;
+        }
+        [self.videoIn markAsFinished];
+        [self.systemIn markAsFinished];
+        [self.micIn markAsFinished];
+        double stop = MAX(end, self->_lastVideo + 1.0 / self.fps);
+        [self.writer endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
+        [self.writer finishWritingWithCompletionHandler:^{
+            if (self.writer.status != AVAssetWriterStatusCompleted) {
+                reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self writeMetaEnd:stop];
+                reel_post([NSString stringWithFormat:@"rec-done %@", dir]);
+            });
+        }];
+    };
+    if (stream) {
+        [stream stopCaptureWithCompletionHandler:^(NSError *error) { finish(); }];
+    } else {
+        finish();
+    }
+}
+
+- (void)writeMetaEnd:(double)stop {
+    NSDictionary *meta = @{
+        @"version": @1, @"t0": @(_t0), @"duration": @(stop - _t0),
+        @"width": @(self.pixelW), @"height": @(self.pixelH), @"scale": @(self.scale), @"fps": @(self.fps),
+        @"mode": self.mode ?: @"display", @"source_name": self.sourceName ?: @"",
+        @"has_system_audio": @(self.systemIn != nil && _gotSystem), @"has_mic": @(self.micIn != nil && _gotMic),
+        @"created": self.created ?: @"", @"cursors": self.cursors.list ?: @[],
+    };
+    NSData *d = [NSJSONSerialization dataWithJSONObject:meta options:NSJSONWritingPrettyPrinted error:nil];
+    [d writeToFile:[self.dir stringByAppendingPathComponent:@"meta.json"] atomically:YES];
+    [self writeThumbnail];
+}
+
+// A small JPEG of the recording for the library.
+- (void)writeThumbnail {
+    AVURLAsset *asset = [AVURLAsset assetWithURL:[NSURL fileURLWithPath:[self.dir stringByAppendingPathComponent:@"screen.mov"]]];
+    AVAssetImageGenerator *gen = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+    gen.maximumSize = CGSizeMake(640, 640);
+    gen.appliesPreferredTrackTransform = YES;
+    NSString *path = [self.dir stringByAppendingPathComponent:@"thumb.jpg"];
+    [gen generateCGImageAsynchronouslyForTime:CMTimeMakeWithSeconds(0.5, 600) completionHandler:^(CGImageRef image, CMTime t, NSError *error) {
+        if (!image) return;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+        NSData *jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.8}];
+        [jpg writeToFile:path atomically:YES];
+        reel_post(@"thumb");
+    }];
+}
+@end
+
+static ReelRecorder *g_rec;
+
+// Starts recording. `config` is JSON:
+//   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
+//    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
+//    "mic": bool, "system_audio": bool, "source_name": "..."}
+// Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
+// `rec-error MESSAGE`.
+uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
+    if (g_rec) return 0;
+    NSData *data = [reel_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![cfg isKindOfClass:[NSDictionary class]]) return 0;
+    ReelRecorder *rec = [[ReelRecorder alloc] init];
+    rec.dir = cfg[@"dir"];
+    rec.mode = cfg[@"mode"] ?: @"display";
+    rec.sourceName = cfg[@"source_name"] ?: @"";
+    rec.fps = [cfg[@"fps"] intValue] ?: 60;
+    rec.wantMic = [cfg[@"mic"] boolValue];
+    rec.wantSystem = [cfg[@"system_audio"] boolValue];
+    [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
+    g_rec = rec;
+    CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
+    CGWindowID wantWindow = (CGWindowID)[cfg[@"window"] unsignedIntValue];
+    NSArray *rect = cfg[@"rect"];
+    pid_t me = getpid();
+    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+        completionHandler:^(SCShareableContent *content, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (g_rec != rec) return;
+            if (error || !content) {
+                g_rec = nil;
+                [rec fail:error.localizedDescription ?: @"Reel cannot see the screen. Check Screen Recording permission."];
+                return;
+            }
+            NSMutableArray *mine = [NSMutableArray array];
+            for (SCRunningApplication *a in content.applications) {
+                if (a.processID == me) [mine addObject:a];
+            }
+            SCContentFilter *filter = nil;
+            SCStreamConfiguration *sc = [[SCStreamConfiguration alloc] init];
+            CGRect region = CGRectZero;
+            double scale = 2.0;
+            if ([rec.mode isEqualToString:@"window"]) {
+                SCWindow *win = nil;
+                for (SCWindow *w in content.windows) if (w.windowID == wantWindow) win = w;
+                if (!win) { g_rec = nil; [rec fail:@"That window is gone. Pick another one."]; return; }
+                filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:win];
+                region = win.frame;
+                rec.windowID = win.windowID;
+            } else {
+                SCDisplay *disp = nil;
+                for (SCDisplay *d in content.displays) {
+                    if (d.displayID == wantDisplay) disp = d;
+                }
+                if (!disp && [rec.mode isEqualToString:@"area"] && rect.count == 4) {
+                    // The area's display: the one holding its center.
+                    CGPoint c = CGPointMake([rect[0] doubleValue] + [rect[2] doubleValue] / 2, [rect[1] doubleValue] + [rect[3] doubleValue] / 2);
+                    for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, c)) disp = d;
+                }
+                if (!disp) disp = content.displays.firstObject;
+                if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
+                filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
+                region = disp.frame;
+                if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {
+                    CGRect a = CGRectMake([rect[0] doubleValue], [rect[1] doubleValue], [rect[2] doubleValue], [rect[3] doubleValue]);
+                    a = CGRectIntersection(CGRectIntegral(a), disp.frame);
+                    if (a.size.width < 16 || a.size.height < 16) { g_rec = nil; [rec fail:@"The selected area is too small."]; return; }
+                    sc.sourceRect = CGRectMake(a.origin.x - disp.frame.origin.x, a.origin.y - disp.frame.origin.y, a.size.width, a.size.height);
+                    region = a;
+                }
+            }
+            scale = filter.pointPixelScale > 0 ? filter.pointPixelScale : 2.0;
+            size_t pw = (size_t)llround(region.size.width * scale) & ~(size_t)1;
+            size_t ph = (size_t)llround(region.size.height * scale) & ~(size_t)1;
+            rec.region = region;
+            rec.scale = scale;
+            rec.pixelW = pw;
+            rec.pixelH = ph;
+            sc.width = pw;
+            sc.height = ph;
+            sc.minimumFrameInterval = CMTimeMake(1, rec.fps);
+            sc.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+            sc.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+            sc.colorSpaceName = kCGColorSpaceSRGB;
+            sc.showsCursor = NO;
+            sc.queueDepth = 6;
+            sc.capturesAudio = rec.wantSystem;
+            sc.sampleRate = 48000;
+            sc.channelCount = 2;
+            sc.excludesCurrentProcessAudio = YES;
+            if (@available(macOS 15.0, *)) {
+                sc.captureMicrophone = rec.wantMic;
+            } else {
+                rec.wantMic = NO;
+            }
+            [rec startWithFilter:filter config:sc];
+        });
+    }];
+    return 1;
+}
+
+// Stops the recording. With `discard`, deletes it (posts `rec-discarded`).
+void reel_record_stop(uint64_t discard) {
+    ReelRecorder *rec = g_rec;
+    g_rec = nil;
+    [rec stopDiscarding:discard != 0];
+}
+
+double reel_record_elapsed(void) { return g_rec ? [g_rec elapsed] : 0; }
+
+// ---------------------------------------------------------------------------------------------
+// The global shortcut (Command-Shift-2) that stops a recording
+// ---------------------------------------------------------------------------------------------
+
+static EventHotKeyRef g_hotkey;
+static EventHandlerRef g_hotkey_handler;
+
+static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) {
+    (void)next; (void)ev; (void)ud;
+    reel_post(@"hotkey");
+    return noErr;
+}
+
+void reel_hotkey(uint64_t on) {
+    if (on && !g_hotkey) {
+        if (!g_hotkey_handler) {
+            EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
+            InstallApplicationEventHandler(&hotkey_pressed, 1, &spec, NULL, &g_hotkey_handler);
+        }
+        EventHotKeyID hid = {'REEL', 1};
+        RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_hotkey);
+    } else if (!on && g_hotkey) {
+        UnregisterEventHotKey(g_hotkey);
+        g_hotkey = NULL;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The area picker: dims every screen; drag a rectangle, Return or release to accept, Esc to cancel
+// ---------------------------------------------------------------------------------------------
+
+@class ReelAreaView;
+static NSMutableArray<NSWindow *> *g_area_windows;
+static void area_finish(NSRect global, BOOL ok);
+
+@interface ReelAreaWindow : NSWindow
+@end
+@implementation ReelAreaWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
+@interface ReelAreaView : NSView
+@property(nonatomic) NSPoint start, now;
+@property(nonatomic) BOOL dragging;
+@end
+
+@implementation ReelAreaView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor crosshairCursor]]; }
+
+- (NSRect)selection {
+    return NSMakeRect(MIN(self.start.x, self.now.x), MIN(self.start.y, self.now.y),
+        fabs(self.now.x - self.start.x), fabs(self.now.y - self.start.y));
+}
+
+- (void)drawRect:(NSRect)dirty {
+    [[NSColor colorWithWhite:0 alpha:0.42] setFill];
+    NSRectFill(self.bounds);
+    if (!self.dragging) {
+        NSString *hint = @"Drag to select an area to record  ·  Esc to cancel";
+        NSDictionary *a = @{NSFontAttributeName: [NSFont systemFontOfSize:15 weight:NSFontWeightMedium],
+            NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.92]};
+        NSSize sz = [hint sizeWithAttributes:a];
+        NSRect pill = NSMakeRect(NSMidX(self.bounds) - sz.width / 2 - 18, NSMidY(self.bounds) - sz.height / 2 - 10, sz.width + 36, sz.height + 20);
+        [[NSColor colorWithWhite:0.08 alpha:0.85] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:pill.size.height / 2 yRadius:pill.size.height / 2] fill];
+        [hint drawAtPoint:NSMakePoint(NSMinX(pill) + 18, NSMinY(pill) + 10) withAttributes:a];
+        return;
+    }
+    NSRect r = [self selection];
+    [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationClear];
+    NSRectFill(r);
+    [[NSGraphicsContext currentContext] setCompositingOperation:NSCompositingOperationSourceOver];
+    NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(r, -1, -1)];
+    border.lineWidth = 2;
+    [[NSColor colorWithRed:1 green:0.27 blue:0.33 alpha:1] setStroke];
+    [border stroke];
+    NSString *size = [NSString stringWithFormat:@"%.0f × %.0f", r.size.width, r.size.height];
+    NSDictionary *a = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: [NSColor whiteColor]};
+    NSSize sz = [size sizeWithAttributes:a];
+    NSRect tag = NSMakeRect(NSMinX(r), NSMinY(r) - sz.height - 12, sz.width + 14, sz.height + 6);
+    if (tag.origin.y < 4) tag.origin.y = NSMinY(r) + 6;
+    [[NSColor colorWithWhite:0.05 alpha:0.85] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:tag xRadius:5 yRadius:5] fill];
+    [size drawAtPoint:NSMakePoint(NSMinX(tag) + 7, NSMinY(tag) + 3) withAttributes:a];
+}
+
+- (void)mouseDown:(NSEvent *)e {
+    self.start = self.now = [self convertPoint:e.locationInWindow fromView:nil];
+    self.dragging = YES;
+    for (NSWindow *w in g_area_windows) [w.contentView setNeedsDisplay:YES];
+}
+
+- (void)mouseDragged:(NSEvent *)e {
+    self.now = [self convertPoint:e.locationInWindow fromView:nil];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)mouseUp:(NSEvent *)e {
+    self.now = [self convertPoint:e.locationInWindow fromView:nil];
+    NSRect r = [self selection];
+    if (r.size.width < 24 || r.size.height < 24) {
+        self.dragging = NO;
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    NSRect screenRect = [self.window convertRectToScreen:r];
+    area_finish(screenRect, YES);
+}
+
+- (void)keyDown:(NSEvent *)e {
+    if (e.keyCode == kVK_Escape) area_finish(NSZeroRect, NO);
+}
+@end
+
+static void area_finish(NSRect r, BOOL ok) {
+    for (NSWindow *w in g_area_windows) [w orderOut:nil];
+    g_area_windows = nil;
+    if (!ok) { reel_post(@"area-cancel"); return; }
+    // AppKit's origin is the bottom-left of the main screen; Reel uses the top-left.
+    double top = primary_height() - (r.origin.y + r.size.height);
+    reel_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
+}
+
+void reel_pick_area(void) {
+    if (g_area_windows) return;
+    g_area_windows = [NSMutableArray array];
+    for (NSScreen *s in [NSScreen screens]) {
+        ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        w.opaque = NO;
+        w.backgroundColor = [NSColor clearColor];
+        w.level = NSScreenSaverWindowLevel;
+        w.ignoresMouseEvents = NO;
+        w.releasedWhenClosed = NO;
+        w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        ReelAreaView *v = [[ReelAreaView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        w.contentView = v;
+        [w makeKeyAndOrderFront:nil];
+        [w makeFirstResponder:v];
+        [g_area_windows addObject:w];
+    }
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------------------------
+
+// Shows a file or folder in Finder.
+void reel_reveal(const uint8_t *p, size_t n) {
+    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
+}
+
+// Opens a file with its default app.
+void reel_open_file(const uint8_t *p, size_t n) {
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:reel_str(p, n)]];
+}
+
+// Moves a file or folder to the Trash. Returns 1 on success.
+uint64_t reel_trash(const uint8_t *p, size_t n) {
+    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+    return [[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:nil error:nil] ? 1 : 0;
+}
+
+// Brings Reel to the front.
+void reel_activate(void) { [NSApp activateIgnoringOtherApps:YES]; }
+
+// Hides or shows Reel's Dock icon (used while recording a display, so the icon does not
+// bounce in the video). 0 regular, 1 accessory.
+void reel_set_accessory(uint64_t on) {
+    [NSApp setActivationPolicy:on ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
+}
+
+// Seconds since boot on the host clock (the clock event times use).
+double reel_host_now(void) { return host_seconds(); }
+
+// The global top-left point of the main screen's center and its size, for placing panels:
+// writes x, y, w, h (points, AppKit coordinates) into `out`.
+void reel_main_screen(double *out, size_t n) {
+    NSScreen *s = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
+    if (!s || n < 4) return;
+    NSRect v = s.visibleFrame;
+    out[0] = v.origin.x;
+    out[1] = v.origin.y;
+    out[2] = v.size.width;
+    out[3] = v.size.height;
+}
+
+// The folder that holds every recording (~/Movies/Reel), created if needed.
+static NSString *library_dir(void) {
+    NSString *movies = NSSearchPathForDirectoriesInDomains(NSMoviesDirectory, NSUserDomainMask, YES).firstObject
+        ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Movies"];
+    NSString *dir = [movies stringByAppendingPathComponent:@"Reel"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+
+uint64_t reel_library_dir(uint8_t *buf, size_t cap) { return reel_copy_out(library_dir(), buf, cap); }
+
+// Creates a new, empty recording folder named after the local time and returns its path.
+uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
+    NSDateFormatter *f = [[NSDateFormatter alloc] init];
+    f.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
+    NSString *base = [library_dir() stringByAppendingPathComponent:[f stringFromDate:[NSDate date]]];
+    NSString *dir = base;
+    for (int i = 2; [[NSFileManager defaultManager] fileExistsAtPath:dir]; i++) dir = [NSString stringWithFormat:@"%@ %d", base, i];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return reel_copy_out(dir, buf, cap);
+}

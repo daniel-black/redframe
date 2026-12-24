@@ -1,0 +1,251 @@
+/// The home window: pick what to record, set the audio and countdown, start recording, and
+/// open earlier recordings from the library.
+namespace reel.home
+
+pub const W: f32 = 1000.0
+pub const H: f32 = 640.0
+const SIDE_W: f32 = 360.0
+pub const THUMB_W: f32 = 184.0
+pub const THUMB_H: f32 = 112.0
+/// External image slots for library thumbnails start here.
+pub const THUMB_SLOT: u32 = 16u32
+pub const MAX_THUMBS: u64 = 48
+
+priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(color)) })
+    v.text(key, s, st)
+}
+
+/// A large choice card for a capture mode.
+priv fn mode_card(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, move msg: reel.app.Msg) {
+    let st = v.style(ui.Style {
+        radius: 10.0, border_w: 1.0
+        bg: .Some(reel.theme.c(if on { 0x231D3D } else { reel.theme.RAISED }))
+        hover_bg: .Some(reel.theme.c(if on { 0x2A2349 } else { reel.theme.CONTROL }))
+        border: .Some(reel.theme.c(if on { reel.theme.ACCENT } else { reel.theme.LINE_SOFT }))
+        color: .Some(reel.theme.c(if on { 0xFFFFFF } else { reel.theme.TEXT2 }))
+    })
+    let lab = v.style(ui.Style { font: reel.theme.centered(12.0, ui.FACE_MEDIUM), color: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT2 })) })
+    v.col(key, ui.Box { w: .Fill, h: .Fixed(78.0), style: st, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+        v.system_symbol("i", symbol, 28.0, 22.0, 1, .StyleInk)
+        v.text("l", label, lab)
+    }
+    v.on_click(move msg)
+}
+
+/// One row in a source list.
+priv fn source_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, title: str, detail: str, on: bool, move msg: reel.app.Msg) {
+    let st = v.style(ui.Style {
+        radius: 7.0
+        bg: if on { .Some(reel.theme.c(0x2A2349)) } else { .None }
+        hover_bg: .Some(reel.theme.c(if on { 0x2F2752 } else { reel.theme.CONTROL }))
+        color: .Some(reel.theme.c(if on { reel.theme.ACCENT_HOVER } else { reel.theme.TEXT3 }))
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.system_symbol("i", symbol, 18.0, 14.0, 1, .StyleInk)
+        v.col("t", ui.Box { w: .Fill, gap: 1.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            let t = v.style(ui.Style { font: reel.theme.medium(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+            v.text_box("a", title, .Fill, .Fixed(16.0), t)
+            if detail.len() > 0 {
+                let d = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                v.text_box("b", detail, .Fill, .Fixed(14.0), d)
+            }
+        }
+        if on { v.system_symbol("ok", "checkmark", 16.0, 12.0, 2, .StyleInk) }
+    }
+    v.on_click(move msg)
+}
+
+priv fn dims(w: f64, h: f64) -> str {
+    let out: str = ""
+    std.text.push_u64(mut out, std.f64.round(w).to_u64())
+    out.push(" × ")
+    std.text.push_u64(mut out, std.f64.round(h).to_u64())
+    out
+}
+
+priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if s.mode == 0 {
+        if s.sources.displays.len() == 0 {
+            text(mut v, "none", "Looking for displays…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+        for i in 0..s.sources.displays.len() {
+            let d = s.sources.displays[i]
+            source_row(mut v, "d$i", "display", d.name, dims(d.w, d.h), i == s.display, .PickDisplay { i })
+        }
+    } else if s.mode == 1 {
+        let list = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0 })
+        v.scroll("wins", ui.Box { w: .Fill, h: .Fill, style: list, gap: 2.0, pad: ui.Insets.all(4.0) }) { mut v =>
+            if s.sources.windows.len() == 0 {
+                text(mut v, "none", "No windows found. Refresh after opening one.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            }
+            for i in 0..s.sources.windows.len() {
+                let w = s.sources.windows[i]
+                let title = if w.title.len() > 0 { w.title.clone() } else { w.app.clone() }
+                source_row(mut v, "w${w.id}", "macwindow", title, w.app, i == s.window, .PickWindow { i })
+            }
+        }
+    } else {
+        let has = s.area.len() == 4
+        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0 })
+        v.col("area", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.all(14.0), align: .Center }) { mut v =>
+            let label = if has { "Area ${dims(s.area[2], s.area[3])} at ${dims(s.area[0], s.area[1]).replace(" × ", ", ")}" } else { "Drag on the screen to choose the area when you record." }
+            text(mut v, "t", label, 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+            reel.widgets.button(mut v, "pick", if has { "Choose Again" } else { "Choose Area…" }, .Plain, .PickArea)
+        }
+    }
+}
+
+priv fn option_row(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, on: bool, move msg: reel.app.Msg) {
+    let ic = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
+            v.system_symbol("s", symbol, 18.0, 13.0, 1, .StyleInk)
+        }
+        v.text("l", label, lab)
+        v.spacer("sp", .Fill, .Fixed(1.0))
+        reel.widgets.toggle(mut v, "t", on, move msg)
+    }
+}
+
+priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), border_w: 0.0 })
+    v.col("side", ui.Box { w: .Fixed(SIDE_W), h: .Fill, style: st, gap: 14.0, pad: ui.Insets { left: 20.0, top: 40.0, right: 20.0, bottom: 20.0 } }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            let dot = v.style(ui.Style { radius: 8.0, gradient: .Some(ui.Gradient { from: reel.theme.c(0xFF5A6E), to: reel.theme.c(0x7C5CFF), vertical: true }), bg: .Some(reel.theme.c(reel.theme.RECORD)) })
+            v.stack("logo", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: dot }) { mut v =>
+                let ring = v.style(ui.Style { color: .Some(reel.theme.c(0xFFFFFF)) })
+                v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: ring }) { mut v =>
+                    v.system_symbol("i", "record.circle", 20.0, 15.0, 2, .StyleInk)
+                }
+            }
+            text(mut v, "name", "Reel", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
+            v.spacer("sp", .Fill, .Fixed(1.0))
+            reel.widgets.icon_button(mut v, "refresh", "arrow.clockwise", 28.0, false, false, .RefreshSources)
+        }
+        reel.widgets.heading(mut v, "h1", "RECORD")
+        v.row("modes", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            mode_card(mut v, "m0", "display", "Display", s.mode == 0, .SetMode { i: 0 })
+            mode_card(mut v, "m1", "macwindow", "Window", s.mode == 1, .SetMode { i: 1 })
+            mode_card(mut v, "m2", "rectangle.dashed", "Area", s.mode == 2, .SetMode { i: 2 })
+        }
+        v.col("src", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v => sources(s, mut v) }
+        reel.widgets.divider(mut v, "div")
+        v.col("opts", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+            option_row(mut v, "sys", "speaker.wave.2", "System audio", s.system_audio, .ToggleSystem)
+            option_row(mut v, "mic", "mic", "Microphone", s.mic, .ToggleMic)
+            reel.widgets.row_label(mut v, "cd", "Countdown") { mut v =>
+                let labels: Vec<str> = ["Off", "3 s", "5 s"]
+                reel.widgets.segments(mut v, "seg", labels, s.countdown, 150.0, { i => .SetCountdown { i } })
+            }
+        }
+        let busy = !(s.phase == .Idle)
+        let label = match s.phase {
+            .PickingArea => "Choose an area…"
+            .Countdown => "Starting…"
+            .Starting => "Starting…"
+            .Recording => "Recording…"
+            .Saving => "Saving…"
+            .Idle => "Start Recording"
+        }
+        let rec = v.style(ui.Style {
+            radius: 10.0
+            bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD }))
+            hover_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD_HOVER }))
+            pressed_bg: .Some(reel.theme.c(if busy { reel.theme.CONTROL } else { reel.theme.RECORD_PRESS }))
+            color: .Some(reel.theme.c(0xFFFFFF))
+            shadow_blur: if busy { 0.0 } else { 14.0 }, shadow_dy: 4.0, shadow_alpha: 0.35
+        })
+        let lab = v.style(ui.Style { font: reel.theme.semibold(14.0), color: .Some(reel.theme.c(0xFFFFFF)) })
+        v.row("record", ui.Box { w: .Fill, h: .Fixed(46.0), style: rec, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+            v.system_symbol("i", "record.circle.fill", 20.0, 16.0, 1, .StyleInk)
+            v.text("l", label, lab)
+        }
+        if !busy { v.on_click(.Record) }
+        let hint = v.style(ui.Style { font: reel.theme.centered(11.0, ui.FACE_REGULAR), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.text_box("hint", "Press ⌘⇧2 to stop recording", .Fill, .Hug, hint)
+    }
+}
+
+priv fn banner(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if s.error.len() == 0 && s.screen_ok { return }
+    let st = v.style(ui.Style { bg: .Some(reel.theme.ca(reel.theme.WARN, 0.12)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.35)), color: .Some(reel.theme.c(reel.theme.WARN)) })
+    v.row("banner", ui.Box { w: .Fill, style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+        v.system_symbol("i", "exclamationmark.triangle.fill", 18.0, 14.0, 1, .StyleInk)
+        let msg = if s.error.len() > 0 { s.error.clone() } else { "Reel needs Screen Recording permission to see your screen." }
+        let t = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+        v.text_box("t", msg, .Fill, .Hug, t)
+        if !s.screen_ok { reel.widgets.button(mut v, "open", "Open Settings", .Plain, .OpenPrivacy { i: 0 }) }
+        if s.error.len() > 0 { reel.widgets.icon_button(mut v, "x", "xmark", 24.0, false, false, .DismissError) }
+    }
+}
+
+priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
+    let it = s.library[i]
+    let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
+    v.col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) }) { mut v =>
+        let frame = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(0x0A0A0C)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.stack("th", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(THUMB_H), style: frame }) { mut v =>
+            if i < s.thumbs.len() && s.thumbs[i] {
+                let slot = ui.ExternalSlot.new(THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: THUMB_SLOT }
+                v.image("img", ui.Size { w: THUMB_W, h: THUMB_H }, ui.ImageId.external(slot))
+            } else {
+                v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.system_symbol("i", "film", 30.0, 22.0, 1, .StyleInk)
+                }
+            }
+            v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
+                let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.65)), radius: 4.0, pad: ui.Insets.xy(5.0, 2.0), font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
+                v.text("t", reel.theme.clock(it.duration, false), pill)
+            }
+        }
+        v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+            v.col("txt", ui.Box { w: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                let t = v.style(ui.Style { font: reel.theme.medium(12.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+                let title = if it.source.len() > 0 { it.source.clone() } else { "Recording" }
+                v.text_box("a", title, .Fill, .Fixed(16.0), t)
+                let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Hug, d)
+            }
+            reel.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })
+            reel.widgets.icon_button(mut v, "tr", "trash", 24.0, false, false, .TrashItem { i })
+        }
+    }
+    v.on_click(.OpenItem { i })
+}
+
+priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
+        banner(s, mut v)
+        v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
+            text(mut v, "t", "Recordings", 17.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+            v.spacer("sp", .Fill, .Fixed(1.0))
+            let n = s.library.len()
+            text(mut v, "n", if n == 1 { "1 recording" } else { "$n recordings" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+        if s.library.len() == 0 {
+            let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
+                v.system_symbol("i", "film.stack", 56.0, 40.0, 1, .StyleInk)
+                text(mut v, "a", "No recordings yet", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT2)
+                text(mut v, "b", "Pick a display, a window or an area, then press Start Recording.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            }
+            return
+        }
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
+            let cols: Vec<ui.GridTrack> = [.Fixed(THUMB_W + 12.0), .Fixed(THUMB_W + 12.0), .Fixed(THUMB_W + 12.0)]
+            v.grid("g", ui.Box { w: .Fill, gap: 14.0 }, cols) { mut v =>
+                for i in 0..s.library.len() { library_card(s, mut v, i) }
+            }
+        }
+    }
+}
+
+pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+    v.row("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        side(s, mut v)
+        library(s, mut v)
+    }
+}

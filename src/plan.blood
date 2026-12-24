@@ -32,6 +32,8 @@ pub struct Model {
     priv camera_key: str = ""
 }
 
+pub fn Model.new() -> Model { Model {} }
+
 /// Brings every cache up to date with `p`. Cheap when nothing relevant changed.
 pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording) {
     m.duration = r.meta.duration

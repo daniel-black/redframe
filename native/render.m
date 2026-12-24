@@ -1,0 +1,835 @@
+// Rendering: the Core Image compositor, the preview player and the exporter.
+//
+// Blood decides everything about a frame (which source moment, the camera, the cursor, the
+// ripples) and passes it as a frame spec (`reel.h`). This file only draws: the background,
+// the shadowed and rounded recording, ripples and the cursor, then the camera crop.
+//
+// The preview plays an AVComposition built from Blood's pieces (kept stretches of the source
+// with their speeds), so AVFoundation handles decoding, audio sync and time stretching. Export
+// reads the same composition frame by frame.
+#if !__has_feature(objc_arc)
+#error "Reel's native code requires ARC"
+#endif
+#import "reel.h"
+#import <AVFoundation/AVFoundation.h>
+#import <Cocoa/Cocoa.h>
+#import <CoreImage/CoreImage.h>
+#import <CoreVideo/CoreVideo.h>
+#import <ImageIO/ImageIO.h>
+#import <Metal/Metal.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <stdatomic.h>
+
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+// ---------------------------------------------------------------------------------------------
+// Shared Core Image context
+// ---------------------------------------------------------------------------------------------
+
+static CIContext *ctx(void) {
+    static CIContext *c;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        NSDictionary *opts = @{kCIContextCacheIntermediates: @YES, kCIContextName: @"reel"};
+        c = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
+    });
+    return c;
+}
+
+static CGColorSpaceRef srgb(void) {
+    static CGColorSpaceRef cs;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); });
+    return cs;
+}
+
+static CIColor *rgb(uint32_t c, double a) {
+    return [CIColor colorWithRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0 blue:(c & 255) / 255.0 alpha:a colorSpace:srgb()];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The style (parsed from Blood's RenderStyle JSON) and its cached layers
+// ---------------------------------------------------------------------------------------------
+
+@interface ReelCursorSprite : NSObject
+@property(nonatomic, strong) CIImage *image;
+@property(nonatomic) double w, h, hx, hy; // points
+@end
+@implementation ReelCursorSprite
+@end
+
+@interface ReelStyle : NSObject
+@property(nonatomic) double W, H;           // canvas pixels
+@property(nonatomic) CGRect content;        // canvas pixels, Core Image coordinates
+@property(nonatomic) double radius, shadow, blur, rippleSize, srcScale;
+@property(nonatomic) double srcW, srcH;
+@property(nonatomic) BOOL showCursor, ripples;
+@property(nonatomic) uint32_t rippleColor;
+@property(nonatomic, strong) CIImage *base;  // background + shadow, rendered once
+@property(nonatomic, strong) CIImage *mask;  // rounded content mask
+@property(nonatomic, strong) NSDictionary<NSNumber *, ReelCursorSprite *> *cursors;
+@end
+
+@implementation ReelStyle
+@end
+
+static CIImage *background(NSDictionary *j, double W, double H) {
+    NSArray *cols = j[@"bg_colors"];
+    uint32_t c[4] = {0};
+    for (NSUInteger i = 0; i < 4 && i < cols.count; i++) c[i] = [cols[i] unsignedIntValue];
+    CGRect canvas = CGRectMake(0, 0, W, H);
+    int kind = [j[@"bg_kind"] intValue];
+    if (kind == 2) {
+        return [[CIImage imageWithColor:rgb(c[0], 1)] imageByCroppingToRect:canvas];
+    }
+    if (kind == 0) {
+        // Angle 0 runs left to right, 90 top to bottom.
+        double a = [j[@"bg_angle"] doubleValue] * M_PI / 180.0;
+        double dx = cos(a), dy = -sin(a);
+        double half = 0.5 * (fabs(dx) * W + fabs(dy) * H);
+        CIFilter *g = [CIFilter filterWithName:@"CILinearGradient"];
+        [g setValue:[CIVector vectorWithX:W / 2 - dx * half Y:H / 2 - dy * half] forKey:@"inputPoint0"];
+        [g setValue:[CIVector vectorWithX:W / 2 + dx * half Y:H / 2 + dy * half] forKey:@"inputPoint1"];
+        [g setValue:rgb(c[0], 1) forKey:@"inputColor0"];
+        [g setValue:rgb(c[1], 1) forKey:@"inputColor1"];
+        return [g.outputImage imageByCroppingToRect:canvas];
+    }
+    // Mesh: soft color blobs over a base color.
+    CIImage *img = [[CIImage imageWithColor:rgb(c[0], 1)] imageByCroppingToRect:canvas];
+    double R = MAX(W, H);
+    double spots[3][3] = {{0.18, 0.82, 0.85}, {0.88, 0.70, 0.75}, {0.55, 0.05, 0.95}};
+    for (int i = 0; i < 3; i++) {
+        CIFilter *g = [CIFilter filterWithName:@"CIRadialGradient"];
+        [g setValue:[CIVector vectorWithX:spots[i][0] * W Y:spots[i][1] * H] forKey:@"inputCenter"];
+        [g setValue:@0 forKey:@"inputRadius0"];
+        [g setValue:@(spots[i][2] * R) forKey:@"inputRadius1"];
+        [g setValue:rgb(c[i + 1], 0.95) forKey:@"inputColor0"];
+        [g setValue:rgb(c[i + 1], 0.0) forKey:@"inputColor1"];
+        img = [[g.outputImage imageByCroppingToRect:canvas] imageByCompositingOverImage:img];
+    }
+    // A whisper of grain hides gradient banding.
+    CIImage *noise = [[CIFilter filterWithName:@"CIRandomGenerator"].outputImage imageByCroppingToRect:canvas];
+    CIFilter *m = [CIFilter filterWithName:@"CIColorMatrix"];
+    [m setValue:noise forKey:kCIInputImageKey];
+    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputRVector"];
+    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputGVector"];
+    [m setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputBVector"];
+    [m setValue:[CIVector vectorWithX:0.035 Y:0 Z:0 W:0] forKey:@"inputAVector"];
+    [m setValue:[CIVector vectorWithX:1 Y:1 Z:1 W:0] forKey:@"inputBiasVector"];
+    return [[m.outputImage imageByCroppingToRect:canvas] imageByCompositingOverImage:img];
+}
+
+static CIImage *rounded(CGRect r, double radius, CIColor *color) {
+    CIFilter *f = [CIFilter filterWithName:@"CIRoundedRectangleGenerator"];
+    [f setValue:[CIVector vectorWithCGRect:r] forKey:@"inputExtent"];
+    [f setValue:@(MAX(radius, 0)) forKey:@"inputRadius"];
+    [f setValue:color forKey:@"inputColor"];
+    return f.outputImage;
+}
+
+static ReelStyle *parse_style(NSString *json) {
+    NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (![j isKindOfClass:[NSDictionary class]]) return nil;
+    ReelStyle *s = [[ReelStyle alloc] init];
+    s.W = [j[@"out_w"] doubleValue];
+    s.H = [j[@"out_h"] doubleValue];
+    if (s.W < 2 || s.H < 2) return nil;
+    double cy = [j[@"content_y"] doubleValue], ch = [j[@"content_h"] doubleValue];
+    s.content = CGRectMake([j[@"content_x"] doubleValue], s.H - cy - ch, [j[@"content_w"] doubleValue], ch);
+    s.radius = [j[@"radius"] doubleValue];
+    s.shadow = [j[@"shadow"] doubleValue];
+    s.blur = [j[@"blur"] doubleValue];
+    s.srcW = MAX([j[@"src_w"] doubleValue], 1);
+    s.srcH = MAX([j[@"src_h"] doubleValue], 1);
+    s.srcScale = MAX([j[@"src_scale"] doubleValue], 1);
+    s.showCursor = [j[@"show_cursor"] boolValue];
+    s.ripples = [j[@"ripples"] boolValue];
+    s.rippleColor = [j[@"ripple_color"] unsignedIntValue];
+    s.rippleSize = [j[@"ripple_size"] doubleValue];
+    CGRect canvas = CGRectMake(0, 0, s.W, s.H);
+    CIImage *base = background(j, s.W, s.H);
+    if (s.shadow > 0.001) {
+        double unit = MIN(s.W, s.H) / 1080.0;
+        // A wide soft shadow below the recording...
+        CIImage *wide = rounded(CGRectOffset(s.content, 0, -14 * unit * s.shadow), s.radius,
+            [CIColor colorWithRed:0 green:0 blue:0 alpha:0.55 * s.shadow colorSpace:srgb()]);
+        wide = [[[wide imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:(18 + 34 * s.shadow) * unit] imageByCroppingToRect:canvas];
+        // ...and a tight contact shadow that keeps the edge crisp.
+        CIImage *contact = rounded(CGRectOffset(s.content, 0, -2 * unit), s.radius,
+            [CIColor colorWithRed:0 green:0 blue:0 alpha:0.25 * s.shadow colorSpace:srgb()]);
+        contact = [[[contact imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:3 * unit] imageByCroppingToRect:canvas];
+        base = [contact imageByCompositingOverImage:[wide imageByCompositingOverImage:base]];
+    }
+    // Render the static layers once; every frame then reuses the pixels.
+    CGImageRef cg = [ctx() createCGImage:base fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
+    s.base = cg ? [CIImage imageWithCGImage:cg] : base;
+    if (cg) CGImageRelease(cg);
+    s.mask = rounded(s.content, s.radius, [CIColor colorWithRed:1 green:1 blue:1 alpha:1 colorSpace:srgb()]);
+    NSMutableDictionary *sprites = [NSMutableDictionary dictionary];
+    NSString *dir = j[@"cursor_dir"] ?: @"";
+    for (NSDictionary *c in j[@"cursors"]) {
+        NSString *path = [dir stringByAppendingPathComponent:c[@"file"]];
+        CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
+        if (!img) continue;
+        ReelCursorSprite *sp = [[ReelCursorSprite alloc] init];
+        sp.image = img;
+        sp.w = [c[@"w"] doubleValue];
+        sp.h = [c[@"h"] doubleValue];
+        sp.hx = [c[@"hot_x"] doubleValue];
+        sp.hy = [c[@"hot_y"] doubleValue];
+        sprites[@([c[@"id"] unsignedIntValue])] = sp;
+    }
+    s.cursors = sprites;
+    return s;
+}
+
+// A plain arrow, for recordings that saved no cursor image.
+static ReelCursorSprite *fallback_cursor(void) {
+    static ReelCursorSprite *sp;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSCursor *c = [NSCursor arrowCursor];
+        NSSize sz = c.image.size;
+        NSInteger pw = (NSInteger)(sz.width * 4), ph = (NSInteger)(sz.height * 4);
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:pw pixelsHigh:ph
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        [c.image drawInRect:NSMakeRect(0, 0, pw, ph)];
+        [NSGraphicsContext restoreGraphicsState];
+        sp = [[ReelCursorSprite alloc] init];
+        sp.image = [[CIImage alloc] initWithBitmapImageRep:rep];
+        sp.w = sz.width;
+        sp.h = sz.height;
+        sp.hx = c.hotSpot.x;
+        sp.hy = c.hotSpot.y;
+    });
+    return sp;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The compositor
+// ---------------------------------------------------------------------------------------------
+
+static CIImage *ripple(CGPoint c, double r, double alpha, uint32_t color) {
+    double th = MAX(r * 0.14, 1.5);
+    CIFilter *ring = [CIFilter filterWithName:@"CIRadialGradient"];
+    [ring setValue:[CIVector vectorWithCGPoint:c] forKey:@"inputCenter"];
+    [ring setValue:@(MAX(r - th, 0)) forKey:@"inputRadius0"];
+    [ring setValue:@(r) forKey:@"inputRadius1"];
+    [ring setValue:rgb(color, 0.06 * alpha) forKey:@"inputColor0"];
+    [ring setValue:rgb(color, 0.85 * alpha) forKey:@"inputColor1"];
+    CIFilter *fill = [CIFilter filterWithName:@"CIRadialGradient"];
+    [fill setValue:[CIVector vectorWithCGPoint:c] forKey:@"inputCenter"];
+    [fill setValue:@0 forKey:@"inputRadius0"];
+    [fill setValue:@(MAX(r - th, 0.5)) forKey:@"inputRadius1"];
+    [fill setValue:rgb(color, 0.22 * alpha) forKey:@"inputColor0"];
+    [fill setValue:rgb(color, 0.06 * alpha) forKey:@"inputColor1"];
+    CIFilter *edge = [CIFilter filterWithName:@"CIRadialGradient"];
+    [edge setValue:[CIVector vectorWithCGPoint:c] forKey:@"inputCenter"];
+    [edge setValue:@(r) forKey:@"inputRadius0"];
+    [edge setValue:@(r + 1.2) forKey:@"inputRadius1"];
+    [edge setValue:[CIColor colorWithRed:1 green:1 blue:1 alpha:1] forKey:@"inputColor0"];
+    [edge setValue:[CIColor colorWithRed:0 green:0 blue:0 alpha:0] forKey:@"inputColor1"];
+    CGRect box = CGRectMake(c.x - r - 2, c.y - r - 2, 2 * r + 4, 2 * r + 4);
+    CIImage *disc = [ring.outputImage imageByCompositingOverImage:fill.outputImage];
+    CIFilter *mask = [CIFilter filterWithName:@"CIBlendWithAlphaMask"];
+    [mask setValue:[disc imageByCroppingToRect:box] forKey:kCIInputImageKey];
+    [mask setValue:[CIImage emptyImage] forKey:kCIInputBackgroundImageKey];
+    [mask setValue:[edge.outputImage imageByCroppingToRect:box] forKey:kCIInputMaskImageKey];
+    return mask.outputImage;
+}
+
+// The finished frame for `spec`, with `src` (the recording's frame, or nil) at its size.
+static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec) {
+    double W = st.W, H = st.H;
+    CGRect canvas = CGRectMake(0, 0, W, H);
+    CGRect c = st.content;
+    CIImage *scene = st.base;
+    if (src) {
+        CGRect e = src.extent;
+        double sx = c.size.width / MAX(e.size.width, 1), sy = c.size.height / MAX(e.size.height, 1);
+        CIImage *fit = [src imageByApplyingTransform:CGAffineTransformConcat(
+            CGAffineTransformMakeTranslation(-e.origin.x, -e.origin.y),
+            CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy), CGAffineTransformMakeTranslation(c.origin.x, c.origin.y)))];
+        fit = [fit imageByCroppingToRect:c];
+        if (st.radius > 0.5) {
+            CIFilter *b = [CIFilter filterWithName:@"CIBlendWithAlphaMask"];
+            [b setValue:fit forKey:kCIInputImageKey];
+            [b setValue:[CIImage emptyImage] forKey:kCIInputBackgroundImageKey];
+            [b setValue:st.mask forKey:kCIInputMaskImageKey];
+            fit = b.outputImage;
+        }
+        scene = [fit imageByCompositingOverImage:scene];
+    }
+    // Content-space mapping for overlays: fractions of the recording to canvas pixels.
+    double kx = c.size.width, ky = c.size.height;
+    CIImage *overlay = nil;
+    if (st.ripples) {
+        for (int i = 0; i < MAX_RIPPLES; i++) {
+            double p = spec[F_RIPPLES + i * 3 + 2];
+            if (p < 0 || p >= 1) continue;
+            CGPoint at = CGPointMake(c.origin.x + spec[F_RIPPLES + i * 3] * kx, c.origin.y + (1 - spec[F_RIPPLES + i * 3 + 1]) * ky);
+            double grow = 1 - pow(1 - p, 3);
+            double r = st.rippleSize * (0.3 + 0.7 * grow);
+            double a = pow(1 - p, 1.6);
+            CIImage *rp = ripple(at, r, a, st.rippleColor);
+            overlay = overlay ? [rp imageByCompositingOverImage:overlay] : rp;
+        }
+    }
+    double alpha = spec[F_CUR_ALPHA];
+    if (st.showCursor && alpha > 0.002) {
+        ReelCursorSprite *sp = st.cursors[@((uint32_t)spec[F_CUR_SHAPE])];
+        if (!sp) sp = st.cursors.count ? nil : fallback_cursor();
+        if (!sp && st.cursors.count) sp = st.cursors.allValues.firstObject;
+        if (sp && sp.h > 0) {
+            CGRect ie = sp.image.extent;
+            // Points -> recording pixels -> canvas pixels, times the cursor size.
+            double px_per_pt = st.srcScale * (kx / st.srcW) * spec[F_CUR_SCALE];
+            double k = sp.h * px_per_pt / MAX(ie.size.height, 1);
+            CGPoint tip = CGPointMake(c.origin.x + spec[F_CUR_X] * kx, c.origin.y + (1 - spec[F_CUR_Y]) * ky);
+            double hx = sp.hx * px_per_pt, hy = sp.hy * px_per_pt;
+            double h = ie.size.height * k;
+            CIImage *cur = [sp.image imageByApplyingTransform:CGAffineTransformConcat(
+                CGAffineTransformMakeScale(k, k), CGAffineTransformMakeTranslation(tip.x - hx, tip.y - (h - hy)))];
+            // Motion blur along fast moves.
+            double vx = spec[F_CUR_VX] * kx / 60.0, vy = -spec[F_CUR_VY] * ky / 60.0;
+            double speed = hypot(vx, vy);
+            if (st.blur > 0.01 && speed > 2.0) {
+                double radius = MIN(speed * 0.55 * st.blur, 40.0 * st.blur * (H / 1080.0) + 1);
+                CIFilter *mb = [CIFilter filterWithName:@"CIMotionBlur"];
+                [mb setValue:[cur imageByClampingToExtent] forKey:kCIInputImageKey];
+                [mb setValue:@(radius) forKey:kCIInputRadiusKey];
+                [mb setValue:@(atan2(vy, vx)) forKey:kCIInputAngleKey];
+                CGRect grown = CGRectInset(cur.extent, -radius - 2, -radius - 2);
+                cur = [mb.outputImage imageByCroppingToRect:grown];
+            }
+            if (alpha < 0.999) {
+                CIFilter *f = [CIFilter filterWithName:@"CIColorMatrix"];
+                [f setValue:cur forKey:kCIInputImageKey];
+                [f setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:alpha] forKey:@"inputAVector"];
+                cur = f.outputImage;
+            }
+            overlay = overlay ? [cur imageByCompositingOverImage:overlay] : cur;
+        }
+    }
+    if (overlay) scene = [[overlay imageByCroppingToRect:c] imageByCompositingOverImage:scene];
+    // The camera: show 1/zoom of the canvas around its center (top-left fractions).
+    double z = MAX(spec[F_ZOOM], 1.0);
+    if (z > 1.0001) {
+        double vw = W / z, vh = H / z;
+        double x0 = spec[F_CAM_X] * W - vw / 2;
+        double y0 = H - (spec[F_CAM_Y] * H + vh / 2);
+        scene = [scene imageByApplyingTransform:CGAffineTransformConcat(
+            CGAffineTransformMakeTranslation(-x0, -y0), CGAffineTransformMakeScale(z, z))];
+    }
+    return [scene imageByCroppingToRect:canvas];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Compositions from Blood's pieces
+// ---------------------------------------------------------------------------------------------
+
+typedef struct {
+    AVMutableComposition *comp;
+    AVMutableAudioMix *mix;
+    AVMutableCompositionTrack *video;
+    NSArray<AVMutableCompositionTrack *> *audio;
+} Built;
+
+static AVURLAsset *g_asset;
+static NSString *g_asset_path;
+
+static Built build_composition(AVAsset *asset, const double *pieces, size_t n, double sys_vol, double mic_vol) {
+    Built b = {0};
+    AVMutableComposition *comp = [AVMutableComposition composition];
+    AVAssetTrack *srcVideo = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    NSArray<AVAssetTrack *> *srcAudio = [asset tracksWithMediaType:AVMediaTypeAudio];
+    AVMutableCompositionTrack *v = srcVideo ? [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid] : nil;
+    NSMutableArray *audio = [NSMutableArray array];
+    for (NSUInteger i = 0; i < srcAudio.count; i++) {
+        [audio addObject:[comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]];
+    }
+    const int32_t TS = 600000;
+    CMTime at = kCMTimeZero;
+    NSMutableArray<NSValue *> *mutes = [NSMutableArray array];
+    for (size_t i = 0; i + 3 <= n; i += 3) {
+        double s0 = pieces[i], s1 = pieces[i + 1], speed = pieces[i + 2];
+        if (s1 - s0 < 0.0005 || speed <= 0) continue;
+        CMTimeRange src = CMTimeRangeMake(CMTimeMakeWithSeconds(s0, TS), CMTimeMakeWithSeconds(s1 - s0, TS));
+        if (srcVideo) {
+            CMTimeRange clip = CMTimeRangeGetIntersection(src, srcVideo.timeRange);
+            if (clip.duration.value > 0) [v insertTimeRange:clip ofTrack:srcVideo atTime:at error:nil];
+            else [v insertEmptyTimeRange:CMTimeRangeMake(at, src.duration)];
+        }
+        for (NSUInteger k = 0; k < srcAudio.count; k++) {
+            CMTimeRange clip = CMTimeRangeGetIntersection(src, srcAudio[k].timeRange);
+            if (clip.duration.value > 0) {
+                CMTime off = CMTimeSubtract(clip.start, src.start);
+                [audio[k] insertTimeRange:clip ofTrack:srcAudio[k] atTime:CMTimeAdd(at, off) error:nil];
+            }
+        }
+        CMTime outLen = CMTimeMakeWithSeconds((s1 - s0) / speed, TS);
+        if (fabs(speed - 1.0) > 1e-6) {
+            CMTimeRange range = CMTimeRangeMake(at, src.duration);
+            [v scaleTimeRange:range toDuration:outLen];
+            for (AVMutableCompositionTrack *a in audio) [a scaleTimeRange:range toDuration:outLen];
+            if (speed >= 2.5) [mutes addObject:[NSValue valueWithCMTimeRange:CMTimeRangeMake(at, outLen)]];
+        }
+        at = CMTimeAdd(at, outLen);
+    }
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    NSMutableArray *params = [NSMutableArray array];
+    for (NSUInteger k = 0; k < audio.count; k++) {
+        // The recorder writes system audio first, then the microphone.
+        BOOL isMic = srcAudio[k].formatDescriptions.count &&
+            CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)srcAudio[k].formatDescriptions[0])->mChannelsPerFrame == 1;
+        double vol = isMic ? mic_vol : sys_vol;
+        AVMutableAudioMixInputParameters *p = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio[k]];
+        [p setVolume:vol atTime:kCMTimeZero];
+        // Fast-forwarded stretches are silent (sped-up audio is noise).
+        for (NSValue *m in mutes) {
+            CMTimeRange r = m.CMTimeRangeValue;
+            [p setVolume:0 atTime:r.start];
+            [p setVolume:vol atTime:CMTimeRangeGetEnd(r)];
+        }
+        [params addObject:p];
+    }
+    mix.inputParameters = params;
+    b.comp = comp;
+    b.mix = mix;
+    b.video = v;
+    b.audio = audio;
+    return b;
+}
+
+// Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
+// the number of audio tracks.
+uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
+    NSString *path = reel_str(p, n);
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+    AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    if (!v) return 0;
+    g_asset = asset;
+    g_asset_path = path;
+    if (info && info_n >= 4) {
+        info[0] = CMTimeGetSeconds(asset.duration);
+        info[1] = v.naturalSize.width;
+        info[2] = v.naturalSize.height;
+        info[3] = [asset tracksWithMediaType:AVMediaTypeAudio].count;
+    }
+    return 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The preview player
+// ---------------------------------------------------------------------------------------------
+
+static AVPlayer *g_player;
+static AVPlayerItemVideoOutput *g_output;
+static ReelStyle *g_preview_style;
+static CVPixelBufferRef g_last_src;
+static CVPixelBufferPoolRef g_pool;
+static size_t g_pool_w, g_pool_h;
+static BOOL g_seeking;
+static double g_seek_pending = -1;
+static double g_seek_target = 0;
+static id g_end_observer;
+
+static void seek_now(double t);
+
+static void seek_done(void) {
+    g_seeking = NO;
+    if (g_seek_pending >= 0) {
+        double t = g_seek_pending;
+        g_seek_pending = -1;
+        seek_now(t);
+    } else {
+        reel_post(@"seeked");
+    }
+}
+
+static void seek_now(double t) {
+    g_seeking = YES;
+    g_seek_target = t;
+    [g_player seekToTime:CMTimeMakeWithSeconds(t, 600000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        dispatch_async(dispatch_get_main_queue(), ^{ seek_done(); });
+    }];
+}
+
+// Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and seeks to `at`
+// (output seconds).
+uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
+    if (!g_asset) return 0;
+    Built b = build_composition(g_asset, pieces, n, sys_vol, mic_vol);
+    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:b.comp];
+    item.audioMix = b.mix;
+    item.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
+    NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+        (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+    g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:attrs];
+    g_output.suppressesPlayerRendering = YES;
+    [item addOutput:g_output];
+    BOOL wasPlaying = g_player && g_player.rate != 0;
+    if (!g_player) {
+        g_player = [AVPlayer playerWithPlayerItem:item];
+        g_player.actionAtItemEnd = AVPlayerActionAtItemEndPause;
+    } else {
+        [g_player pause];
+        [g_player replaceCurrentItemWithPlayerItem:item];
+    }
+    if (g_end_observer) [[NSNotificationCenter defaultCenter] removeObserver:g_end_observer];
+    g_end_observer = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+        object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) { reel_post(@"ended"); }];
+    g_seek_pending = -1;
+    seek_now(at);
+    if (wasPlaying) [g_player play];
+    return 1;
+}
+
+void reel_player_play(double rate) {
+    if (!g_player) return;
+    g_player.rate = rate > 0 ? rate : 1.0;
+}
+
+void reel_player_pause(void) { [g_player pause]; }
+
+uint64_t reel_player_playing(void) { return g_player && g_player.rate != 0 ? 1 : 0; }
+
+// Seeks the preview to `t` output seconds. Seeks requested while one runs collapse into the
+// latest, so scrubbing stays responsive.
+void reel_player_seek(double t) {
+    if (!g_player) return;
+    if (g_seeking) {
+        g_seek_pending = t;
+        g_seek_target = t;
+        return;
+    }
+    seek_now(t);
+}
+
+// The output time on screen now.
+double reel_player_time(void) {
+    if (!g_player || !g_player.currentItem) return 0;
+    if (g_seeking) return g_seek_target;
+    if (g_player.rate == 0) return CMTimeGetSeconds(g_player.currentTime);
+    CMTime t = [g_output itemTimeForHostTime:CACurrentMediaTime()];
+    return CMTIME_IS_NUMERIC(t) ? CMTimeGetSeconds(t) : CMTimeGetSeconds(g_player.currentTime);
+}
+
+// Sets the preview look (Blood's RenderStyle JSON at the preview's pixel size).
+uint64_t reel_preview_style(const uint8_t *p, size_t n) {
+    ReelStyle *s = parse_style(reel_str(p, n));
+    if (!s) return 0;
+    g_preview_style = s;
+    return 1;
+}
+
+static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
+    if (!g_pool || g_pool_w != w || g_pool_h != h) {
+        if (g_pool) CVPixelBufferPoolRelease(g_pool);
+        g_pool = NULL;
+        NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+            (id)kCVPixelBufferWidthKey: @(w), (id)kCVPixelBufferHeightKey: @(h),
+            (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+        CVPixelBufferPoolCreate(NULL, (__bridge CFDictionaryRef)@{(id)kCVPixelBufferPoolMinimumBufferCountKey: @4},
+            (__bridge CFDictionaryRef)attrs, &g_pool);
+        g_pool_w = w;
+        g_pool_h = h;
+    }
+    CVPixelBufferRef pb = NULL;
+    if (g_pool) CVPixelBufferPoolCreatePixelBuffer(NULL, g_pool, &pb);
+    return pb;
+}
+
+// Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
+// Blood to show (Reel keeps it alive until a later call), or 0 when there is nothing yet.
+uint64_t reel_preview_render(double t, const double *spec, size_t n) {
+    static CVPixelBufferRef shown[3];
+    static int next;
+    ReelStyle *st = g_preview_style;
+    if (!st || n < SPEC_LEN) return 0;
+    if (g_output) {
+        CMTime it = CMTimeMakeWithSeconds(t, 600000);
+        if ([g_output hasNewPixelBufferForItemTime:it]) {
+            CVPixelBufferRef pb = [g_output copyPixelBufferForItemTime:it itemTimeForDisplay:NULL];
+            if (pb) {
+                if (g_last_src) CVPixelBufferRelease(g_last_src);
+                g_last_src = pb;
+            }
+        }
+    }
+    CIImage *src = g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil;
+    CVPixelBufferRef out = pool_buffer((size_t)st.W, (size_t)st.H);
+    if (!out) return 0;
+    [ctx() render:compose(st, src, spec) toCVPixelBuffer:out bounds:CGRectMake(0, 0, st.W, st.H) colorSpace:srgb()];
+    // Keep the last few buffers alive; the UI retains the one it shows.
+    if (shown[next]) CVPixelBufferRelease(shown[next]);
+    shown[next] = out;
+    next = (next + 1) % 3;
+    return (uint64_t)(uintptr_t)out;
+}
+
+// 1 when the preview has a source frame (the first decode after opening can take a moment).
+uint64_t reel_preview_ready(void) { return g_last_src ? 1 : 0; }
+
+// ---------------------------------------------------------------------------------------------
+// Export
+// ---------------------------------------------------------------------------------------------
+
+static _Atomic(double) g_export_progress;
+static _Atomic(bool) g_export_cancel;
+static _Atomic(bool) g_exporting;
+
+double reel_export_progress(void) { return atomic_load(&g_export_progress); }
+
+void reel_export_cancel(void) { atomic_store(&g_export_cancel, true); }
+
+static void export_fail(NSString *path, NSString *msg) {
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    atomic_store(&g_exporting, false);
+    reel_post([NSString stringWithFormat:@"export-error %@", msg]);
+}
+
+// Exports the edited video. `frames` holds one spec per output frame at `fps`; `pieces` and the
+// volumes describe the edit as for the preview. `format` 0 writes MP4 (H.264 + AAC), 1 writes
+// an animated GIF. Posts `export-done PATH` or `export-error MESSAGE`.
+uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *style_p, size_t style_n,
+    const double *frames, size_t frames_n, uint64_t fps, uint64_t format,
+    const double *pieces, size_t pieces_n, double sys_vol, double mic_vol) {
+    if (atomic_load(&g_exporting) || !g_asset || fps == 0) return 0;
+    NSString *path = reel_str(path_p, path_n);
+    ReelStyle *st = parse_style(reel_str(style_p, style_n));
+    if (!st) return 0;
+    NSData *specs = [NSData dataWithBytes:frames length:frames_n * sizeof(double)];
+    NSData *pcs = [NSData dataWithBytes:pieces length:pieces_n * sizeof(double)];
+    size_t count = frames_n / SPEC_LEN;
+    AVAsset *asset = g_asset;
+    atomic_store(&g_exporting, true);
+    atomic_store(&g_export_cancel, false);
+    atomic_store(&g_export_progress, 0.0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+            Built b = build_composition(asset, pcs.bytes, pcs.length / sizeof(double), sys_vol, mic_vol);
+            NSError *err = nil;
+            AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:b.comp error:&err];
+            if (!reader || !b.video) { export_fail(path, err.localizedDescription ?: @"cannot read the recording"); return; }
+            AVAssetReaderTrackOutput *vout = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:b.video
+                outputSettings:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}}];
+            vout.alwaysCopiesSampleData = NO;
+            [reader addOutput:vout];
+            AVAssetReaderAudioMixOutput *aout = nil;
+            if (format == 0 && b.audio.count) {
+                aout = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:b.audio audioSettings:@{
+                    AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2,
+                    AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO}];
+                aout.audioMix = b.mix;
+                aout.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;
+                if ([reader canAddOutput:aout]) [reader addOutput:aout]; else aout = nil;
+            }
+            if (![reader startReading]) { export_fail(path, reader.error.localizedDescription ?: @"cannot read the recording"); return; }
+            const double *spec = specs.bytes;
+            size_t W = (size_t)st.W, H = (size_t)st.H;
+            CVPixelBufferRef cur = NULL;
+            CMSampleBufferRef next = [vout copyNextSampleBuffer];
+            BOOL ok = YES;
+            if (format == 1) {
+                CGImageDestinationRef dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],
+                    (__bridge CFStringRef)UTTypeGIF.identifier, count, NULL);
+                if (!dest) { export_fail(path, @"cannot create the GIF file"); return; }
+                CGImageDestinationSetProperties(dest, (__bridge CFDictionaryRef)@{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFLoopCount: @0}});
+                NSDictionary *frameProps = @{(id)kCGImagePropertyGIFDictionary: @{(id)kCGImagePropertyGIFDelayTime: @(1.0 / fps),
+                    (id)kCGImagePropertyGIFUnclampedDelayTime: @(1.0 / fps)}};
+                for (size_t i = 0; i < count && ok; i++) {
+                    if (atomic_load(&g_export_cancel)) { ok = NO; break; }
+                    double t = (double)i / fps;
+                    while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
+                        CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
+                        if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
+                        CFRelease(next);
+                        next = [vout copyNextSampleBuffer];
+                    }
+                    @autoreleasepool {
+                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
+                        CGImageRef cg = [ctx() createCGImage:img fromRect:CGRectMake(0, 0, W, H) format:kCIFormatRGBA8 colorSpace:srgb()];
+                        if (cg) { CGImageDestinationAddImage(dest, cg, (__bridge CFDictionaryRef)frameProps); CGImageRelease(cg); }
+                    }
+                    atomic_store(&g_export_progress, (double)(i + 1) / MAX(count, 1));
+                }
+                if (ok && !CGImageDestinationFinalize(dest)) ok = NO;
+                CFRelease(dest);
+            } else {
+                AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:path] fileType:AVFileTypeMPEG4 error:&err];
+                if (!writer) { export_fail(path, err.localizedDescription ?: @"cannot create the video file"); return; }
+                double bits = (double)W * H * fps * 0.12;
+                NSDictionary *vset = @{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(W), AVVideoHeightKey: @(H),
+                    AVVideoColorPropertiesKey: @{AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2},
+                    AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @(MAX(bits, 4e6)), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                        AVVideoExpectedSourceFrameRateKey: @(fps), AVVideoMaxKeyFrameIntervalKey: @(fps * 2)}};
+                AVAssetWriterInput *vin = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:vset];
+                AVAssetWriterInputPixelBufferAdaptor *ad = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:vin
+                    sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(W),
+                        (id)kCVPixelBufferHeightKey: @(H), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}}];
+                [writer addInput:vin];
+                AVAssetWriterInput *ain = nil;
+                if (aout) {
+                    AudioChannelLayout stereo = {0};
+                    stereo.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo;
+                    ain = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{AVFormatIDKey: @(kAudioFormatMPEG4AAC),
+                        AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2, AVEncoderBitRateKey: @192000,
+                        AVChannelLayoutKey: [NSData dataWithBytes:&stereo length:sizeof stereo]}];
+                    [writer addInput:ain];
+                }
+                if (![writer startWriting]) { export_fail(path, writer.error.localizedDescription ?: @"cannot write the video"); return; }
+                [writer startSessionAtSourceTime:kCMTimeZero];
+                CMSampleBufferRef abuf = aout ? [aout copyNextSampleBuffer] : NULL;
+                for (size_t i = 0; i < count && ok; i++) {
+                    if (atomic_load(&g_export_cancel)) { ok = NO; break; }
+                    double t = (double)i / fps;
+                    while (next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(next)) <= t + 1e-4) {
+                        CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(next);
+                        if (pb) { if (cur) CVPixelBufferRelease(cur); cur = CVPixelBufferRetain(pb); }
+                        CFRelease(next);
+                        next = [vout copyNextSampleBuffer];
+                    }
+                    while (!vin.readyForMoreMediaData) {
+                        // Feed audio while the video encoder is busy, so neither input stalls the other.
+                        if (ain && abuf && ain.readyForMoreMediaData) {
+                            [ain appendSampleBuffer:abuf];
+                            CFRelease(abuf);
+                            abuf = [aout copyNextSampleBuffer];
+                        } else {
+                            usleep(1000);
+                        }
+                        if (writer.status == AVAssetWriterStatusFailed) break;
+                    }
+                    if (writer.status == AVAssetWriterStatusFailed) { ok = NO; break; }
+                    @autoreleasepool {
+                        CVPixelBufferRef pb = NULL;
+                        CVPixelBufferPoolCreatePixelBuffer(NULL, ad.pixelBufferPool, &pb);
+                        if (!pb) { ok = NO; break; }
+                        CIImage *img = compose(st, cur ? [CIImage imageWithCVPixelBuffer:cur] : nil, spec + i * SPEC_LEN);
+                        [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, W, H) colorSpace:srgb()];
+                        if (![ad appendPixelBuffer:pb withPresentationTime:CMTimeMake((int64_t)i, (int32_t)fps)]) ok = NO;
+                        CVPixelBufferRelease(pb);
+                    }
+                    // Keep audio up to half a second ahead of the video.
+                    while (ain && abuf && ain.readyForMoreMediaData &&
+                           CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(abuf)) < t + 0.5) {
+                        [ain appendSampleBuffer:abuf];
+                        CFRelease(abuf);
+                        abuf = [aout copyNextSampleBuffer];
+                    }
+                    atomic_store(&g_export_progress, (double)(i + 1) / MAX(count, 1) * 0.98);
+                }
+                double end = (double)count / fps;
+                while (ok && ain && abuf) {
+                    if (CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(abuf)) >= end) break;
+                    if (ain.readyForMoreMediaData) {
+                        [ain appendSampleBuffer:abuf];
+                        CFRelease(abuf);
+                        abuf = [aout copyNextSampleBuffer];
+                    } else {
+                        usleep(1000);
+                    }
+                }
+                if (abuf) CFRelease(abuf);
+                [vin markAsFinished];
+                [ain markAsFinished];
+                if (ok) {
+                    [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(end, 600000)];
+                    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                    [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+                    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+                    if (writer.status != AVAssetWriterStatusCompleted) {
+                        if (next) CFRelease(next);
+                        if (cur) CVPixelBufferRelease(cur);
+                        [reader cancelReading];
+                        export_fail(path, writer.error.localizedDescription ?: @"the video could not be saved");
+                        return;
+                    }
+                } else {
+                    [writer cancelWriting];
+                }
+            }
+            if (next) CFRelease(next);
+            if (cur) CVPixelBufferRelease(cur);
+            [reader cancelReading];
+            if (!ok) {
+                BOOL cancelled = atomic_load(&g_export_cancel);
+                [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+                atomic_store(&g_exporting, false);
+                reel_post(cancelled ? @"export-cancelled" : @"export-error The export stopped unexpectedly.");
+                return;
+            }
+            atomic_store(&g_export_progress, 1.0);
+            atomic_store(&g_exporting, false);
+            reel_post([NSString stringWithFormat:@"export-done %@", path]);
+        }
+    });
+    return 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Images for the library
+// ---------------------------------------------------------------------------------------------
+
+// Decodes an image file into RGBA8 pixels, fitted inside `max_w` x `max_h`. Writes width and
+// height into `wh` and returns the bytes needed (call again with a big enough buffer).
+uint64_t reel_image_rgba(const uint8_t *p, size_t n, uint64_t max_w, uint64_t max_h, uint8_t *buf, size_t cap, uint64_t *wh, size_t wh_n) {
+    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!src) return 0;
+    CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+    CFRelease(src);
+    if (!img) return 0;
+    double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img);
+    double k = MIN(1.0, MIN(max_w / iw, max_h / ih));
+    size_t w = MAX((size_t)(iw * k), 1), h = MAX((size_t)(ih * k), 1);
+    uint64_t need = (uint64_t)w * h * 4;
+    if (wh && wh_n >= 2) { wh[0] = w; wh[1] = h; }
+    if (buf && cap >= need) {
+        CGContextRef c = CGBitmapContextCreate(buf, w, h, 8, w * 4, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        if (c) {
+            CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+            CGContextDrawImage(c, CGRectMake(0, 0, w, h), img);
+            CGContextRelease(c);
+        }
+    }
+    CGImageRelease(img);
+    return need;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Library thumbnails as pixel buffers the UI can show directly
+// ---------------------------------------------------------------------------------------------
+
+static NSMutableDictionary<NSString *, id> *g_thumbs;
+
+// A BGRA CVPixelBufferRef of the image at `path`, filled to `w` x `h` pixels (cropped to keep
+// its shape). Cached per path; Reel keeps it alive. 0 when the file cannot be read.
+uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
+    NSString *path = reel_str(p, n);
+    NSString *key = [NSString stringWithFormat:@"%@|%llux%llu", path, w, h];
+    if (!g_thumbs) g_thumbs = [NSMutableDictionary dictionary];
+    id known = g_thumbs[key];
+    if (known) return (uint64_t)(uintptr_t)(__bridge void *)known;
+    CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
+    if (!img || w == 0 || h == 0) return 0;
+    CGRect e = img.extent;
+    double k = MAX(w / e.size.width, h / e.size.height);
+    img = [img imageByApplyingTransform:CGAffineTransformMakeScale(k, k)];
+    e = img.extent;
+    img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-e.origin.x - (e.size.width - w) / 2, -e.origin.y - (e.size.height - h) / 2)];
+    CVPixelBufferRef pb = NULL;
+    NSDictionary *attrs = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs, &pb);
+    if (!pb) return 0;
+    [ctx() render:img toCVPixelBuffer:pb bounds:CGRectMake(0, 0, w, h) colorSpace:srgb()];
+    id obj = (__bridge_transfer id)pb;
+    g_thumbs[key] = obj;
+    return (uint64_t)(uintptr_t)(__bridge void *)obj;
+}

@@ -1,0 +1,34 @@
+// Shared declarations for Reel's native layer (capture, rendering, events).
+// Blood calls the `reel_*` functions through `extern service reel.native.Native`
+// (src/native.blood). Slices arrive as (pointer, length) pairs.
+#pragma once
+#import <Foundation/Foundation.h>
+#include <stdint.h>
+#include <stddef.h>
+
+// Queues one event line for Blood and wakes its event fd. Thread safe.
+void reel_post(NSString *line);
+
+// Builds an NSString from a Blood byte slice.
+NSString *reel_str(const uint8_t *p, size_t n);
+
+// Copies `s` (UTF-8) into `buf`. Returns the full length, which can exceed `cap`.
+uint64_t reel_copy_out(NSString *s, uint8_t *buf, size_t cap);
+
+// Field indexes of one frame spec (must match src/plan.blood).
+enum {
+    SPEC_LEN = 24,
+    F_SRC_T = 0,
+    F_ZOOM = 1,
+    F_CAM_X = 2,
+    F_CAM_Y = 3,
+    F_CUR_X = 4,
+    F_CUR_Y = 5,
+    F_CUR_SCALE = 6,
+    F_CUR_ALPHA = 7,
+    F_CUR_SHAPE = 8,
+    F_CUR_VX = 9,
+    F_CUR_VY = 10,
+    F_RIPPLES = 11,
+    MAX_RIPPLES = 4,
+};

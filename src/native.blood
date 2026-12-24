@@ -1,8 +1,85 @@
+/// The bridge to Reel's native code (`native/*.m`): capture, rendering, export and the macOS
+/// helpers Blood's standard library does not cover. Slices cross as (pointer, length) pairs.
+/// Long-running work reports back through `event_fd` and `event_next`.
 namespace reel.native
 
 pub extern service Native {
-    fn spike_pipe() -> i32 = "reel_spike_pipe"
-    fn spike_poke() = "reel_spike_poke"
-    fn spike_drain() -> u64 = "reel_spike_drain"
-    fn spike_bind(host: u64, slot: u64, frame: u64) -> u64 = "reel_spike_bind"
+    // Events (native/events.m)
+    fn event_fd() -> i32 = "reel_event_fd"
+    fn event_next(mut buf: [u8]) -> u64 = "reel_event_next"
+
+    // Permissions and sources (native/capture.m)
+    fn screen_access(request: u64) -> u64 = "reel_screen_access"
+    fn mic_access(request: u64) -> u64 = "reel_mic_access"
+    fn open_privacy(which: u64) = "reel_open_privacy"
+    fn sources_refresh() = "reel_sources_refresh"
+    fn sources_json(mut buf: [u8]) -> u64 = "reel_sources_json"
+
+    // Recording
+    fn record_start(config: [u8]) -> u64 = "reel_record_start"
+    fn record_stop(discard: u64) = "reel_record_stop"
+    fn record_elapsed() -> f64 = "reel_record_elapsed"
+    fn hotkey(on: u64) = "reel_hotkey"
+    fn pick_area() = "reel_pick_area"
+
+    // Helpers
+    fn reveal(path: [u8]) = "reel_reveal"
+    fn open_file(path: [u8]) = "reel_open_file"
+    fn trash(path: [u8]) -> u64 = "reel_trash"
+    fn activate() = "reel_activate"
+    fn host_now() -> f64 = "reel_host_now"
+    fn main_screen(mut out: [f64]) = "reel_main_screen"
+    fn set_accessory(on: u64) = "reel_set_accessory"
+    fn library_dir(mut buf: [u8]) -> u64 = "reel_library_dir"
+    fn new_recording_dir(mut buf: [u8]) -> u64 = "reel_new_recording_dir"
+    fn thumb(path: [u8], w: u64, h: u64) -> u64 = "reel_thumb"
+
+    // Media, preview and export (native/render.m)
+    fn media_open(path: [u8], mut info: [f64]) -> u64 = "reel_media_open"
+    fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 = "reel_preview_timeline"
+    fn preview_style(json: [u8]) -> u64 = "reel_preview_style"
+    fn preview_render(t: f64, spec: [f64]) -> u64 = "reel_preview_render"
+    fn preview_ready() -> u64 = "reel_preview_ready"
+    fn player_play(rate: f64) = "reel_player_play"
+    fn player_pause() = "reel_player_pause"
+    fn player_playing() -> u64 = "reel_player_playing"
+    fn player_seek(t: f64) = "reel_player_seek"
+    fn player_time() -> f64 = "reel_player_time"
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 = "reel_export_start"
+    fn export_progress() -> f64 = "reel_export_progress"
+    fn export_cancel() = "reel_export_cancel"
+    fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 = "reel_image_rgba"
+}
+
+/// Reads one pending native event line, or none.
+pub fn next_event(mut buf: Vec<u8>) -> Option<str> needs { Native } {
+    if buf.len() < 4096 { buf = Vec.filled(4096, 0u8) }
+    let n = Native.event_next(mut buf)
+    if n == 0 { return .None }
+    .Some(std.text.from_utf8_lossy(buf.view_of()[0..n]))
+}
+
+/// The library folder (~/Movies/Reel).
+pub fn library_dir() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Native.library_dir(mut buf)
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// Creates a new recording folder and returns its path.
+pub fn new_recording_dir() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Native.new_recording_dir(mut buf)
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// The current source list (JSON).
+pub fn sources_json() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(65536, 0u8)
+    let n = Native.sources_json(mut buf)
+    if n > buf.len() {
+        buf = Vec.filled(n, 0u8)
+        let _ = Native.sources_json(mut buf)
+    }
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
 }

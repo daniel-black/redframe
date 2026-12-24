@@ -1,0 +1,9 @@
+/// The editor window: the preview, the inspector and the timeline.
+namespace reel.editor
+
+pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        let _ = s
+    }
+}

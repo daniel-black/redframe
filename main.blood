@@ -1,51 +1,116 @@
+/// Reel: a screen recorder and editor for macOS.
+///
+/// The runner loop declares the windows the state needs, routes messages to `reel.app.on`, and
+/// after each turn pushes fresh pixels (the editor preview, library thumbnails) to the windows.
 namespace reel
 
-@derive(Copy, Eq, Show)
-pub enum Win { Main }
+pub const PREVIEW_SLOT: u32 = 1u32
 
-@derive(Copy, Eq)
-pub enum Msg { Poke, Wake, Tick }
-
-pub struct S { frame: u64 = 0, wakes: u64 = 0, fd: i32 = -1, bound: u64 = 0, host: u64 = 0 }
-
-priv fn draw(s: S, mut v: ui.View<Msg>) {
-    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.all(32.0) }) { mut v =>
-        let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
-        if s.bound > 0 { v.image("vid", ui.Size { w: 640.0, h: 360.0 }, ui.ImageId.external(slot)) }
-        v.button("poke", "Poke (wakes: ${s.wakes}, frame ${s.frame}, bound ${s.bound})", .Poke)
+priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg>, fd: i32) {
+    let recording = s.recording()
+    if !recording && !s.home_hidden {
+        sh.window_with(.Home, "Reel", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.app.Size { w: reel.home.W, h: reel.home.H }, min: .Some(ui.app.Size { w: 860.0, h: 540.0 }) }
+        })
+        sh.on_close(.HomeClosed)
+    }
+    if s.has_doc && !recording {
+        sh.window_with(.Editor, "Reel Editor", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.app.Size { w: s.ed_w, h: s.ed_h }, min: .Some(ui.app.Size { w: 1040.0, h: 700.0 }) }
+        })
+        sh.on_close(.EditorClosed)
+        sh.on_change({ info => .EditorResized { w: info.w, h: info.h } })
+    }
+    let vx = s.screen[0].to_f32()
+    let vy = s.screen[1].to_f32()
+    let vw = s.screen[2].to_f32()
+    let vh = s.screen[3].to_f32()
+    if s.phase == .Starting || s.phase == .Recording || s.phase == .Saving {
+        sh.window_with(.Hud, "Reel Recording", ui.app.WindowSpec {
+            kind: .FloatingPanel {
+                size: ui.app.Size { w: reel.hud.HUD_W, h: reel.hud.HUD_H }
+                origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.HUD_W) * 0.5, y: vy + 28.0 })
+                focus: .NonActivating
+            }
+            screen_share_private: true
+        })
+    }
+    if s.phase == .Countdown {
+        sh.window_with(.Countdown, "Reel Countdown", ui.app.WindowSpec {
+            kind: .OverlayHud {
+                size: ui.app.Size { w: reel.hud.COUNT_W, h: reel.hud.COUNT_H }
+                origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.COUNT_W) * 0.5, y: vy + (vh - reel.hud.COUNT_H) * 0.5 })
+                ignores_mouse: true
+            }
+            screen_share_private: true
+        })
+    }
+    if fd >= 0 { sh.fd(fd, .Wake) }
+    if recording || s.has_doc || s.phase == .PickingArea {
+        sh.every("tick", std.time.millis(16), .Tick)
     }
 }
 
-priv fn on(mut s: S, move msg: Msg, mut _c: ui.Cmds<Msg>) needs { reel.native.Native } {
-    match msg {
-        .Poke => reel.native.Native.spike_poke()
-        .Wake => { s.wakes += reel.native.Native.spike_drain() }
-        .Tick => {
-            s.frame += 1
-        }
+priv fn draw(id: reel.app.Win, s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    match id {
+        .Home => reel.home.draw(s, mut v)
+        .Editor => reel.editor.draw(s, mut v)
+        .Hud => reel.hud.draw_hud(s, mut v)
+        .Countdown => reel.hud.draw_countdown(s, mut v)
     }
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.Native } {
-        let s = S { fd: reel.native.Native.spike_pipe() }
-        let r = ui.app.Runner.open<Win, Msg>()
+        let fd = reel.native.Native.event_fd()
+        let s = reel.app.State {}
+        reel.app.init(mut s)
+        let r = ui.app.Runner.open<reel.app.Win, reel.app.Msg>()
         defer r.close()
-        let turns: u64 = 0
-        while r.next(mut s, { st, mut sh =>
-            sh.window(.Main, "Reel spike", 700.0, 480.0)
-            if st.fd < -5 { sh.fd(st.fd, .Wake) }
-            sh.every("tick", std.time.millis(16), .Tick)
-        }, { _id, st, mut v => draw(st, mut v) }, { mut st, move m, mut c => on(mut st, move m, mut c) }) {
-            turns += 1
-            if s.frame != s.bound {
-                let pb = reel.native.Native.spike_bind(0, 1, s.frame)
-                let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
-                let ok = false
-                let _ = r.with_window(.Main, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) })
-                if ok { s.bound = s.frame }
+        r.set_quit_policy(.Explicit)
+        let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
+        let preview_slot = ui.ExternalSlot.new(PREVIEW_SLOT) ?? ui.ExternalSlot { raw: 1u32 }
+        while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => reel.app.on(mut st, move m, mut c) }) {
+            // The editor preview: render while playing and for a few frames after any change.
+            if s.has_doc && r.is_open(.Editor) {
+                s.sync_preview()
+                if s.playing || s.hot > 0 {
+                    if s.hot > 0 { s.hot -= 1 }
+                    let pb = s.render_preview(mut spec)
+                    if pb != 0 {
+                        let ok = false
+                        let _ = r.with_window(.Editor, { mut w => ok = w.bind_external(preview_slot, .PixelBuffer, pb, false) })
+                        if ok && !s.preview_bound {
+                            s.preview_bound = true
+                            r.invalidate(.Editor)
+                        }
+                    }
+                }
+            } else if !r.is_open(.Editor) {
+                s.preview_bound = false
             }
-            if turns % 20000 == 0 { dbg((turns, s.frame)) }
+            // Library thumbnails.
+            if r.is_open(.Home) && s.thumbs_dirty {
+                s.thumbs_dirty = false
+                let n = std.num.min<u64>(s.library.len(), reel.home.MAX_THUMBS)
+                for i in 0..n {
+                    let path = s.library[i].thumb.clone()
+                    if path.len() == 0 { continue }
+                    let w = std.f32.round(reel.home.THUMB_W * 2.0).to_u64()
+                    let h = std.f32.round(reel.home.THUMB_H * 2.0).to_u64()
+                    let pb = reel.native.Native.thumb(reel.app.bytes(path), w, h)
+                    if pb == 0 { continue }
+                    let slot = ui.ExternalSlot.new(reel.home.THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
+                    let ok = false
+                    let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) })
+                    if ok && i < s.thumbs.len() { s.thumbs[i] = true }
+                }
+                r.invalidate(.Home)
+            } else if !r.is_open(.Home) && !s.thumbs_dirty && s.library.len() > 0 {
+                // Bindings belong to a window; rebind when it opens again.
+                s.thumbs_dirty = true
+                for i in 0..s.thumbs.len() { s.thumbs[i] = false }
+            }
         }
         0
     }

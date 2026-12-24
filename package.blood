@@ -11,9 +11,10 @@ Package {
     ffi: Ffi {
         symbols: ["reel_*"]
         macos: Link {
-            c_sources: ["native/spike.m"]
-            c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "CoreVideo", "IOSurface", "CoreImage", "Metal"]
+            c_sources: ["native/events.m", "native/capture.m", "native/render.m"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
+            frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "QuartzCore", "ScreenCaptureKit", "UniformTypeIdentifiers"]
         }
     }
 }

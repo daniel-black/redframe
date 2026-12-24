@@ -1,0 +1,49 @@
+/// The small windows shown while recording: the countdown and the recording controls.
+namespace reel.hud
+
+pub const HUD_W: f32 = 272.0
+pub const HUD_H: f32 = 52.0
+pub const COUNT_W: f32 = 200.0
+pub const COUNT_H: f32 = 200.0
+
+/// The floating recording controls: a pulsing dot, the time, stop and discard.
+pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style {
+        bg: .Some(reel.theme.ca(0x141417, 0.96)), radius: 14.0, border_w: 1.0
+        border: .Some(reel.theme.ca(0xFFFFFF, 0.10))
+    })
+    v.row("hud", ui.Box { w: .Fill, h: .Fill, style: root, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        let saving = s.phase == .Saving
+        let live = s.phase == .Recording
+        let blink = live && (std.f64.floor(s.elapsed * 1.25).to_u64() % 2 == 0)
+        let dot = v.style(ui.Style { radius: 5.0, bg: .Some(reel.theme.ca(reel.theme.RECORD, if blink || !live { 1.0 } else { 0.35 })) })
+        v.rect("dot", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: dot })
+        let t = v.style(ui.Style { font: reel.theme.digits(15.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+        let label = if saving { "Saving…" } else if live { reel.theme.clock(s.elapsed, false) } else { "Starting…" }
+        v.text_box("time", label, .Fill, .Hug, t)
+        if !saving {
+            reel.widgets.icon_button(mut v, "discard", "trash", 30.0, false, false, .DiscardRecording)
+            let stop = v.style(ui.Style {
+                radius: 8.0, bg: .Some(reel.theme.c(reel.theme.RECORD)), hover_bg: .Some(reel.theme.c(reel.theme.RECORD_HOVER))
+                pressed_bg: .Some(reel.theme.c(reel.theme.RECORD_PRESS)), color: .Some(reel.theme.c(0xFFFFFF))
+            })
+            let lab = v.style(ui.Style { font: reel.theme.semibold(12.5), color: .Some(reel.theme.c(0xFFFFFF)) })
+            v.row("stop", ui.Box { h: .Fixed(30.0), w: .Hug, style: stop, align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                v.system_symbol("i", "stop.fill", 14.0, 11.0, 1, .StyleInk)
+                v.text("l", "Stop", lab)
+            }
+            v.on_click(.StopRecording)
+        }
+    }
+}
+
+/// The big countdown number.
+pub fn draw_countdown(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.62)), radius: 36.0 })
+    v.col("cd", ui.Box { w: .Fill, h: .Fill, style: root, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+        let big = v.style(ui.Style { font: ui.Font.aligned(96.0, ui.FACE_BOLD, .Center), color: .Some(reel.theme.c(0xFFFFFF)) })
+        v.text_box("n", "${s.count_left}", .Fill, .Hug, big)
+        let small = v.style(ui.Style { font: reel.theme.centered(12.0, ui.FACE_MEDIUM), color: .Some(reel.theme.ca(0xFFFFFF, 0.7)) })
+        v.text_box("h", "⌘⇧2 stops recording", .Fill, .Hug, small)
+    }
+}

@@ -1,0 +1,107 @@
+/// Reel's look: one dark palette and the text sizes every window shares.
+namespace reel.theme
+
+pub const BG: u32 = 0x0E0E10
+pub const PANEL: u32 = 0x161619
+pub const RAISED: u32 = 0x1E1E22
+pub const CONTROL: u32 = 0x26262B
+pub const CONTROL_HOVER: u32 = 0x303036
+pub const CONTROL_PRESS: u32 = 0x3A3A41
+pub const LINE: u32 = 0x2A2A30
+pub const LINE_SOFT: u32 = 0x202025
+pub const TEXT: u32 = 0xEDEDF0
+pub const TEXT2: u32 = 0xA3A3AD
+pub const TEXT3: u32 = 0x6C6C76
+pub const ACCENT: u32 = 0x7C5CFF
+pub const ACCENT_HOVER: u32 = 0x8E72FF
+pub const ACCENT_PRESS: u32 = 0x6A4AEB
+pub const RECORD: u32 = 0xFF3B30
+pub const RECORD_HOVER: u32 = 0xFF5247
+pub const RECORD_PRESS: u32 = 0xE0322A
+pub const WARN: u32 = 0xFFB340
+pub const GOOD: u32 = 0x32D74B
+
+/// Timeline colors.
+pub const CLIP: u32 = 0x2F5FD0
+pub const CLIP_EDGE: u32 = 0x5B8CFF
+pub const CUT: u32 = 0x2A1416
+pub const CUT_EDGE: u32 = 0xC2414B
+pub const ZOOM: u32 = 0x5B45C9
+pub const ZOOM_SEL: u32 = 0x8E76FF
+pub const SPEED: u32 = 0xB86B1F
+pub const SPEED_SEL: u32 = 0xF2A03D
+pub const PLAYHEAD: u32 = 0xFF453A
+pub const SELECT: u32 = 0x7C5CFF
+
+pub fn c(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
+
+pub fn ca(x: u32, a: f32) -> ui.Color { ui.Color.from_rgb(x, a) }
+
+pub fn font(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_REGULAR) }
+
+pub fn medium(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_MEDIUM) }
+
+pub fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_SEMIBOLD) }
+
+pub fn bold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_BOLD) }
+
+/// Digits that do not jiggle as they change.
+pub fn digits(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_TABULAR_MONO) }
+
+pub fn centered(size: f32, face: u8) -> ui.Font { ui.Font.aligned(size, face, .Center) }
+
+/// "1:05" or "1:05:09" for whole seconds; with `tenths`, "1:05.3".
+pub fn clock(t: f64, tenths: bool) -> str {
+    let total = reel.math.max(t, 0.0)
+    let secs = std.f64.floor(total).to_u64()
+    let h = secs / 3600
+    let m = (secs / 60) % 60
+    let s = secs % 60
+    let out: str = ""
+    if h > 0 {
+        out.push("$h:")
+        if m < 10 { out.push("0") }
+    }
+    out.push("$m:")
+    if s < 10 { out.push("0") }
+    std.text.push_u64(mut out, s)
+    if tenths {
+        let d = std.f64.floor((total - secs.to_f64()) * 10.0).to_u64()
+        out.push(".")
+        std.text.push_u64(mut out, std.num.min<u64>(d, 9))
+    }
+    out
+}
+
+/// A number with one decimal, such as "2.0" or "0.5".
+pub fn one_decimal(x: f64) -> str {
+    let tenths = std.f64.round(reel.math.abs(x) * 10.0).to_u64()
+    let out: str = if x < 0.0 && tenths > 0 { "-" } else { "" }
+    std.text.push_u64(mut out, tenths / 10)
+    out.push(".")
+    std.text.push_u64(mut out, tenths % 10)
+    out
+}
+
+/// A speed or zoom factor: "2×", "1.5×".
+pub fn factor(x: f64) -> str {
+    let tenths = std.f64.round(x * 10.0).to_u64()
+    let out: str = ""
+    std.text.push_u64(mut out, tenths / 10)
+    if tenths % 10 != 0 {
+        out.push(".")
+        std.text.push_u64(mut out, tenths % 10)
+    }
+    out.push("×")
+    out
+}
+
+test "clock formats" {
+    assert clock(0.0, false) == "0:00"
+    assert clock(65.4, true) == "1:05.4"
+    assert clock(3725.0, false) == "1:02:05"
+    assert one_decimal(2.04) == "2.0"
+    assert one_decimal(0.55) == "0.6"
+    assert factor(2.0) == "2×"
+    assert factor(1.5) == "1.5×"
+}

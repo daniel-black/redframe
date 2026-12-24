@@ -1,0 +1,139 @@
+/// Files on disk: the source list from the native side, the recording library and each
+/// recording's project.
+namespace reel.store
+
+@derive(Show, std.Json)
+pub struct Display {
+    pub id: u64 = 0
+    pub name: str = ""
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    pub scale: f64 = 2.0
+}
+
+@derive(Show, std.Json)
+pub struct Window {
+    pub id: u64 = 0
+    pub app: str = ""
+    pub title: str = ""
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+}
+
+pub fn Window.label(w: Window) -> str {
+    if w.title.len() == 0 { return w.app.clone() }
+    if w.app.len() == 0 { return w.title.clone() }
+    "${w.app} — ${w.title}"
+}
+
+@derive(Show, std.Json)
+pub struct Sources {
+    pub displays: Vec<Display> = []
+    pub windows: Vec<Window> = []
+}
+
+pub fn parse_sources(text: str) -> Sources {
+    let s: Sources = try { std.json.decode(text)? } catch { std.json.Bad { .. } => Sources {} }
+    s
+}
+
+/// One recording in the library.
+pub struct Item {
+    pub dir: str
+    pub name: str
+    pub created: str = ""
+    pub duration: f64 = 0.0
+    pub mode: str = ""
+    pub source: str = ""
+    pub thumb: str = ""
+}
+
+/// The recordings in `root`, newest first. Folders without a finished `meta.json` are skipped.
+pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
+    let out: Vec<Item> = []
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => [] }
+    for e in entries {
+        if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+        let dir = std.path.join(root, e.name)
+        let meta_path = std.path.join(dir, "meta.json")
+        let text: str = try { std.sys.Fs.read_text(meta_path)? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if text.len() == 0 { continue }
+        let meta: reel.rec.Meta = try { std.json.decode(text)? } catch { std.json.Bad { .. } => continue }
+        let thumb = std.path.join(dir, "thumb.jpg")
+        let has_thumb = try { std.sys.Fs.exists(thumb)? } catch { std.sys.IoError { .. } => false }
+        out.push(Item {
+            dir
+            name: e.name.clone()
+            created: meta.created.clone()
+            duration: meta.duration
+            mode: meta.mode.clone()
+            source: meta.source_name.clone()
+            thumb: if has_thumb { thumb } else { "" }
+        })
+    }
+    // Folder names start with the date, so name order is time order.
+    out.sort_by { a, b => if a.name > b.name { .Less } else if a.name < b.name { .Greater } else { .Equal } }
+    out
+}
+
+/// An open recording with its project.
+pub struct Doc {
+    pub dir: str
+    pub rec: reel.rec.Recording
+    pub project: reel.project.Project
+}
+
+/// Loads the recording in `dir`. A missing project gets the defaults plus automatic zooms.
+pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
+    let meta_text: str = try { std.sys.Fs.read_text(std.path.join(dir, "meta.json"))? } catch {
+        std.sys.IoError { .. } => return .Err("This recording has no meta.json. It may still be saving.")
+        std.Malformed { .. } => return .Err("This recording's meta.json is damaged.")
+    }
+    let meta: reel.rec.Meta = try { std.json.decode(meta_text)? } catch { std.json.Bad { .. } => return .Err("This recording's meta.json is damaged.") }
+    let t0 = meta.t0
+    let rec = reel.rec.Recording { meta }
+    let events: str = try { std.sys.Fs.read_text(std.path.join(dir, "events.tsv"))? } catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    reel.rec.parse_events(mut rec, events, t0)
+    let ptext: str = try { std.sys.Fs.read_text(std.path.join(dir, "project.json"))? } catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let project: reel.project.Project = if ptext.len() == 0 {
+        reel.project.Project {}
+    } else {
+        try { std.json.decode(ptext)? } catch { std.json.Bad { .. } => reel.project.Project {} }
+    }
+    if !project.auto_zoomed {
+        project.edits.zooms = reel.camera.refresh_auto(project.edits.zooms, reel.camera.auto_zooms(rec, project.zoom.scale))
+        project.auto_zoomed = true
+    }
+    .Ok(Doc { dir: dir.clone(), rec, project })
+}
+
+/// Saves the project beside its recording. Returns false when the write failed.
+pub fn save(d: Doc) -> bool needs { std.sys.Fs } {
+    let text = std.json.encode(d.project)
+    try {
+        std.sys.write_text(std.path.join(d.dir, "project.json"), text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "sources parse" {
+    let s = parse_sources("{\"displays\":[{\"id\":1,\"name\":\"Built-in\",\"x\":0,\"y\":0,\"w\":1512,\"h\":982,\"scale\":2}],\"windows\":[{\"id\":7,\"app\":\"Safari\",\"title\":\"Home\",\"x\":10,\"y\":20,\"w\":800,\"h\":600}]}")
+    assert s.displays.len() == 1 && s.displays[0].name == "Built-in"
+    assert s.windows[0].label() == "Safari — Home"
+    assert parse_sources("nonsense").displays.len() == 0
+}

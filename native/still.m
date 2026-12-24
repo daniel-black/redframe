@@ -13,10 +13,12 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static BOOL g_shooting;
+static uint64_t g_shot_token;
 
 static void still_fail(NSString *dir, NSString *msg) {
     if (dir.length) [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
     g_shooting = NO;
+    g_shot_token++;
     reel_post([NSString stringWithFormat:@"still-error %@", msg]);
 }
 
@@ -105,7 +107,13 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
         return 1;
     }
     g_shooting = YES;
+    uint64_t token = ++g_shot_token;
     NSString *dir = cfg[@"dir"] ?: @"";
+    // If ScreenCaptureKit never answers, fail once and ignore late callbacks.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!g_shooting || g_shot_token != token) return;
+        still_fail(dir, @"The screenshot took too long.");
+    });
     NSString *mode = cfg[@"mode"] ?: @"display";
     NSString *sourceName = cfg[@"source_name"] ?: @"";
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
@@ -120,6 +128,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
         completionHandler:^(SCShareableContent *content, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!g_shooting || g_shot_token != token) return;
             if (error || !content) { still_fail(dir, error.localizedDescription ?: @"Reel cannot see the screen. Check Screen Recording permission."); return; }
             NSMutableArray *mine = [NSMutableArray array];
             for (SCRunningApplication *a in content.applications) if (a.processID == me) [mine addObject:a];
@@ -145,11 +154,14 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 if (@available(macOS 14.0, *)) sc.ignoreShadowsSingleWindow = YES;
             } else {
                 SCDisplay *disp = nil;
-                for (SCDisplay *d in content.displays) if (wantDisplay != 0 && d.displayID == wantDisplay) disp = d;
                 CGPoint probe = mouse;
-                if (!disp && [mode isEqualToString:@"area"] && rect.count == 4) {
+                if ([mode isEqualToString:@"area"] && rect.count == 4) {
                     probe = CGPointMake([rect[0] doubleValue] + [rect[2] doubleValue] / 2, [rect[1] doubleValue] + [rect[3] doubleValue] / 2);
                 }
+                if ([mode isEqualToString:@"area"] && rect.count == 4) {
+                    for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, probe)) { disp = d; break; }
+                }
+                if (!disp) for (SCDisplay *d in content.displays) if (wantDisplay != 0 && d.displayID == wantDisplay) disp = d;
                 if (!disp) for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, probe)) disp = d;
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { still_fail(dir, @"No display to capture."); return; }
@@ -180,12 +192,17 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
             if (@available(macOS 14.0, *)) {
                 [SCScreenshotManager captureImageWithFilter:filter configuration:sc completionHandler:^(CGImageRef image, NSError *err) {
                     if (!image) {
-                        dispatch_async(dispatch_get_main_queue(), ^{ still_fail(dir, err.localizedDescription ?: @"The screenshot failed."); });
+                        NSString *msg = err.localizedDescription ?: @"The screenshot failed.";
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            if (!g_shooting || g_shot_token != token) return;
+                            still_fail(dir, msg);
+                        });
                         return;
                     }
                     CGImageRetain(image);
                     dispatch_async(dispatch_get_main_queue(), ^{
                         @autoreleasepool {
+                        if (!g_shooting || g_shot_token != token) { CGImageRelease(image); return; }
                         [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
                         BOOL ok = write_png(image, [dir stringByAppendingPathComponent:@"still.png"], scale);
                         if (ok) write_thumb(image, [dir stringByAppendingPathComponent:@"thumb.jpg"]);
@@ -199,6 +216,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                         NSData *d = [NSJSONSerialization dataWithJSONObject:meta options:NSJSONWritingPrettyPrinted error:nil];
                         [d writeToFile:[dir stringByAppendingPathComponent:@"meta.json"] atomically:YES];
                         g_shooting = NO;
+                        g_shot_token++;
                         reel_post([NSString stringWithFormat:@"still-done %@", dir]);
                         }
                     });

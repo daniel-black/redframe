@@ -153,6 +153,18 @@ pub enum Msg {
     CropReset
     /// A drag on the crop view: position as fractions of the image, and the view's size in points.
     CropDrag { kind: u8, x: f64, y: f64, w: f64, h: f64 }
+    // Markup (screenshots)
+    MarkTool { tool: u64 }
+    /// A drag on the preview: x and y are fractions of the canvas, w and h its size in points.
+    MarkDrag { kind: u8, x: f64, y: f64, w: f64, h: f64 }
+    MarkColor { color: u64 }
+    MarkSize { size: u64 }
+    MarkText { value: str }
+    MarkDelete
+    /// Esc: a selected mark is let go; with none, the tool goes back to Select.
+    MarkEscape
+    /// Opens or closes the Copy button's menu (Copy Image, Copy Text).
+    CopyMenu { open: bool }
     CopyStill
     SaveFrame
     // Recording
@@ -352,6 +364,20 @@ pub struct State {
     pub discard_armed_until: f64 = 0.0
     /// The still editor shows the whole image with the crop box.
     pub cropping: bool = false
+    // Markup (screenshots): the tool, the selected mark (NO_MARK: none), the color and size for
+    // new marks, and the drag in progress.
+    pub tool: u64 = reel.markup.TOOL_SELECT
+    pub mark_sel: u64 = NO_MARK
+    pub mark_color: u64 = 0
+    pub mark_size: u64 = 1
+    pub mark_dragging: bool = false
+    pub mark_new: bool = false
+    pub mark_moved: bool = false
+    pub mark_grab: u64 = 0
+    pub mark_start: reel.markup.Mark = reel.markup.Mark {}
+    pub mark_ax: f64 = 0.0
+    pub copy_menu: bool = false
+    pub mark_ay: f64 = 0.0
     /// The crop when cropping began, for Cancel and for undo.
     pub crop_before: reel.crop.Crop = reel.crop.Crop {}
     /// The current crop drag: what it holds, the crop when it began and where it began.
@@ -592,9 +618,125 @@ priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The editor's text fields; while one has focus, plain keys go to it.
-pub fn editor_field_ids() -> [ui.Id; 2] {
+pub fn editor_field_ids() -> [ui.Id; 3] {
     let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
-    [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex")]
+    [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex"), body.child("mk").child("txt")]
+}
+
+/// No mark is selected.
+pub const NO_MARK: u64 = 0xFFFFFFFF
+
+/// The selected mark, if any.
+pub fn State.sel_mark(s: State) -> Option<reel.markup.Mark> {
+    if !s.is_still() || s.mark_sel >= s.doc.project.marks.len() { return .None }
+    .Some(s.doc.project.marks[s.mark_sel].clone())
+}
+
+/// Where the image shows on the preview canvas, for mapping pointer positions to marks.
+pub fn State.mark_view(s: State) -> reel.markup.View {
+    let p = s.doc.project
+    let (sw, sh) = p.src_size(s.doc.rec.meta)
+    let aspect = if sh == 0 { 1.0 } else { sw.to_f64() / sh.to_f64() }
+    let c = reel.project.content(p.look, aspect)
+    reel.markup.View { cx: c.x, cy: c.y, cw: c.w, ch: c.h, kx: p.crop.x, ky: p.crop.y, kw: p.crop.w, kh: p.crop.h }
+}
+
+/// How near (in preview points) a click must be to grab a mark or a handle.
+pub const MARK_GRAB: f64 = 8.0
+
+/// The markup tools apply: a screenshot, not cropping, no export sheet.
+pub fn State.marking(s: State) -> bool { s.is_still() && !s.cropping && s.export == .Idle }
+
+priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs { reel.native.Native } {
+    if !s.marking() { return }
+    let v = s.mark_view()
+    let (ix, iy) = v.to_image(x, y)
+    let m = s.doc.rec.meta
+    let pw = reel.math.max(m.width.to_f64(), 1.0)
+    let ph = reel.math.max(m.height.to_f64(), 1.0)
+    // Preview points to image pixels.
+    let tol = MARK_GRAB * (pw * v.kw) / reel.math.max(w * v.cw, 1.0)
+    if kind == DRAG_START {
+        s.mark_dragging = false
+        s.mark_moved = false
+        s.mark_new = false
+        // The selected mark's handles and body come first, whatever the tool.
+        let grab_sel: Option<u64> = match s.sel_mark() {
+            .Some(sm) => {
+                let g = reel.markup.grab_at(sm, ix, iy, pw, ph, tol)
+                if g != reel.markup.GRAB_MOVE || reel.markup.hits(sm, ix, iy, pw, ph, tol) { .Some(g) } else { .None }
+            }
+            .None => .None
+        }
+        if grab_sel is .Some(g) {
+            s.mark_grab = g
+        } else if s.tool == reel.markup.TOOL_SELECT {
+            let .Some(i) = reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol) else {
+                s.mark_sel = NO_MARK
+                return
+            }
+            s.mark_sel = i
+            s.mark_grab = reel.markup.GRAB_MOVE
+        } else {
+            begin_edit(mut s, 0)
+            let n = if s.tool == reel.markup.STEP { reel.markup.next_step(s.doc.project.marks) } else { 0 }
+            let mk = reel.markup.made(s.tool, ix, iy, ix, iy, s.mark_color, s.mark_size, n)
+            s.doc.project.marks.push(mk)
+            s.mark_sel = s.doc.project.marks.len() - 1
+            s.mark_new = true
+            s.mark_moved = true
+            // A step or a text follows the pointer; the others stretch from where the drag began.
+            let pinned = s.tool == reel.markup.STEP || s.tool == reel.markup.TEXT
+            s.mark_grab = if pinned { reel.markup.GRAB_MOVE } else { reel.markup.GRAB_P1 }
+            changed(mut s)
+        }
+        s.mark_start = s.doc.project.marks[s.mark_sel].clone()
+        s.mark_ax = ix
+        s.mark_ay = iy
+        s.mark_dragging = true
+        return
+    }
+    if !s.mark_dragging || s.mark_sel >= s.doc.project.marks.len() { return }
+    let i = s.mark_sel
+    if kind == DRAG_CANCEL {
+        s.mark_dragging = false
+        if s.mark_new {
+            let _ = s.doc.project.marks.remove(i) ?? reel.markup.Mark {}
+            s.mark_sel = NO_MARK
+            let _ = s.undo.pop() ?? ""
+        } else {
+            s.doc.project.marks[i] = s.mark_start.clone()
+        }
+        changed(mut s)
+        return
+    }
+    let dx = ix - s.mark_ax
+    let dy = iy - s.mark_ay
+    if !s.mark_moved {
+        // A click that does not move only selects: no undo step.
+        if (dx * pw).abs() < 1.0 && (dy * ph).abs() < 1.0 && kind != DRAG_END { return }
+        if kind == DRAG_END { s.mark_dragging = false; return }
+        begin_edit(mut s, 0)
+        s.mark_moved = true
+    }
+    s.doc.project.marks[i] = reel.markup.dragged(s.mark_start, s.mark_grab, dx, dy)
+    if kind == DRAG_END {
+        s.mark_dragging = false
+        if s.mark_new && !reel.markup.worth_keeping(s.doc.project.marks[i], pw, ph) {
+            // A click with a stretching tool makes nothing.
+            let _ = s.doc.project.marks.remove(i) ?? reel.markup.Mark {}
+            s.mark_sel = NO_MARK
+            let _ = s.undo.pop() ?? ""
+        }
+    }
+    changed(mut s)
+}
+
+/// Starts an undo step (one per `kind` burst) for a change to the selected mark. False: none.
+priv fn begin_mark_edit(mut s: State, kind: u64) -> bool needs { reel.native.Native } {
+    if s.sel_mark() is .None { return false }
+    begin_edit(mut s, kind)
+    true
 }
 
 pub fn is_editor_field(id: ui.Id) -> bool {
@@ -1054,6 +1196,9 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.style_key = ""
     s.timeline_key = ""
     s.marks_key = ""
+    s.tool = reel.markup.TOOL_SELECT
+    s.mark_sel = NO_MARK
+    s.mark_dragging = false
     s.preview_dirty = true
     s.preview_bound = false
     s.hot = 90
@@ -2022,6 +2167,34 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.doc.project.crop = reel.crop.Crop {}
             crop_view_changed(mut s)
         }
+        .MarkTool { tool } => {
+            if !s.marking() { return }
+            s.tool = tool
+            s.mark_sel = NO_MARK
+        }
+        .MarkDrag { kind, x, y, w, h } => mark_drag(mut s, kind, x, y, w, h)
+        .CopyMenu { open } => s.copy_menu = open && s.is_still()
+        .MarkColor { color } => {
+            s.mark_color = color
+            if begin_mark_edit(mut s, 41) { s.doc.project.marks[s.mark_sel].color = color; changed(mut s) }
+        }
+        .MarkSize { size } => {
+            s.mark_size = size
+            if begin_mark_edit(mut s, 42) { s.doc.project.marks[s.mark_sel].size = size; changed(mut s) }
+        }
+        .MarkText { value } => {
+            if begin_mark_edit(mut s, 40) { s.doc.project.marks[s.mark_sel].text = value; changed(mut s) }
+        }
+        .MarkDelete => {
+            if s.sel_mark() is .None { return }
+            begin_edit(mut s, 0)
+            let _ = s.doc.project.marks.remove(s.mark_sel) ?? reel.markup.Mark {}
+            s.mark_sel = NO_MARK
+            changed(mut s)
+        }
+        .MarkEscape => {
+            if s.mark_sel != NO_MARK { s.mark_sel = NO_MARK } else { s.tool = reel.markup.TOOL_SELECT }
+        }
         .CropDrag { kind, x, y, w, h } => {
             if !s.cropping { return }
             if kind == DRAG_START {
@@ -2042,6 +2215,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .ShotTick => { if s.shot_dir.len() > 0 && now() >= s.shot_until { s.shot_dir = "" } }
         .CopyStill => {
+            s.copy_menu = false
             if !s.is_still() { return }
             let p = still_png(s.doc.dir)
             let ok = reel.native.Native.still_export(bytes(p), bytes(full_style(s.doc)), bytes(""), 1, s.doc.rec.meta.scale) == 1
@@ -2511,6 +2685,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if s.export_path.len() > 0 { reel.native.Native.reveal(bytes(s.export_path)) }
         }
         .CopyText => {
+            s.copy_menu = false
             if !s.is_still() { return }
             let c = s.doc.project.crop
             reel.native.Native.copy_text(bytes(still_png(s.doc.dir)), c.x, c.y, c.w, c.h)
@@ -2537,6 +2712,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 let text = s.undo.pop() ?? ""
                 s.redo.push(std.json.encode(s.doc.project))
                 restore(mut s, text)
+                s.mark_sel = NO_MARK
                 s.edit_kind = 0
             }
         }
@@ -2546,6 +2722,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 let text = s.redo.pop() ?? ""
                 s.undo.push(std.json.encode(s.doc.project))
                 restore(mut s, text)
+                s.mark_sel = NO_MARK
                 s.edit_kind = 0
             }
         }

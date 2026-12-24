@@ -1206,3 +1206,88 @@ test "the library order is saved in the settings" {
         assert s.search == ""
     }
 }
+
+priv fn drag(mut s: reel.app.State, ax: f64, ay: f64, bx: f64, by: f64) needs { std.sys.Fs, reel.native.Native } {
+    send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: ax, y: ay, w: 1000.0, h: 800.0 })
+    send(mut s, .MarkDrag { kind: reel.app.DRAG_MOVE, x: (ax + bx) * 0.5, y: (ay + by) * 0.5, w: 1000.0, h: 800.0 })
+    send(mut s, .MarkDrag { kind: reel.app.DRAG_END, x: bx, y: by, w: 1000.0, h: 800.0 })
+}
+
+test "markup: drawing, selecting, moving, deleting and undo" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        assert s.marking() && s.tool == reel.markup.TOOL_SELECT
+        // An arrow drawn by a drag; it stays selected, and one undo step removes it.
+        send(mut s, .MarkTool { tool: reel.markup.ARROW })
+        drag(mut s, 0.1, 0.1, 0.5, 0.5)
+        assert s.doc.project.marks.len() == 1 && s.mark_sel == 0
+        let a = s.doc.project.marks[0]
+        assert a.kind == reel.markup.ARROW && (a.x1 - 0.5).abs() < 1e-9 && (a.y0 - 0.1).abs() < 1e-9
+        send(mut s, .Undo)
+        assert s.doc.project.marks.len() == 0 && s.mark_sel == reel.app.NO_MARK
+        send(mut s, .Redo)
+        assert s.doc.project.marks.len() == 1
+        // A click with the box tool makes nothing, and leaves no undo step.
+        send(mut s, .MarkTool { tool: reel.markup.RECT })
+        let undos = s.undo.len()
+        drag(mut s, 0.7, 0.7, 0.7, 0.7)
+        assert s.doc.project.marks.len() == 1 && s.undo.len() == undos
+        // Steps count up by clicks.
+        send(mut s, .MarkTool { tool: reel.markup.STEP })
+        drag(mut s, 0.8, 0.2, 0.8, 0.2)
+        drag(mut s, 0.8, 0.4, 0.8, 0.4)
+        assert s.doc.project.marks.len() == 3 && s.doc.project.marks[2].n == 2
+        // Select: a click on the arrow's line picks it; a drag moves it.
+        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
+        send(mut s, .MarkDrag { kind: reel.app.DRAG_END, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
+        assert s.mark_sel == 0
+        drag(mut s, 0.3, 0.3, 0.4, 0.3)
+        assert (s.doc.project.marks[0].x0 - 0.2).abs() < 1e-9 && (s.doc.project.marks[0].x1 - 0.6).abs() < 1e-9
+        // A color applies to the selected mark and to new ones.
+        send(mut s, .MarkColor { color: 4 })
+        assert s.doc.project.marks[0].color == 4 && s.mark_color == 4
+        // A click on empty space lets go; Delete then does nothing.
+        send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: 0.95, y: 0.9, w: 1000.0, h: 800.0 })
+        assert s.mark_sel == reel.app.NO_MARK
+        send(mut s, .MarkDelete)
+        assert s.doc.project.marks.len() == 3
+        // Esc with nothing selected goes back to Select.
+        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        send(mut s, .MarkEscape)
+        assert s.tool == reel.markup.TOOL_SELECT
+    }
+}
+
+test "markup: text marks take typed text; marks reach the preview and the export" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        drag(mut s, 0.2, 0.2, 0.2, 0.2)
+        assert s.doc.project.marks.len() == 1 && s.doc.project.marks[0].text == "Text"
+        send(mut s, .MarkText { value: "Click here" })
+        send(mut s, .MarkText { value: "Click here!" })
+        assert s.doc.project.marks[0].text == "Click here!"
+        // Typing is one undo step.
+        send(mut s, .Undo)
+        assert s.doc.project.marks[0].text == "Text"
+        // The preview gets the marks separately from the style.
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_marks")
+        FakeCtrl.clear_calls()
+        s.preview_dirty = true
+        s.sync_preview()
+        assert !called("preview_marks")
+        // The export style carries them.
+        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st.marks.len() == 1
+        // Other documents start with the Select tool and nothing selected.
+        s.open_doc("/lib/s")
+        assert s.tool == reel.markup.TOOL_SELECT && s.mark_sel == reel.app.NO_MARK
+    }
+}

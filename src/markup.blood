@@ -84,6 +84,19 @@ pub fn tool_key(tool: u64) -> str {
     }
 }
 
+/// The character code of a tool's key, lower case.
+pub fn tool_char(tool: u64) -> u32 {
+    match tool {
+        0 => 97u32
+        1 => 114u32
+        2 => 116u32
+        3 => 104u32
+        4 => 98u32
+        5 => 110u32
+        _ => 118u32
+    }
+}
+
 /// The next step number: one more than the highest so far.
 pub fn next_step(marks: Vec<Mark>) -> u64 {
     let n: u64 = 0

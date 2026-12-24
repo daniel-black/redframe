@@ -259,16 +259,21 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     assert !has(w, main.child("bottom"))
     let tabs = main.child("mid").child("inspector").child("tabs")
     assert has(w, tabs.child("t0")) && has(w, tabs.child("t4")) && !has(w, tabs.child("t1"))
-    assert has(w, main.child("bar").child("copy")) && !has(w, main.child("bar").child("frame"))
-    assert has(w, main.child("bar").child("home")) && has(w, main.child("bar").child("trash"))
+    assert has(w, main.child("bar").child("copyg").child("copy")) && !has(w, main.child("bar").child("frame"))
+    assert has(w, main.child("bar").child("back")) && has(w, main.child("bar").child("trash"))
+    assert !has(w, main.child("bar").child("home")) && !has(w, main.child("bar").child("ocr"))
     // The still toolbar fits at the smallest editor width.
     let w2 = ui.Scene.open<reel.app.Msg>(2048u64, 1040.0, 700.0)
     let s2 = still_state()
     s2.ed_w = 1040.0
     let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_editor)
     let ex = rect_of(w2, main.child("bar").child("export"))
-    let ocr = rect_of(w2, main.child("bar").child("ocr"))
-    assert ex.x + ex.w <= 1040.0 && ocr.w > 0.0
+    let cm = rect_of(w2, main.child("bar").child("copyg").child("copym"))
+    let tools = rect_of(w2, main.child("bar").child("tools"))
+    let crop = rect_of(w2, main.child("bar").child("crop"))
+    assert ex.x + ex.w <= 1040.0 && cm.w > 0.0
+    // The markup tools end before the buttons on the right start.
+    assert tools.w > 7.0 * 28.0 && tools.x + tools.w < crop.x
     // The preview takes the room the timeline left.
     let (_, rh) = s.preview_room()
     assert rh > 600.0
@@ -285,7 +290,9 @@ test "the video editor offers Save Frame" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let bar = ui.key("root").child("main").child("bar")
-    assert has(w, bar.child("frame")) && has(w, bar.child("home")) && has(w, bar.child("trash"))
+    assert has(w, bar.child("frame")) && has(w, bar.child("back")) && has(w, bar.child("trash"))
+    // Markup is for screenshots only.
+    assert !has(w, bar.child("tools"))
     // The toolbar fits: Export ends inside the window.
     let e = rect_of(w, bar.child("export"))
     assert e.x + e.w <= 1200.0
@@ -993,4 +1000,33 @@ test "the rename field takes the focus; Return saves and Esc cancels" {
     w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, rename_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert s.notice == "cancelled"
+}
+
+test "a selected mark shows its outline and handles over the preview" {
+    let s = still_state()
+    s.preview_bound = true
+    s.doc.project.marks.push(reel.markup.Mark { kind: reel.markup.RECT, x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 })
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let pv = ui.key("root").child("main").child("mid").child("stage").child("c").child("pv")
+    assert has(w, pv.child("markhit")) && !has(w, pv.child("sel"))
+    s.mark_sel = 0
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let p = rect_of(w, pv)
+    let sel = rect_of(w, pv.child("sel").child("r"))
+    // The outline sits 3 pt outside the mark, mapped through the framing.
+    let (ax, _) = s.mark_view().to_canvas(0.25, 0.25)
+    let (bx, _) = s.mark_view().to_canvas(0.75, 0.75)
+    assert (sel.x - (p.x + ax.to_f32() * p.w - 3.0)).abs() < 1.5 && (sel.w - ((bx - ax).to_f32() * p.w + 6.0)).abs() < 1.5
+    assert has(w, pv.child("k0")) && has(w, pv.child("k3")) && !has(w, pv.child("k4"))
+    // An arrow has two handles and no outline.
+    s.doc.project.marks[0].kind = reel.markup.ARROW
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !has(w, pv.child("sel")) && has(w, pv.child("k1")) && !has(w, pv.child("k2"))
+    // The Markup section shows Delete for the selection.
+    let mk = ui.key("root").child("main").child("mid").child("inspector").child("body").child("mk")
+    assert has(w, mk.child("selrow").child("del"))
 }

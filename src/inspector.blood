@@ -247,8 +247,56 @@ priv fn canvas_section(l: reel.project.Look, mut v: ui.View<reel.app.Msg>) {
 pub const SIZE_W: f32 = 90.0
 pub const SIZE_GAP: f32 = 7.0
 
+/// Markup on a screenshot: the color and size for new marks (and the selected one), the text of
+/// a selected text mark, and a way to delete the selected mark.
+priv fn markup(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let sel = s.sel_mark()
+    let color = match sel { .Some(m) => m.color, .None => s.mark_color }
+    let size = match sel { .Some(m) => m.size, .None => s.mark_size }
+    let g = reel.widgets.section_open(mut v, "mk", "MARKUP")
+        // The dots spread across the panel, edge to edge.
+        let n = reel.markup.COLORS.len().to_f32()
+        v.row("cols", ui.Box { w: .Fill, gap: (INNER_W - n * 22.0) / (n - 1.0), align: .Center }) { mut v =>
+            for i in 0..reel.markup.COLORS.len() {
+                reel.widgets.color_dot(mut v, "c$i", reel.markup.COLORS[i], i == color, .MarkColor { color: i })
+            }
+        }
+        reel.widgets.segments(mut v, "size", ["Thin", "Medium", "Bold"], size, INNER_W, { i => .MarkSize { size: i } })
+        if sel is .Some(m) {
+            if m.kind == reel.markup.TEXT {
+                let fst = v.style(ui.Style {
+                    bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 8.0, border_w: 1.0
+                    border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+                    hover_border: .Some(reel.theme.c(reel.theme.LINE))
+                    color: .Some(reel.theme.c(reel.theme.TEXT))
+                    font: reel.theme.font(13.0)
+                    pad: ui.Insets.xy(10.0, 7.0)
+                })
+                v.field("txt", "Text", m.text, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(reel.theme.font(13.0)), style: fst }, { move value => .MarkText { value } })
+            }
+            v.row("selrow", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                let hint = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                v.text("k", "${reel.markup.tool_name(m.kind)} selected", hint)
+                v.spacer("s", .Fill, .Fixed(1.0))
+                reel.widgets.button_sized(mut v, "del", "Delete", .Plain, .Hug, 26.0, 12.0, .MarkDelete)
+            }
+        } else {
+            let hint = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let msg = if s.tool == reel.markup.TOOL_SELECT {
+                if s.doc.project.marks.len() == 0 { "Pick a tool in the toolbar, then drag on the picture." } else { "Click a mark to change it. Drag its handles to resize it." }
+            } else if s.tool == reel.markup.STEP || s.tool == reel.markup.TEXT {
+                "Click on the picture to place it."
+            } else {
+                "Drag on the picture to draw."
+            }
+            v.text_box("hint", msg, .Fill, .Hug, hint)
+        }
+    v.end(move g)
+}
+
 priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let l = s.doc.project.look
+    if s.is_still() && !s.cropping { markup(s, mut v) }
     let g5 = reel.widgets.section_open(mut v, "bg", "BACKGROUND")
         let cols: Vec<ui.GridTrack> = []
         for _ in 0..SWATCH_COLS { cols.push(.Fixed(reel.widgets.SWATCH)) }

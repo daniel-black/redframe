@@ -542,7 +542,7 @@ static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
         CGRect r = CGRectIntegral(CGRectStandardize(CGRectMake(e.origin.x + MIN(x0, x1), e.origin.y + H - MAX(y0, y1), fabs(x1 - x0), fabs(y1 - y0))));
         if (r.size.width < 2 || r.size.height < 2) continue;
         // Big blocks, so nothing underneath can be read back.
-        double block = MAX(MAX(W, H) / 70.0, 8.0);
+        double block = MAX(MAX(W, H) / 45.0, 10.0);
         CIFilter *px = [CIFilter filterWithName:@"CIPixellate"];
         [px setValue:[[src imageByCroppingToRect:r] imageByClampingToExtent] forKey:kCIInputImageKey];
         [px setValue:@(block) forKey:kCIInputScaleKey];

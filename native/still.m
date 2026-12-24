@@ -4,7 +4,7 @@
 // for the library, and `meta.json` with `"kind": "still"`. The look (background, padding...) is
 // applied later by the compositor in render.m, exactly as for video frames.
 #if !__has_feature(objc_arc)
-#error "Reel's native code requires ARC"
+#error "Bloodshot's native code requires ARC"
 #endif
 #import "reel.h"
 #import <Cocoa/Cocoa.h>
@@ -140,7 +140,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
         completionHandler:^(SCShareableContent *content, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!g_shooting || g_shot_token != token) return;
-            if (error || !content) { still_fail(dir, error.localizedDescription ?: @"Reel cannot see the screen. Check Screen Recording permission."); return; }
+            if (error || !content) { still_fail(dir, error.localizedDescription ?: @"Bloodshot cannot see the screen. Check Screen Recording permission."); return; }
             NSMutableArray *mine = [NSMutableArray array];
             for (SCRunningApplication *a in content.applications) if (a.processID == me) [mine addObject:a];
             SCContentFilter *filter = nil;
@@ -231,7 +231,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                             @"mode": metaMode, @"source_name": name ?: @"", @"created": created,
                         };
                         CGImageRelease(image);
-                        if (!ok) { still_fail(dir, @"Reel could not save the screenshot."); return; }
+                        if (!ok) { still_fail(dir, @"Bloodshot could not save the screenshot."); return; }
                         NSData *d = [NSJSONSerialization dataWithJSONObject:meta options:NSJSONWritingPrettyPrinted error:nil];
                         [d writeToFile:[dir stringByAppendingPathComponent:@"meta.json"] atomically:YES];
                         g_shooting = NO;

@@ -10,7 +10,7 @@ pub const COUNT_H: f32 = 200.0
 /// The floating recording controls: a pulsing dot, the time, stop and discard.
 pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style {
-        bg: .Some(reel.theme.ca(0x141417, 0.96)), radius: HUD_RADIUS, border_w: 1.0
+        bg: .Some(reel.theme.ca(0x181314, 0.96)), radius: HUD_RADIUS, border_w: 1.0
         border: .Some(reel.theme.ca(0xFFFFFF, 0.10))
     })
     v.row("hud", ui.Box { w: .Fill, h: .Fill, style: root, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
@@ -78,11 +78,11 @@ pub const SHOT_SLOT: u32 = 2u32
 /// The quick-actions panel after a screenshot: a thumbnail, Copy, Edit, Show in Finder, close.
 pub fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style {
-        bg: .Some(reel.theme.ca(0x141417, 0.97)), radius: SHOT_RADIUS, border_w: 1.0
+        bg: .Some(reel.theme.ca(0x181314, 0.97)), radius: SHOT_RADIUS, border_w: 1.0
         border: .Some(reel.theme.ca(0xFFFFFF, 0.10))
     })
     v.col("shot", ui.Box { w: .Fill, h: .Fill, style: root, gap: 10.0, pad: ui.Insets.all(10.0) }) { mut v =>
-        let frame = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(0x0A0A0C)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        let frame = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
         v.stack("th", ui.Box { w: .Fixed(SHOT_THUMB_W), h: .Fixed(SHOT_THUMB_H), style: frame }) { mut v =>
             if s.shot_thumb {
                 let slot = ui.ExternalSlot.new(SHOT_SLOT) ?? ui.ExternalSlot { raw: SHOT_SLOT }

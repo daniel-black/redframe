@@ -96,7 +96,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
     v.scroll("set", ui.Box { w: .Fill, h: .Fill, style: root, gap: 14.0, pad: ui.Insets { left: 24.0, top: 44.0, right: 24.0, bottom: 24.0 } }) { mut v =>
         let g1 = card(mut v, "general", "GENERAL")
-            let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Reel starts in the menu bar when you log in." }
+            let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Bloodshot starts in the menu bar when you log in." }
             switch_row(mut v, "login", "Open at login", login_note, s.login != 0, .SetLogin { on: s.login == 0 })
             if s.settings_note.len() > 0 {
                 text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, reel.theme.WARN)

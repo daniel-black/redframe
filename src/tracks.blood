@@ -104,7 +104,7 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let d = s.duration()
     let ts = p.edits.trim_start
     let te = p.trim_end(d)
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
     v.stack("clip", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: lane }) { mut v =>
         let body = v.style(ui.Style {
             radius: 8.0, border_w: 1.0
@@ -152,7 +152,7 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 priv fn zooms(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
     v.stack("zoom", ui.Box { w: .Fill, h: .Fixed(ZOOM_H), style: lane }) { mut v =>
         for i in 0..p.edits.zooms.len() {
             let z = p.edits.zooms[i]
@@ -186,7 +186,7 @@ priv fn zooms(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 priv fn speeds(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x121215)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
     v.stack("speed", ui.Box { w: .Fill, h: .Fixed(SPEED_H), style: lane }) { mut v =>
         for i in 0..p.edits.speeds.len() {
             let z = p.edits.speeds[i]

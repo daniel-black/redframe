@@ -218,7 +218,7 @@ priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.end(move g12)
     v.end(move g11)
     let g13 = reel.widgets.section_open(mut v, "auto", "AUTOMATIC")
-        text(mut v, "t", "Reel zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+        text(mut v, "t", "Bloodshot zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
         v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             reel.widgets.button(mut v, "az", "Redo Auto Zoom", .Plain, .AutoZoom)
             reel.widgets.button(mut v, "idle", "Speed Up Quiet Parts", .Plain, .SpeedUpIdle)

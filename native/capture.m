@@ -3,10 +3,10 @@
 // logs pointer moves, clicks, key presses and cursor shapes, the area picker and the global
 // stop shortcut.
 //
-// The video is captured without the cursor. Reel draws the cursor itself from `events.tsv`,
+// The video is captured without the cursor. Bloodshot draws the cursor itself from `events.tsv`,
 // so it can smooth it, enlarge it and add click effects.
 #if !__has_feature(objc_arc)
-#error "Reel's native code requires ARC"
+#error "Bloodshot's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -22,7 +22,7 @@
 // Permissions
 // ---------------------------------------------------------------------------------------------
 
-// 1 when Reel may record the screen. With `request`, asks macOS (once) and returns the result.
+// 1 when Bloodshot may record the screen. With `request`, asks macOS (once) and returns the result.
 uint64_t reel_screen_access(uint64_t request) {
     if (CGPreflightScreenCaptureAccess()) return 1;
     if (request) return CGRequestScreenCaptureAccess() ? 1 : 0;
@@ -573,7 +573,7 @@ static ReelRecorder *g_rec;
             if (offset > 0) {
                 copy = copy_retimed_sample(sb, offset);
                 if (!copy) {
-                    [self fail:@"Reel could not retime the recording."];
+                    [self fail:@"Bloodshot could not retime the recording."];
                     return;
                 }
                 send = copy;
@@ -581,7 +581,7 @@ static ReelRecorder *g_rec;
             BOOL ok = [self.videoIn appendSampleBuffer:send];
             if (copy) CFRelease(copy);
             if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
-                [self fail:@"Reel could not write the recording (is the disk full?)"];
+                [self fail:@"Bloodshot could not write the recording (is the disk full?)"];
                 return;
             }
             atomic_store(&_footage, true);
@@ -605,7 +605,7 @@ static ReelRecorder *g_rec;
         if (offset > 0) {
             copy = copy_retimed_sample(sb, offset);
             if (!copy) {
-                [self fail:@"Reel could not retime the recording."];
+                [self fail:@"Bloodshot could not retime the recording."];
                 return;
             }
             send = copy;
@@ -613,7 +613,7 @@ static ReelRecorder *g_rec;
         BOOL ok = [input appendSampleBuffer:send];
         if (copy) CFRelease(copy);
         if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
-            [self fail:@"Reel could not write the recording (is the disk full?)"];
+            [self fail:@"Bloodshot could not write the recording (is the disk full?)"];
             return;
         }
     }
@@ -794,7 +794,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
             if (g_rec != rec) return;
             if (error || !content) {
                 g_rec = nil;
-                [rec fail:error.localizedDescription ?: @"Reel cannot see the screen. Check Screen Recording permission."];
+                [rec fail:error.localizedDescription ?: @"Bloodshot cannot see the screen. Check Screen Recording permission."];
                 return;
             }
             NSMutableArray *mine = [NSMutableArray array];
@@ -936,7 +936,7 @@ static void ensure_hotkey_handler(void) {
 }
 
 // The global shortcuts: Option-Shift-2 (record a window: posts `rec-hotkey`), -3 (display),
-// -4 (area), -5 (front window): `shot display|area|window`. They stay on while Reel runs.
+// -4 (area), -5 (front window): `shot display|area|window`. They stay on while Bloodshot runs.
 static EventHotKeyRef g_shot_keys[4];
 
 void reel_shot_hotkeys(uint64_t on) {
@@ -1058,7 +1058,7 @@ static void area_finish(NSRect r, BOOL ok) {
     for (NSWindow *w in g_area_windows) [w orderOut:nil];
     g_area_windows = nil;
     if (!ok) { reel_post(@"area-cancel"); return; }
-    // AppKit's origin is the bottom-left of the main screen; Reel uses the top-left.
+    // AppKit's origin is the bottom-left of the main screen; Bloodshot uses the top-left.
     double top = primary_height() - (r.origin.y + r.size.height);
     reel_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
 }
@@ -1272,10 +1272,10 @@ uint64_t reel_trash(const uint8_t *p, size_t n) {
     return ok;
 }
 
-// Brings Reel to the front.
+// Brings Bloodshot to the front.
 void reel_activate(void) { [NSApp activateIgnoringOtherApps:YES]; }
 
-// Hides or shows Reel's Dock icon (used while recording a display, so the icon does not
+// Hides or shows Bloodshot's Dock icon (used while recording a display, so the icon does not
 // bounce in the video). 0 regular, 1 accessory.
 void reel_set_accessory(uint64_t on) {
     [NSApp setActivationPolicy:on ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
@@ -1296,12 +1296,20 @@ void reel_main_screen(double *out, size_t n) {
     out[3] = v.size.height;
 }
 
-// The folder that holds every recording (~/Movies/Reel), created if needed.
+// The folder that holds every recording (~/Movies/Bloodshot), created if needed. The app was
+// called Reel before: the first time, its library (~/Movies/Reel) is renamed to the new name, so
+// recordings, screenshots and settings carry over. It is never merged into an existing folder.
 static NSString *library_dir(void) {
     NSString *movies = NSSearchPathForDirectoriesInDomains(NSMoviesDirectory, NSUserDomainMask, YES).firstObject
         ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Movies"];
-    NSString *dir = [movies stringByAppendingPathComponent:@"Reel"];
-    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *dir = [movies stringByAppendingPathComponent:@"Bloodshot"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *old = [movies stringByAppendingPathComponent:@"Reel"];
+    BOOL isdir = NO;
+    if (![fm fileExistsAtPath:dir] && [fm fileExistsAtPath:old isDirectory:&isdir] && isdir) {
+        [fm moveItemAtPath:old toPath:dir error:nil];
+    }
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     return dir;
 }
 
@@ -1321,7 +1329,7 @@ uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Dev self-test: posts mouse events into Reel's own event queue (never system-wide).
+// Dev self-test: posts mouse events into Bloodshot's own event queue (never system-wide).
 // REEL_CLICKS="x,y;x,y;..." in window points from the top left; REEL_CLICK_MS spaces them out.
 // ---------------------------------------------------------------------------------------------
 
@@ -1347,7 +1355,7 @@ void reel_selftest(void) {
         NSPoint p = NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue]);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             NSWindow *w = nil;
-            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Reel"]) w = c;
+            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Bloodshot"]) w = c;
             if (!w) { fprintf(stderr, "selftest: no window\n"); return; }
             fprintf(stderr, "selftest: click %.0f,%.0f\n", p.x, p.y);
             post_mouse(w, NSEventTypeMouseMoved, p);

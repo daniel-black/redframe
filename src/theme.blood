@@ -1,17 +1,18 @@
-/// Reel's look: one dark palette and the text sizes every window shares.
+/// Bloodshot's look: one dark palette and the text sizes every window shares. The grays carry a
+/// faint wine tint (hue 345°, low saturation) that echoes the icon; the accent stays purple.
 namespace reel.theme
 
-pub const BG: u32 = 0x0E0E10
-pub const PANEL: u32 = 0x161619
-pub const RAISED: u32 = 0x1E1E22
-pub const CONTROL: u32 = 0x26262B
-pub const CONTROL_HOVER: u32 = 0x303036
-pub const CONTROL_PRESS: u32 = 0x3A3A41
-pub const LINE: u32 = 0x2A2A30
-pub const LINE_SOFT: u32 = 0x202025
-pub const TEXT: u32 = 0xEDEDF0
-pub const TEXT2: u32 = 0xA3A3AD
-pub const TEXT3: u32 = 0x8A8A94
+pub const BG: u32 = 0x110D0E
+pub const PANEL: u32 = 0x1A1516
+pub const RAISED: u32 = 0x231D1E
+pub const CONTROL: u32 = 0x2C2527
+pub const CONTROL_HOVER: u32 = 0x372F31
+pub const CONTROL_PRESS: u32 = 0x43383B
+pub const LINE: u32 = 0x31292B
+pub const LINE_SOFT: u32 = 0x261F21
+pub const TEXT: u32 = 0xF0EDEE
+pub const TEXT2: u32 = 0xACA4A6
+pub const TEXT3: u32 = 0x95898C
 pub const ACCENT: u32 = 0x7C5CFF
 pub const ACCENT_HOVER: u32 = 0x8E72FF
 pub const ACCENT_PRESS: u32 = 0x6A4AEB

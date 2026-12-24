@@ -1,4 +1,4 @@
-/// Reel's controls, drawn in its own palette: buttons, icon buttons, sliders, switches,
+/// Bloodshot's controls, drawn in its own palette: buttons, icon buttons, sliders, switches,
 /// segmented pickers, swatches and section headings.
 namespace reel.widgets
 

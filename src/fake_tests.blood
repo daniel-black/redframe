@@ -506,7 +506,7 @@ test "settings: the panel and auto-copy follow the switches, and a chosen folder
     }
 }
 
-test "closing Home keeps Reel running; the menu bar opens it again" {
+test "closing Home keeps Bloodshot running; the menu bar opens it again" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = reel.app.State {}
         send(mut s, .HomeClosed)

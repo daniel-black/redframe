@@ -1,4 +1,4 @@
-/// The bridge to Reel's native code (`native/*.m`): capture, rendering, export and the macOS
+/// The bridge to Bloodshot's native code (`native/*.m`): capture, rendering, export and the macOS
 /// helpers Blood's standard library does not cover. Slices cross as (pointer, length) pairs.
 /// Long-running work reports back through `event_fd` and `event_next`.
 namespace reel.native
@@ -218,7 +218,7 @@ pub fn next_event(mut buf: Vec<u8>) -> Option<str> needs { Native } {
     .Some(std.text.from_utf8_lossy(buf.view_of()[0..n]))
 }
 
-/// The library folder (~/Movies/Reel).
+/// The library folder (~/Movies/Bloodshot).
 pub fn library_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.library_dir(mut buf)

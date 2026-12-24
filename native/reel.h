@@ -1,4 +1,4 @@
-// Shared declarations for Reel's native layer (capture, rendering, events).
+// Shared declarations for Bloodshot's native layer (capture, rendering, events).
 // Blood calls the `reel_*` functions through `extern service reel.native.Native`
 // (src/native.blood). Slices arrive as (pointer, length) pairs.
 #pragma once

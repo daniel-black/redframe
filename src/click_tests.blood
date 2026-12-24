@@ -433,7 +433,7 @@ priv fn draw_settings(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.se
 
 test "the Settings window fits its controls" {
     let s = reel.app.State {}
-    s.library_root = "/Users/me/Movies/Reel"
+    s.library_root = "/Users/me/Movies/Bloodshot"
     s.settings.export_dir = "/Users/me/Desktop/A long folder name for exports"
     let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
     let sh = ui.FakeShell {}

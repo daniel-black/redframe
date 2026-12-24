@@ -8,7 +8,7 @@
 // with their speeds), so AVFoundation handles decoding, audio sync and time stretching. Export
 // reads the same composition frame by frame.
 #if !__has_feature(objc_arc)
-#error "Reel's native code requires ARC"
+#error "Bloodshot's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -673,7 +673,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
 }
 
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
-// Blood to show (Reel keeps it alive until a later call), or 0 when there is nothing yet.
+// Blood to show (Bloodshot keeps it alive until a later call), or 0 when there is nothing yet.
 uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     @autoreleasepool {
     static CVPixelBufferRef shown[3];
@@ -1022,7 +1022,7 @@ void reel_thumbs_forget_prefix(NSString *prefix) {
 }
 
 // A BGRA CVPixelBufferRef of the image at `path`, filled to `w` x `h` pixels (cropped to keep
-// its shape). Cached per path; Reel keeps it alive. 0 when the file cannot be read.
+// its shape). Cached per path; Bloodshot keeps it alive. 0 when the file cannot be read.
 uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
     NSString *path = reel_str(p, n);

@@ -64,7 +64,7 @@ priv fn dims(w: f64, h: f64) -> str {
     out
 }
 
-/// Shown in place of the source list until Reel may see the screen.
+/// Shown in place of the source list until Bloodshot may see the screen.
 priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
     let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.35)) })
     v.col("perm", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
@@ -74,7 +74,7 @@ priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
             text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
         }
         let body = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-        v.text_box("b", "Reel needs Screen Recording permission to record and take screenshots. Turn Reel on in System Settings, then quit and reopen Reel.", .Fill, .Hug, body)
+        v.text_box("b", "Bloodshot needs Screen Recording permission to record and take screenshots. Turn Bloodshot on in System Settings, then quit and reopen Bloodshot.", .Fill, .Hug, body)
         v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             reel.widgets.button_sized(mut v, "open", "Open System Settings", .Primary, .Fill, 30.0, 12.5, .OpenPrivacy { i: 0 })
             reel.widgets.button_sized(mut v, "check", "Check Again", .Plain, .Fixed(104.0), 30.0, 12.5, .RefreshSources)
@@ -135,14 +135,21 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), border_w: 0.0 })
     v.col("side", ui.Box { w: .Fixed(SIDE_W), h: .Fill, style: st, gap: 14.0, pad: ui.Insets { left: 20.0, top: 40.0, right: 20.0, bottom: 20.0 } }) { mut v =>
         v.row("brand", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-            let dot = v.style(ui.Style { radius: 8.0, gradient: .Some(ui.Gradient { from: reel.theme.c(0xFF5A6E), to: reel.theme.c(0x7C5CFF), vertical: true }), bg: .Some(reel.theme.c(reel.theme.RECORD)) })
-            v.stack("logo", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: dot }) { mut v =>
-                let ring = v.style(ui.Style { color: .Some(reel.theme.c(0xFFFFFF)) })
-                v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: ring }) { mut v =>
-                    v.system_symbol("i", "record.circle", 20.0, 15.0, 2, .StyleInk)
+            // A small copy of the app icon: a red cell with a dark, glassy center on a dark tile.
+            let tile = v.style(ui.Style { radius: 7.0, gradient: .Some(ui.Gradient { from: reel.theme.c(0x241D20), to: reel.theme.c(0x0E0A0B), vertical: true }), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)) })
+            v.stack("logo", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), style: tile }) { mut v =>
+                v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    let cell = v.style(ui.Style { radius: 10.0, gradient: .Some(ui.Gradient { from: reel.theme.c(0xF03348), to: reel.theme.c(0xA80C22), vertical: true }), shadow_blur: 6.0, shadow_alpha: 0.5, shadow_dy: 1.0 })
+                    v.col("cell", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: cell, align: .Center, justify: .Center }) { mut v =>
+                        let glass = v.style(ui.Style { radius: 5.0, gradient: .Some(ui.Gradient { from: reel.theme.c(0x1A0006), to: reel.theme.c(0x5A0612), vertical: true }) })
+                        v.col("glass", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: glass, align: .Start, pad: ui.Insets { left: 2.5, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            let glint = v.style(ui.Style { radius: 1.25, bg: .Some(reel.theme.ca(0xFFFFFF, 0.85)) })
+                            v.rect("g", ui.Box { w: .Fixed(2.5), h: .Fixed(2.5), style: glint })
+                        }
+                    }
                 }
             }
-            text(mut v, "name", "Reel", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
+            text(mut v, "name", "Bloodshot", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
             reel.widgets.icon_button(mut v, "refresh", "arrow.clockwise", 28.0, false, false, .RefreshSources)
             reel.widgets.icon_button(mut v, "settings", "gearshape", 28.0, false, false, .OpenSettings)
@@ -252,7 +259,7 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
     let card = v.style(ui.Style { radius: 10.0, bg: .Some(reel.theme.c(reel.theme.RAISED)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)), hover_border: .Some(reel.theme.c(reel.theme.LINE)) })
     let cg4 = v.open_col("it$i", ui.Box { w: .Fixed(THUMB_W + 12.0), style: card, gap: 8.0, pad: ui.Insets.all(6.0) })
         v.on_click(.OpenItem { i })
-        let frame = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(0x0A0A0C)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        let frame = v.style(ui.Style { radius: 6.0, bg: .Some(reel.theme.c(0x0C0A0A)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
         v.stack("th", ui.Box { w: .Fixed(THUMB_W), h: .Fixed(THUMB_H), style: frame }) { mut v =>
             if i < s.thumbs.len() && s.thumbs[i] {
                 let slot = ui.ExternalSlot.new(THUMB_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: THUMB_SLOT }

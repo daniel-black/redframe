@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates a self-signed code-signing certificate named "Reel Dev" in your login keychain.
+# Creates a self-signed code-signing certificate named "Bloodshot Dev" in your login keychain.
 #
 # macOS ties the Screen Recording permission to an app's signature. With an ad-hoc signature,
 # every rebuild looks like a new app, so macOS asks again. Signing each build with this one
@@ -7,10 +7,10 @@
 # distribute the app.
 #
 # Run it once. macOS can ask for your login password to add the certificate. Remove it later
-# in Keychain Access (search for "Reel Dev").
+# in Keychain Access (search for "Bloodshot Dev").
 set -eu
 
-name="Reel Dev"
+name="Bloodshot Dev"
 if security find-identity -v -p codesigning | grep -q "\"$name\""; then
     echo "\"$name\" already exists."
     exit 0
@@ -44,4 +44,4 @@ security import "$dir/cert.p12" -k "$HOME/Library/Keychains/login.keychain-db" -
 # Trust the certificate for code signing only.
 security add-trusted-cert -r trustRoot -p codeSign -k "$HOME/Library/Keychains/login.keychain-db" "$dir/cert.pem"
 
-echo "Created \"$name\". Run scripts/bundle.sh to sign Reel with it."
+echo "Created \"$name\". Run scripts/bundle.sh to sign Bloodshot with it."

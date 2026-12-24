@@ -101,7 +101,7 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         dot_grid(mut v, rw, rh)
         v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             // A hairline outline marks where the picture ends, whatever its colors.
-            let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x08080A)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x0A0808)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
                 if s.preview_bound {
                     let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
@@ -152,7 +152,7 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         reel.widgets.icon_button(mut v, "start", "backward.end.fill", 30.0, false, false, .JumpStart)
         let play = v.style(ui.Style {
             radius: 17.0, bg: .Some(reel.theme.c(0xF2F2F5)), hover_bg: .Some(reel.theme.c(0xFFFFFF)), pressed_bg: .Some(reel.theme.c(0xD8D8DE))
-            color: .Some(reel.theme.c(0x111114))
+            color: .Some(reel.theme.c(0x151011))
         })
         let cg1 = v.open_stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play })
             v.on_click(.TogglePlay)
@@ -160,7 +160,7 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             // nudge the play glyph 1.5 pt right. The pause bars are symmetric and stay put.
             let nudge: f32 = if s.playing { 0.0 } else { 3.0 }
             v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: nudge, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x111114) })
+                v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x151011) })
             }
         v.end(move cg1)
         reel.widgets.icon_button(mut v, "end", "forward.end.fill", 30.0, false, false, .JumpEnd)

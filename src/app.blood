@@ -358,27 +358,15 @@ pub fn State.is_still(s: State) -> bool { s.has_doc && s.doc.rec.meta.kind == "s
 
 pub fn still_png(dir: str) -> str { std.path.join(dir, "still.png") }
 
-/// The look new screenshots start with: the last one used on a still.
-priv fn default_still_look_path(root: str) -> str { std.path.join(root, ".still-look.json") }
-
-/// Opens a still and gives it the default still look if it has no project yet.
-priv fn open_still_doc(root: str, dir: str) -> Result<reel.store.Doc, str> needs { std.sys.Fs } {
+/// Opens a document. A screenshot without a project yet starts with no background, so a quick
+/// copy is exactly what was on screen.
+priv fn open_still_doc(dir: str) -> Result<reel.store.Doc, str> needs { std.sys.Fs } {
     let fresh = !file_exists(std.path.join(dir, "project.json"))
     let d = match reel.store.open(dir) {
         .Ok(v) => v
         .Err(e) => return .Err(e)
     }
-    if fresh && d.rec.meta.kind == "still" {
-        // No file yet means no still was styled before: keep the default look.
-        let saved: Option<str> = try { .Some(std.sys.Fs.read_text(default_still_look_path(root))?) } catch {
-            std.sys.IoError { .. } => .None
-            std.Malformed { .. } => .None
-        }
-        if saved is .Some(text) {
-            let look: reel.project.Look = try { std.json.decode(text)? } catch { std.json.Bad { .. } => reel.project.Look {} }
-            d.project.look = look
-        }
-    }
+    if fresh && d.rec.meta.kind == "still" { d.project.look.none = true }
     .Ok(d)
 }
 
@@ -391,7 +379,7 @@ priv fn full_style(d: reel.store.Doc) -> str {
 
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
 priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, reel.native.Native } {
-    let d = match open_still_doc(s.library_root, dir) {
+    let d = match open_still_doc(dir) {
         .Ok(v) => v
         .Err(_) => return false
     }
@@ -618,7 +606,7 @@ priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
 pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
     if s.has_doc { close_doc(mut s) }
     if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
-    let d = match open_still_doc(s.library_root, dir) {
+    let d = match open_still_doc(dir) {
         .Ok(v) => v
         .Err(e) => {
             s.error = e
@@ -666,12 +654,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.export_name = ""
 }
 
-/// Saves the project. A still's look also becomes the look for the next screenshots.
 priv fn save_doc(s: State) needs { std.sys.Fs } {
     let _ = reel.store.save(s.doc)
-    if s.is_still() {
-        let _ = try { std.sys.write_text(default_still_look_path(s.library_root), std.json.encode(s.doc.project.look))?; true } catch { std.sys.IoError { .. } => false }
-    }
 }
 
 priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
@@ -1603,5 +1587,19 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.home_hidden = false
             s.refresh_library()
         }
+    }
+}
+
+test "a new screenshot starts with no background; a recording keeps its framing" {
+    provide { std.sys.MemFs } {
+        let _ = try { std.sys.Fs.make_dir_all("/lib/shot")?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.write_text("/lib/shot/meta.json", "{\"kind\":\"still\",\"width\":100,\"height\":80}")?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.make_dir_all("/lib/rec")?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.write_text("/lib/rec/meta.json", "{\"width\":100,\"height\":80,\"duration\":3}")?; true } catch { std.sys.IoError { .. } => false }
+        let shot = open_still_doc("/lib/shot")
+        assert shot is .Ok(_)
+        if shot is .Ok(d) { assert d.project.look.none }
+        let rec = open_still_doc("/lib/rec")
+        if rec is .Ok(d) { assert !d.project.look.none } else { assert false }
     }
 }

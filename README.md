@@ -20,6 +20,8 @@ thin Objective-C layer for the macOS media APIs.
 - Pause and resume a recording; the movie has no gap.
 - Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
   anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).
+  ⌥⇧6 (Capture Previous Area) captures the same area as the last area screenshot, with no
+  picker; Bloodshot remembers it after a restart.
   A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Screenshot thumbnails on
   Home have a Copy button too. Drag its thumbnail into any
   app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was

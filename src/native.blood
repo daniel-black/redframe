@@ -23,6 +23,7 @@ pub extern service NativeSys {
     fn record_pause(on: u64) = "reel_record_pause"
     fn hotkey(on: u64) = "reel_hotkey"
     fn pick_area() = "reel_pick_area"
+    fn screens(mut out: [f64]) -> u64 = "reel_screens"
     fn pick_window() = "reel_pick_window"
     fn pick_window_cancel() = "reel_pick_window_cancel"
 
@@ -71,6 +72,7 @@ pub extern service NativeSys {
     // Menu bar item and settings (native/menubar.m)
     fn menubar(on: u64) = "reel_menubar"
     fn menubar_recording(on: u64) = "reel_menubar_recording"
+    fn menubar_previous(on: u64) = "reel_menubar_previous"
     fn choose_folder(start: [u8]) = "reel_choose_folder"
     fn choose_image(start: [u8]) = "reel_choose_image"
     fn login_item(set: u64) -> u64 = "reel_login_item"
@@ -111,6 +113,10 @@ pub service Native {
     fn record_pause(on: u64)
     fn hotkey(on: u64)
     fn pick_area()
+    /// The full frame of every connected screen, 4 numbers each (x, y, w, h in global points
+    /// from the top-left of the main screen). Returns the number of screens, which can exceed
+    /// what fits in `out`.
+    fn screens(mut out: [f64]) -> u64
     fn pick_window()
     fn pick_window_cancel()
     fn still_capture(config: [u8]) -> u64
@@ -151,6 +157,8 @@ pub service Native {
     fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64
     fn menubar(on: u64)
     fn menubar_recording(on: u64)
+    /// Enables (1) or greys out (0) the menu's Capture Previous Area.
+    fn menubar_previous(on: u64)
     fn choose_folder(start: [u8])
     /// Opens a panel to choose a PNG or JPEG; posts `bg-image PATH`.
     fn choose_image(start: [u8])
@@ -190,6 +198,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn record_pause(on: u64) { NativeSys.record_pause(on) }
     fn hotkey(on: u64) { NativeSys.hotkey(on) }
     fn pick_area() { NativeSys.pick_area() }
+    fn screens(mut out: [f64]) -> u64 { NativeSys.screens(mut out) }
     fn pick_window() { NativeSys.pick_window() }
     fn pick_window_cancel() { NativeSys.pick_window_cancel() }
     fn still_capture(config: [u8]) -> u64 { NativeSys.still_capture(config) }
@@ -230,6 +239,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 { NativeSys.image_rgba(path, max_w, max_h, mut buf, mut wh) }
     fn menubar(on: u64) { NativeSys.menubar(on) }
     fn menubar_recording(on: u64) { NativeSys.menubar_recording(on) }
+    fn menubar_previous(on: u64) { NativeSys.menubar_previous(on) }
     fn choose_folder(start: [u8]) { NativeSys.choose_folder(start) }
     fn choose_image(start: [u8]) { NativeSys.choose_image(start) }
     fn login_item(set: u64) -> u64 { NativeSys.login_item(set) }
@@ -256,6 +266,13 @@ pub fn next_event(mut buf: Vec<u8>) -> Option<str> needs { Native } {
     let n = Native.event_next(mut buf)
     if n == 0 { return .None }
     .Some(std.text.from_utf8_lossy(buf.view_of()[0..n]))
+}
+
+/// The connected screens' full frames, 4 numbers each (x, y, w, h, global top-left points).
+pub fn screens() -> Vec<f64> needs { Native } {
+    let buf: Vec<f64> = Vec.filled(64, 0.0)
+    let n = std.num.min<u64>(Native.screens(mut buf), 16)
+    buf.slice(0, n * 4)
 }
 
 /// The library folder (~/Movies/Bloodshot).

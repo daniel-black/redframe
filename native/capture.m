@@ -914,6 +914,7 @@ static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) 
         case 3: reel_post(@"shot display"); break;
         case 4: reel_post(@"shot area"); break;
         case 5: reel_post(@"shot window"); break;
+        case 6: reel_post(@"shot previous"); break;
         default: reel_post(@"hotkey"); break;
     }
     return noErr;
@@ -943,14 +944,15 @@ static void ensure_hotkey_handler(void) {
 }
 
 // The global shortcuts: Option-Shift-2 (record a window: posts `rec-hotkey`), -3 (display),
-// -4 (area), -5 (front window): `shot display|area|window`. They stay on while Bloodshot runs.
-static EventHotKeyRef g_shot_keys[4];
+// -4 (area), -5 (front window), -6 (the previous area again): `shot display|area|window|previous`.
+// They stay on while Bloodshot runs.
+static EventHotKeyRef g_shot_keys[5];
 
 void reel_shot_hotkeys(uint64_t on) {
     // Development only: BLOODSHOT_NO_HOTKEYS leaves the global shortcuts to another copy.
     if (on && getenv("BLOODSHOT_NO_HOTKEYS")) return;
-    UInt32 codes[4] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5};
-    for (int i = 0; i < 4; i++) {
+    UInt32 codes[5] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6};
+    for (int i = 0; i < 5; i++) {
         if (on && !g_shot_keys[i]) {
             ensure_hotkey_handler();
             EventHotKeyID hid = {'REEL', (UInt32)(2 + i)};
@@ -1070,6 +1072,25 @@ static void area_finish(NSRect r, BOOL ok) {
     // AppKit's origin is the bottom-left of the main screen; Bloodshot uses the top-left.
     double top = primary_height() - (r.origin.y + r.size.height);
     reel_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
+}
+
+// The full frame of every screen, 4 doubles each (x, y, w, h in global points from the top-left
+// of the main screen, as `area` reports). Returns the number of screens, which can exceed what
+// fits in `out`. Capture Previous Area fits the remembered area to these.
+uint64_t reel_screens(double *out, size_t n) {
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    double ph = primary_height();
+    size_t i = 0;
+    for (NSScreen *s in screens) {
+        if (i + 4 > n) break;
+        NSRect f = s.frame;
+        out[i] = f.origin.x;
+        out[i + 1] = ph - (f.origin.y + f.size.height);
+        out[i + 2] = f.size.width;
+        out[i + 3] = f.size.height;
+        i += 4;
+    }
+    return screens.count;
 }
 
 void reel_pick_area(void) {

@@ -526,6 +526,7 @@ pub fn hotkey_label(id: u64) -> str {
         3 => "⌥⇧3"
         4 => "⌥⇧4"
         5 => "⌥⇧5"
+        6 => "⌥⇧6"
         _ => "a shortcut"
     }
 }
@@ -640,7 +641,8 @@ priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, reel.nati
 }
 
 /// Starts a screenshot. `kind`: "display" (under the mouse), "window" (the front window),
-/// "area" (pick one first), "picked-display" or "picked-window" (Home's selection).
+/// "area" (pick one first), "previous" (the last area again, or pick one when there is none or
+/// it is on no screen now), "picked-display" or "picked-window" (Home's selection).
 priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
     if s.recording() || s.phase != .Idle { return }
     if reel.native.Native.screen_access(1) == 0 {
@@ -650,7 +652,10 @@ priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
     }
     s.screen_ok = true
     s.shot_dir = ""
-    if kind == "area" {
+    let again: Vec<f64> = if kind == "previous" { fit_area(s.settings.last_area, reel.native.screens()) } else { [] }
+    if again.len() == 4 {
+        shoot(mut s, "area", 0, 0, again)
+    } else if kind == "area" || kind == "previous" {
         s.phase = .PickingShot
         reel.native.Native.pick_area()
     } else if kind == "window" {
@@ -667,6 +672,39 @@ priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
     } else {
         shoot(mut s, "display", 0, 0, [])
     }
+}
+
+/// The previous area fitted to the screens connected now (`screens`: x, y, w, h each): kept as
+/// it is when it fits on one screen, else moved, and shrunk if needed, onto the screen it overlaps
+/// most. Empty when it overlaps no screen (its display was unplugged).
+pub fn fit_area(r: [f64], screens: [f64]) -> Vec<f64> {
+    if r.len() != 4 || r[2] <= 0.0 || r[3] <= 0.0 { return [] }
+    let best: u64 = 0
+    let best_overlap = 0.0
+    let i: u64 = 0
+    while i + 4 <= screens.len() {
+        let ow = std.num.min<f64>(r[0] + r[2], screens[i] + screens[i + 2]) - std.num.max<f64>(r[0], screens[i])
+        let oh = std.num.min<f64>(r[1] + r[3], screens[i + 1] + screens[i + 3]) - std.num.max<f64>(r[1], screens[i + 1])
+        if ow > 0.0 && oh > 0.0 && ow * oh > best_overlap {
+            best_overlap = ow * oh
+            best = i
+        }
+        i = i + 4
+    }
+    if best_overlap <= 0.0 { return [] }
+    let (sx, sy, sw, sh) = (screens[best], screens[best + 1], screens[best + 2], screens[best + 3])
+    let w = std.num.min<f64>(r[2], sw)
+    let h = std.num.min<f64>(r[3], sh)
+    let x = std.num.max<f64>(sx, std.num.min<f64>(r[0], sx + sw - w))
+    let y = std.num.max<f64>(sy, std.num.min<f64>(r[1], sy + sh - h))
+    [x, y, w, h]
+}
+
+/// Remembers an area screenshot's rectangle for Capture Previous Area, and turns on its menu item.
+priv fn remember_area(mut s: State, rect: [f64]) needs { std.sys.Fs, reel.native.Native } {
+    s.settings.last_area = rect.to_vec()
+    save_settings(mut s)
+    reel.native.Native.menubar_previous(1)
 }
 
 @derive(std.Json)
@@ -1488,7 +1526,10 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.phase = .Idle
         let rect: Vec<f64> = []
         for p in arg.split(" ") { rect.push(std.num.parse_f64(p) ?? 0.0) }
-        if rect.len() == 4 { shoot(mut s, "area", 0, 0, rect) }
+        if rect.len() == 4 {
+            remember_area(mut s, rect)
+            shoot(mut s, "area", 0, 0, rect)
+        }
     } else if name == "area-cancel" && s.phase == .PickingShot {
         s.phase = .Idle
     } else if name == "shot" {
@@ -1802,6 +1843,7 @@ pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.settings = reel.settings.load(s.library_root)
     reel.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
     reel.native.Native.menubar(1)
+    reel.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
     reel.native.Native.main_screen(mut scr)
     if scr[2] > 0.0 { s.screen = scr }

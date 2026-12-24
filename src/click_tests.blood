@@ -684,8 +684,9 @@ test "settings rows are evenly spaced" {
     let a = rect_of(w, keys.child("k3"))
     let b = rect_of(w, keys.child("k4"))
     let c = rect_of(w, keys.child("k5"))
+    let e = rect_of(w, keys.child("k6"))
     let d = rect_of(w, keys.child("k2"))
-    assert b.y - a.y == c.y - b.y && d.y - c.y == c.y - b.y
+    assert b.y - a.y == c.y - b.y && e.y - c.y == c.y - b.y && d.y - e.y == c.y - b.y
     // The space above and below each rule is the same.
     let r = rect_of(w, keys.child("d2"))
     assert r.y - (a.y + a.h) == b.y - (r.y + r.h)

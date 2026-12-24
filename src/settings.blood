@@ -8,7 +8,7 @@ pub struct Settings {
     pub auto_copy: bool = false
     /// Show the quick-actions panel after a screenshot.
     pub show_panel: bool = true
-    /// The screenshot shortcuts (⌥⇧3, ⌥⇧4, ⌥⇧5) work in every app.
+    /// The screenshot shortcuts (⌥⇧3, ⌥⇧4, ⌥⇧5, ⌥⇧6) work in every app.
     pub shot_shortcuts: bool = true
     /// Where exports go. Empty means the library's Exports folder.
     pub export_dir: str = ""
@@ -18,7 +18,13 @@ pub struct Settings {
     pub shot_cursor: bool = false
     /// The library order on Home: reel.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
     pub library_sort: u64 = 0
+    /// The last area screenshot (x, y, w, h in global points from the top-left), for Capture
+    /// Previous Area (⌥⇧6). Empty until the first area screenshot.
+    pub last_area: Vec<f64> = []
 }
+
+/// True when there is a previous area to capture again.
+pub fn Settings.has_last_area(st: Settings) -> bool { st.last_area.len() == 4 }
 
 pub fn path(library_root: str) -> str { std.path.join(library_root, ".settings.json") }
 
@@ -48,7 +54,7 @@ pub fn short_path(p: str, home: str) -> str {
 }
 
 pub const W: f32 = 520.0
-pub const H: f32 = 850.0
+pub const H: f32 = 880.0
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
@@ -137,6 +143,8 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             shortcut_row(mut v, "k4", "Capture an area you drag", "⌥⇧4")
             rule(mut v, "d3")
             shortcut_row(mut v, "k5", "Capture the front window", "⌥⇧5")
+            rule(mut v, "d5")
+            shortcut_row(mut v, "k6", "Capture the previous area again", "⌥⇧6")
             rule(mut v, "d4")
             shortcut_row(mut v, "k2", "Stop a recording, or cancel the countdown", "⇧⌘2")
         v.end(move g4)

@@ -48,3 +48,39 @@ pub fn draw_countdown(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.text_box("h", "⌘⇧2 stops recording", .Fill, .Hug, small)
     }
 }
+
+pub const SHOT_W: f32 = 296.0
+pub const SHOT_H: f32 = 226.0
+pub const SHOT_RADIUS: f32 = 14.0
+pub const SHOT_THUMB_W: f32 = 276.0
+pub const SHOT_THUMB_H: f32 = 156.0
+/// The external image slot for the panel's thumbnail (in the panel's own window).
+pub const SHOT_SLOT: u32 = 2u32
+
+/// The quick-actions panel after a screenshot: a thumbnail, Copy, Edit, Show in Finder, close.
+pub fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let root = v.style(ui.Style {
+        bg: .Some(reel.theme.ca(0x141417, 0.97)), radius: SHOT_RADIUS, border_w: 1.0
+        border: .Some(reel.theme.ca(0xFFFFFF, 0.10))
+    })
+    v.col("shot", ui.Box { w: .Fill, h: .Fill, style: root, gap: 10.0, pad: ui.Insets.all(10.0) }) { mut v =>
+        let frame = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(0x0A0A0C)), clip_children: true, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.stack("th", ui.Box { w: .Fixed(SHOT_THUMB_W), h: .Fixed(SHOT_THUMB_H), style: frame }) { mut v =>
+            if s.shot_thumb {
+                let slot = ui.ExternalSlot.new(SHOT_SLOT) ?? ui.ExternalSlot { raw: SHOT_SLOT }
+                v.image("img", ui.Size { w: SHOT_THUMB_W, h: SHOT_THUMB_H }, ui.ImageId.external(slot))
+            } else {
+                v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.system_symbol("i", "photo", 30.0, 22.0, 1, .StyleInk)
+                }
+            }
+        }
+        v.row("b", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+            reel.widgets.button_sized(mut v, "copy", "Copy", .Primary, .Fixed(72.0), 30.0, 12.5, .ShotCopy)
+            reel.widgets.button_sized(mut v, "edit", "Edit", .Plain, .Fixed(64.0), 30.0, 12.5, .ShotEdit)
+            v.spacer("s", .Fill, .Fixed(1.0))
+            reel.widgets.icon_button(mut v, "rv", "folder", 30.0, false, false, .ShotReveal)
+            reel.widgets.icon_button(mut v, "x", "xmark", 30.0, false, false, .ShotDismiss)
+        }
+    }
+}

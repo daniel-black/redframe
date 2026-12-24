@@ -11,6 +11,10 @@ thin Objective-C layer for the macOS media APIs.
 - Trim, cut, and speed up slow stretches (or let Reel find the quiet parts).
 - Frame the video on a gradient background with padding, rounded corners and a shadow.
 - Export MP4 (H.264 + AAC) or GIF.
+- Take screenshots of a display, a window or an area, from Home or from anywhere with
+  ⌥⇧3 (screen under the mouse), ⌥⇧4 (area) and ⌥⇧5 (front window). A small panel offers
+  Copy, Edit and Show in Finder. Stills get the same framing and export as PNG or copy to the
+  clipboard. "Save Frame" in the video editor saves the frame under the playhead the same way.
 
 ## Build and run
 

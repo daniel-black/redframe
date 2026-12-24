@@ -681,22 +681,52 @@ static EventHotKeyRef g_hotkey;
 static EventHandlerRef g_hotkey_handler;
 
 static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) {
-    (void)next; (void)ev; (void)ud;
-    reel_post(@"hotkey");
+    (void)next; (void)ud;
+    EventHotKeyID hid = {0, 0};
+    GetEventParameter(ev, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof hid, NULL, &hid);
+    switch (hid.id) {
+        case 3: reel_post(@"shot display"); break;
+        case 4: reel_post(@"shot area"); break;
+        case 5: reel_post(@"shot window"); break;
+        default: reel_post(@"hotkey"); break;
+    }
     return noErr;
 }
 
+static void ensure_hotkey_handler(void);
+
 void reel_hotkey(uint64_t on) {
     if (on && !g_hotkey) {
-        if (!g_hotkey_handler) {
-            EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
-            InstallApplicationEventHandler(&hotkey_pressed, 1, &spec, NULL, &g_hotkey_handler);
-        }
+        ensure_hotkey_handler();
         EventHotKeyID hid = {'REEL', 1};
         RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_hotkey);
     } else if (!on && g_hotkey) {
         UnregisterEventHotKey(g_hotkey);
         g_hotkey = NULL;
+    }
+}
+
+static void ensure_hotkey_handler(void) {
+    if (g_hotkey_handler) return;
+    EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
+    InstallApplicationEventHandler(&hotkey_pressed, 1, &spec, NULL, &g_hotkey_handler);
+}
+
+// The screenshot shortcuts: Option-Shift-3 (display), -4 (area), -5 (front window). They post
+// `shot display|area|window`. They stay on while Reel runs.
+static EventHotKeyRef g_shot_keys[3];
+
+void reel_shot_hotkeys(uint64_t on) {
+    UInt32 codes[3] = {kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5};
+    for (int i = 0; i < 3; i++) {
+        if (on && !g_shot_keys[i]) {
+            ensure_hotkey_handler();
+            EventHotKeyID hid = {'REEL', (UInt32)(3 + i)};
+            RegisterEventHotKey(codes[i], optionKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
+        } else if (!on && g_shot_keys[i]) {
+            UnregisterEventHotKey(g_shot_keys[i]);
+            g_shot_keys[i] = NULL;
+        }
     }
 }
 
@@ -940,9 +970,10 @@ void reel_log(const uint8_t *p, size_t n) { fprintf(stderr, "%.*s\n", (int)n, (c
 // The recording controls are a rounded pill in a borderless panel. macOS gives such a panel a
 // rectangular shadow and rim (it cannot read the rounded shape from Metal content), so turn the
 // window shadow off and clip the window to the pill's corners. Returns 1 once the panel exists.
-uint64_t reel_style_hud(double radius) {
+uint64_t reel_style_panel(const uint8_t *tp, size_t tn, double radius) {
+    NSString *title = reel_str(tp, tn);
     for (NSWindow *w in NSApp.windows) {
-        if (![w.title isEqualToString:@"Reel Recording"]) continue;
+        if (![w.title isEqualToString:title]) continue;
         w.hasShadow = NO;
         w.opaque = NO;
         w.backgroundColor = [NSColor clearColor];

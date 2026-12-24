@@ -32,3 +32,6 @@ enum {
     F_RIPPLES = 11,
     MAX_RIPPLES = 4,
 };
+
+// Drops the still shown in the preview (render.m). Opening a movie calls it.
+void reel_still_close(void);

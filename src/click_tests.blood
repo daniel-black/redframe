@@ -219,3 +219,71 @@ test "every tooltip points at a button on screen" {
     let _ = dbg(spec.clone())
     assert tip_lines(spec) == etips.len()
 }
+
+priv fn still_state() -> reel.app.State {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.rec.meta.kind = "still"
+    s.doc.rec.meta.width = 2940
+    s.doc.rec.meta.height = 1846
+    s.doc.dir = "/x/2026-12-23 at 22.51.37"
+    s
+}
+
+test "the still editor has no timeline and only the Look and Export tabs" {
+    let s = still_state()
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let main = ui.key("root").child("main")
+    assert !has(w, main.child("bottom"))
+    let tabs = main.child("mid").child("inspector").child("tabs")
+    assert has(w, tabs.child("t0")) && has(w, tabs.child("t4")) && !has(w, tabs.child("t1"))
+    assert has(w, main.child("bar").child("copy")) && !has(w, main.child("bar").child("frame"))
+    // The preview takes the room the timeline left.
+    let (_, rh) = s.preview_room()
+    assert rh > 600.0
+    s.tab = reel.app.TAB_EXPORT
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let body = main.child("mid").child("inspector").child("body")
+    assert has(w, body.child("go")) && has(w, body.child("copy")) && has(w, body.child("name").child("f"))
+}
+
+test "the video editor offers Save Frame" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert has(w, ui.key("root").child("main").child("bar").child("frame"))
+}
+
+priv fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.hud.draw_shot(s, mut v) }
+
+priv fn shot_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .ShotCopy => s.notice = "copy"
+        .ShotEdit => s.notice = "edit"
+        .ShotDismiss => s.shot_dir = ""
+        _ => {}
+    }
+    c
+}
+
+test "the quick-actions panel fits and its buttons take clicks" {
+    let s = reel.app.State {}
+    s.shot_dir = "/x/shot"
+    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.SHOT_W, reel.hud.SHOT_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
+    let b = ui.key("shot").child("b")
+    for k in ["copy", "edit", "rv", "x"] {
+        let r = rect_of(w, b.child(k))
+        assert r.x >= 0.0 && r.x + r.w <= reel.hud.SHOT_W && r.y + r.h <= reel.hud.SHOT_H
+    }
+    let r = rect_of(w, b.child("copy"))
+    w.input_with(mut s, ui.Input.Down { x: r.x + 10.0, y: r.y + 10.0 }, draw_shot, shot_on)
+    w.input_with(mut s, ui.Input.Up { x: r.x + 10.0, y: r.y + 10.0 }, draw_shot, shot_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
+    assert s.notice == "copy"
+}

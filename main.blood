@@ -45,6 +45,18 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
             screen_share_private: true
         })
     }
+    if s.shot_dir.len() > 0 && !recording {
+        // The quick-actions panel sits in the bottom-right corner of the main display.
+        sh.window_with(.Shot, "Reel Screenshot", ui.app.WindowSpec {
+            kind: .FloatingPanel {
+                size: ui.app.Size { w: reel.hud.SHOT_W, h: reel.hud.SHOT_H }
+                origin: .Some(ui.app.Point { x: vx + vw - reel.hud.SHOT_W - 20.0, y: vy + vh - reel.hud.SHOT_H - 20.0 })
+                focus: .NonActivating
+            }
+            screen_share_private: true
+        })
+    }
+    if s.shot_dir.len() > 0 { sh.every("shot", std.time.millis(500), .ShotTick) }
     if fd >= 0 { sh.fd(fd, .Wake) }
     // Tick only while something moves; an idle window costs nothing.
     if s.needs_tick() {
@@ -58,6 +70,7 @@ priv fn draw(id: reel.app.Win, s: reel.app.State, mut v: ui.View<reel.app.Msg>) 
         .Editor => reel.editor.draw(s, mut v)
         .Hud => reel.hud.draw_hud(s, mut v)
         .Countdown => reel.hud.draw_countdown(s, mut v)
+        .Shot => reel.hud.draw_shot(s, mut v)
     }
 }
 
@@ -129,9 +142,25 @@ pub fn main() -> u8 {
             }
             // The recording controls: no rectangular window shadow behind the rounded pill.
             if r.is_open(.Hud) {
-                if !s.hud_styled { s.hud_styled = reel.native.Native.style_hud(reel.hud.HUD_RADIUS.to_f64()) == 1 }
+                if !s.hud_styled { s.hud_styled = reel.native.Native.style_panel(reel.app.bytes("Reel Recording"), reel.hud.HUD_RADIUS.to_f64()) == 1 }
             } else {
                 s.hud_styled = false
+            }
+            // The quick-actions panel: rounded look and its thumbnail.
+            if r.is_open(.Shot) {
+                if !s.shot_styled { s.shot_styled = reel.native.Native.style_panel(reel.app.bytes("Reel Screenshot"), reel.hud.SHOT_RADIUS.to_f64()) == 1 }
+                if s.shot_thumb_dirty {
+                    s.shot_thumb_dirty = false
+                    let path = std.path.join(s.shot_dir, "thumb.jpg")
+                    let pb = reel.native.Native.thumb(reel.app.bytes(path), std.f32.round(reel.hud.SHOT_THUMB_W * 2.0).to_u64(), std.f32.round(reel.hud.SHOT_THUMB_H * 2.0).to_u64())
+                    let slot = ui.ExternalSlot.new(reel.hud.SHOT_SLOT) ?? ui.ExternalSlot { raw: reel.hud.SHOT_SLOT }
+                    let ok = false
+                    if pb != 0 { let _ = r.with_window(.Shot, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) }) }
+                    s.shot_thumb = ok
+                    r.invalidate(.Shot)
+                }
+            } else {
+                s.shot_styled = false
             }
             // Library thumbnails.
             if r.is_open(.Home) && s.thumbs_dirty {

@@ -260,7 +260,42 @@ priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.end(move g15)
 }
 
+/// The Export tab for a screenshot: a file name, the size, PNG export and copy.
+priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    file_name_section(s, mut v, "png")
+    let m = s.doc.rec.meta
+    let (w, h) = reel.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
+    let g = reel.widgets.card_open(mut v, "sum")
+        text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
+        text(mut v, "b", "Full resolution  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g)
+    reel.widgets.button_sized(mut v, "go", "Export PNG", .Primary, .Fill, 38.0, 13.5, .Export)
+    reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
+}
+
+/// The optional export file name field, with a hint about the name it saves as.
+priv fn file_name_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, ext: str) {
+    let g22 = reel.widgets.section_open(mut v, "name", "FILE NAME")
+        let fst = v.style(ui.Style {
+            bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 8.0, border_w: 1.0
+            border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+            hover_border: .Some(reel.theme.c(reel.theme.LINE))
+            color: .Some(reel.theme.c(reel.theme.TEXT))
+            font: reel.theme.font(13.0)
+            pad: ui.Insets.xy(10.0, 7.0)
+        })
+        // The field hugs its text, so equal top and bottom padding center the text and caret.
+        v.field("f", "File name", s.export_name, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(reel.theme.font(13.0)), style: fst }, { move value => .ExportName { value } })
+        let hint = if reel.app.clean_file_name(s.export_name).len() > 0 { "Saves as ${s.export_file_stem()}.$ext" } else { "Leave empty to use ${s.default_export_stem()}.$ext" }
+        text(mut v, "h2", hint, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g22)
+}
+
 priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    if s.is_still() {
+        still_export_tab(s, mut v)
+        return
+    }
     let o = s.doc.project.output
     let gif = o.format == .Gif
     let g16 = reel.widgets.section_open(mut v, "fmt", "FORMAT")
@@ -301,21 +336,7 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         reel.project.canvas_size(s.doc.project.look, m.width, m.height, reel.project.HEIGHTS[std.num.min<u64>(o.height, 4)])
     }
     let fps = if gif { o.gif_fps } else { o.fps }
-    let g22 = reel.widgets.section_open(mut v, "name", "FILE NAME")
-        let fst = v.style(ui.Style {
-            bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 8.0, border_w: 1.0
-            border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
-            hover_border: .Some(reel.theme.c(reel.theme.LINE))
-            color: .Some(reel.theme.c(reel.theme.TEXT))
-            font: reel.theme.font(13.0)
-            pad: ui.Insets.xy(10.0, 7.0)
-        })
-        // The field hugs its text, so equal top and bottom padding center the text and caret.
-        v.field("f", "File name", s.export_name, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(reel.theme.font(13.0)), style: fst }, { move value => .ExportName { value } })
-        let ext = if gif { "gif" } else { "mp4" }
-        let hint = if reel.app.clean_file_name(s.export_name).len() > 0 { "Saves as ${s.export_file_stem()}.$ext" } else { "Leave empty to use ${s.default_export_stem()}.$ext" }
-        text(mut v, "h2", hint, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
-    v.end(move g22)
+    file_name_section(s, mut v, if gif { "gif" } else { "mp4" })
     let g21 = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
         text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in Movies/Reel/Exports", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
@@ -350,9 +371,12 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.col("inspector", ui.Box { w: .Fixed(reel.app.INSPECTOR_W), h: .Fill, style: panel }) { mut v =>
         v.row("tabs", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.all(6.0) }) { mut v =>
             tab_button(mut v, "t0", "paintpalette", "Look", s.tab == reel.app.TAB_LOOK, reel.app.TAB_LOOK)
-            tab_button(mut v, "t1", "cursorarrow.rays", "Cursor", s.tab == reel.app.TAB_CURSOR, reel.app.TAB_CURSOR)
-            tab_button(mut v, "t2", "plus.magnifyingglass", "Camera", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
-            tab_button(mut v, "t3", "speaker.wave.2", "Audio", s.tab == reel.app.TAB_AUDIO, reel.app.TAB_AUDIO)
+            // A still has no cursor track, camera or audio.
+            if !s.is_still() {
+                tab_button(mut v, "t1", "cursorarrow.rays", "Cursor", s.tab == reel.app.TAB_CURSOR, reel.app.TAB_CURSOR)
+                tab_button(mut v, "t2", "plus.magnifyingglass", "Camera", s.tab == reel.app.TAB_CAMERA, reel.app.TAB_CAMERA)
+                tab_button(mut v, "t3", "speaker.wave.2", "Audio", s.tab == reel.app.TAB_AUDIO, reel.app.TAB_AUDIO)
+            }
             tab_button(mut v, "t4", "square.and.arrow.up", "Export", s.tab == reel.app.TAB_EXPORT, reel.app.TAB_EXPORT)
         }
         reel.widgets.divider(mut v, "div")

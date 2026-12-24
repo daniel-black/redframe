@@ -19,6 +19,11 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.spacer("s2", .Fill, .Fixed(1.0))
         if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
+        if s.is_still() {
+            reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+        } else {
+            reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
+        }
         reel.widgets.tool_button(mut v, "new", "record.circle", "New Recording", false, .ShowHome)
         reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
     }
@@ -39,9 +44,11 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
                 }
             }
-            let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-            v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
-            v.on_click(.TogglePlay)
+            if !s.is_still() {
+                let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+                v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
+                v.on_click(.TogglePlay)
+            }
         }
     }
 }
@@ -142,18 +149,26 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 preview(s, mut v)
                 reel.inspector.draw(s, mut v)
             }
-            let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
-            v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
-            let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
-            v.col("bottom", ui.Box { w: .Fill, style: panel }) { mut v =>
-                transport(s, mut v)
-                reel.tracks.draw(s, mut v)
+            if !s.is_still() {
+                let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+                let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
+                v.col("bottom", ui.Box { w: .Fill, style: panel }) { mut v =>
+                    transport(s, mut v)
+                    reel.tracks.draw(s, mut v)
+                }
             }
         }
         export_sheet(s, mut v)
     }
     // While a text field has focus, its keys are for typing: no editor shortcuts on plain keys.
-    if s.export == .Idle && !s.typing {
+    if s.export == .Idle && !s.typing && s.is_still() {
+        v.key(.Char { ch: 99u32 }, ui.Mods { cmd: true }, .CopyStill)
+        v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
+        v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
+        v.key(.Char { ch: 90u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
+    }
+    if s.export == .Idle && !s.typing && !s.is_still() {
         v.key(.Space, ui.Mods {}, .TogglePlay)
         v.key(.Left, ui.Mods {}, .Step { frames: -1 })
         v.key(.Right, ui.Mods {}, .Step { frames: 1 })

@@ -82,6 +82,8 @@ static CIImage *background(NSDictionary *j, double W, double H) {
     uint32_t c[4] = {0};
     for (NSUInteger i = 0; i < 4 && i < cols.count; i++) c[i] = [cols[i] unsignedIntValue];
     CGRect canvas = CGRectMake(0, 0, W, H);
+    // No background: transparent, so window shots keep their own shape in a PNG.
+    if ([j[@"bg_none"] boolValue]) return [[CIImage imageWithColor:[CIColor clearColor]] imageByCroppingToRect:canvas];
     int kind = [j[@"bg_kind"] intValue];
     if (kind == 2) {
         return [[CIImage imageWithColor:rgb(c[0], 1)] imageByCroppingToRect:canvas];
@@ -406,6 +408,7 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
     AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!v) return 0;
+    reel_still_close();
     g_asset = asset;
     g_asset_path = path;
     if (info && info_n >= 4) {
@@ -549,6 +552,100 @@ static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
     return pb;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Stills: the preview source and full-size output
+// ---------------------------------------------------------------------------------------------
+
+static CIImage *g_still;
+
+static CIImage *load_image(NSString *path) {
+    CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
+    if (!img) return nil;
+    // Decode once; every preview frame then reuses the pixels.
+    CGImageRef cg = [ctx() createCGImage:img fromRect:img.extent format:kCIFormatRGBA8 colorSpace:srgb()];
+    if (!cg) return img;
+    CIImage *out = [CIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    return out;
+}
+
+// Shows the still at `path` in the preview instead of a movie. Returns 1 on success.
+uint64_t reel_still_open(const uint8_t *p, size_t n) {
+    @autoreleasepool {
+    [g_player pause];
+    g_still = load_image(reel_str(p, n));
+    return g_still ? 1 : 0;
+    }
+}
+
+void reel_still_close(void) { g_still = nil; }
+
+// Writes `img` to `path` as PNG and/or puts it on the clipboard. `scale` is the source's points
+// to pixels, recorded as DPI so the image pastes at its point size.
+static uint64_t deliver(CIImage *img, CGRect canvas, NSString *path, uint64_t clipboard, double scale) {
+    CGImageRef cg = [ctx() createCGImage:img fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
+    if (!cg) return 0;
+    NSMutableData *png = [NSMutableData data];
+    CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL);
+    BOOL ok = NO;
+    if (d) {
+        double dpi = 72.0 * MAX(scale, 1.0);
+        CGImageDestinationAddImage(d, cg, (__bridge CFDictionaryRef)@{(id)kCGImagePropertyDPIWidth: @(dpi), (id)kCGImagePropertyDPIHeight: @(dpi)});
+        ok = CGImageDestinationFinalize(d);
+        CFRelease(d);
+    }
+    if (ok && path.length) ok = [png writeToFile:path atomically:YES];
+    if (ok && clipboard) {
+        NSPasteboard *pb = [NSPasteboard generalPasteboard];
+        [pb clearContents];
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cg];
+        rep.size = NSMakeSize(CGImageGetWidth(cg) / MAX(scale, 1.0), CGImageGetHeight(cg) / MAX(scale, 1.0));
+        [pb setData:png forType:NSPasteboardTypePNG];
+        NSData *tiff = [rep TIFFRepresentation];
+        if (tiff) [pb setData:tiff forType:NSPasteboardTypeTIFF];
+    }
+    CGImageRelease(cg);
+    return ok ? 1 : 0;
+}
+
+/// A frame spec for a still: no camera move, no cursor, no ripples.
+static void still_spec(double *spec) {
+    for (int i = 0; i < SPEC_LEN; i++) spec[i] = 0;
+    spec[F_ZOOM] = 1;
+    for (int i = 0; i < MAX_RIPPLES; i++) spec[F_RIPPLES + i * 3 + 2] = -1;
+}
+
+// Renders the still at `src` with the look in `style` (RenderStyle JSON at full size). Writes a
+// PNG to `out` (when not empty) and/or copies it to the clipboard. Returns 1 on success.
+uint64_t reel_still_export(const uint8_t *sp, size_t sn, const uint8_t *jp, size_t jn, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
+    @autoreleasepool {
+    ReelStyle *st = parse_style(reel_str(jp, jn));
+    CIImage *src = st ? [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:reel_str(sp, sn)]] : nil;
+    if (!src) return 0;
+    double spec[SPEC_LEN];
+    still_spec(spec);
+    return deliver(compose(st, src, spec), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    }
+}
+
+// Renders one movie frame (source time `src_t`) with the look in `style` and the frame `spec`,
+// all at full size. Writes a PNG to `out` and/or copies it. Returns 1 on success.
+uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const double *spec, size_t n, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
+    @autoreleasepool {
+    ReelStyle *st = parse_style(reel_str(jp, jn));
+    if (!st || !g_asset || n < SPEC_LEN) return 0;
+    AVAssetImageGenerator *gen = [AVAssetImageGenerator assetImageGeneratorWithAsset:g_asset];
+    gen.requestedTimeToleranceBefore = kCMTimeZero;
+    gen.requestedTimeToleranceAfter = kCMTimeZero;
+    CGImageRef frame = [gen copyCGImageAtTime:CMTimeMakeWithSeconds(src_t, 600000) actualTime:NULL error:nil];
+    if (!frame) return 0;
+    CIImage *src = [CIImage imageWithCGImage:frame];
+    uint64_t ok = deliver(compose(st, src, spec), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    CGImageRelease(frame);
+    return ok;
+    }
+}
+
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
 // Blood to show (Reel keeps it alive until a later call), or 0 when there is nothing yet.
 uint64_t reel_preview_render(double t, const double *spec, size_t n) {
@@ -567,7 +664,7 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
             }
         }
     }
-    CIImage *src = g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil;
+    CIImage *src = g_still ?: (g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil);
     CVPixelBufferRef out = pool_buffer((size_t)st.W, (size_t)st.H);
     if (!out) return 0;
     [ctx() render:compose(st, src, spec) toCVPixelBuffer:out bounds:CGRectMake(0, 0, st.W, st.H) colorSpace:srgb()];

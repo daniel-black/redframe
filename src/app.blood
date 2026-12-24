@@ -6,11 +6,11 @@
 namespace reel.app
 
 @derive(Copy, Eq, Show)
-pub enum Win { Home, Editor, Hud, Countdown }
+pub enum Win { Home, Editor, Hud, Countdown, Shot }
 
 /// What the recorder is doing.
 @derive(Copy, Eq, Show)
-pub enum Phase { Idle, PickingArea, Countdown, Starting, Recording, Saving }
+pub enum Phase { Idle, PickingArea, PickingShot, Countdown, Starting, Recording, Saving }
 
 /// The selected timeline item.
 @derive(Copy, Eq, Show)
@@ -89,6 +89,16 @@ pub enum Msg {
     HomeClosed
     ShowHome
     DismissError
+    // Screenshots
+    TakeShot
+    ShotCopy
+    ShotEdit
+    ShotReveal
+    ShotDismiss
+    /// The quick-actions panel's slow timer.
+    ShotTick
+    CopyStill
+    SaveFrame
     // Recording
     StopRecording
     DiscardRecording
@@ -204,6 +214,14 @@ pub struct State {
     /// The tooltip lists last sent to the Home and Editor windows.
     pub tips_home: str = ""
     pub tips_editor: str = ""
+    /// The screenshot the quick-actions panel shows (empty: no panel).
+    pub shot_dir: str = ""
+    /// Host time the quick-actions panel closes on its own.
+    pub shot_until: f64 = 0.0
+    /// The panel's thumbnail needs binding.
+    pub shot_thumb_dirty: bool = false
+    pub shot_thumb: bool = false
+    pub shot_styled: bool = false
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -332,6 +350,124 @@ pub fn is_editor_field(id: ui.Id) -> bool {
     false
 }
 
+/// How long the quick-actions panel stays after a screenshot, in seconds.
+pub const SHOT_SECS: f64 = 8.0
+
+/// True when the open document is a screenshot.
+pub fn State.is_still(s: State) -> bool { s.has_doc && s.doc.rec.meta.kind == "still" }
+
+pub fn still_png(dir: str) -> str { std.path.join(dir, "still.png") }
+
+/// The look new screenshots start with: the last one used on a still.
+priv fn default_still_look_path(root: str) -> str { std.path.join(root, ".still-look.json") }
+
+/// Opens a still and gives it the default still look if it has no project yet.
+priv fn open_still_doc(root: str, dir: str) -> Result<reel.store.Doc, str> needs { std.sys.Fs } {
+    let fresh = !file_exists(std.path.join(dir, "project.json"))
+    let d = match reel.store.open(dir) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    if fresh && d.rec.meta.kind == "still" {
+        // No file yet means no still was styled before: keep the default look.
+        let saved: Option<str> = try { .Some(std.sys.Fs.read_text(default_still_look_path(root))?) } catch {
+            std.sys.IoError { .. } => .None
+            std.Malformed { .. } => .None
+        }
+        if saved is .Some(text) {
+            let look: reel.project.Look = try { std.json.decode(text)? } catch { std.json.Bad { .. } => reel.project.Look {} }
+            d.project.look = look
+        }
+    }
+    .Ok(d)
+}
+
+/// The look as RenderStyle JSON at the document's full output size.
+priv fn full_style(d: reel.store.Doc) -> str {
+    let m = d.rec.meta
+    let (w, h) = reel.project.canvas_size(d.project.look, m.width, m.height, 0)
+    std.json.encode(reel.project.render_style(d.project, m, d.dir, w, h))
+}
+
+/// Copies the screenshot in `dir`, with its look, to the clipboard.
+priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, reel.native.Native } {
+    let d = match open_still_doc(s.library_root, dir) {
+        .Ok(v) => v
+        .Err(_) => return false
+    }
+    reel.native.Native.still_export(bytes(still_png(dir)), bytes(full_style(d)), bytes(""), 1, d.rec.meta.scale) == 1
+}
+
+/// Starts a screenshot. `kind`: "display" (under the mouse), "window" (the front window),
+/// "area" (pick one first), "picked-display" or "picked-window" (Home's selection).
+priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
+    if s.recording() || s.phase != .Idle { return }
+    if reel.native.Native.screen_access(1) == 0 {
+        s.screen_ok = false
+        s.error = "Reel needs Screen Recording permission. Allow it in System Settings, then quit and reopen Reel."
+        return
+    }
+    s.screen_ok = true
+    s.shot_dir = ""
+    if kind == "area" {
+        s.phase = .PickingShot
+        reel.native.Native.pick_area()
+    } else if kind == "window" {
+        shoot(mut s, "front", 0, 0, [])
+    } else if kind == "picked-window" {
+        let .Some(w) = s.sources.windows.get_view(s.window) else {
+            s.error = "There are no windows to capture. Open a window, then refresh the list."
+            return
+        }
+        shoot(mut s, "window", 0, w.id, [])
+    } else if kind == "picked-display" {
+        let id: u64 = if s.sources.displays.get_view(s.display) is .Some(d) { d.id } else { 0 }
+        shoot(mut s, "display", id, 0, [])
+    } else {
+        shoot(mut s, "display", 0, 0, [])
+    }
+}
+
+@derive(std.Json)
+priv struct ShotConfig {
+    dir: str
+    mode: str
+    display: u64
+    window: u64
+    rect: Vec<f64>
+    cursor: bool
+    source_name: str
+}
+
+priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { reel.native.Native } {
+    let cfg = ShotConfig { dir: reel.native.new_recording_dir(), mode: mode.clone(), display, window, rect, cursor: false, source_name: "" }
+    if reel.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
+        say(mut s, "A screenshot is already in progress.")
+    }
+}
+
+/// Saves the frame under the playhead, with the full look, as a PNG in the Exports folder.
+priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    if !s.has_doc || s.is_still() { return }
+    let folder = std.path.join(s.library_root, "Exports")
+    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
+    if !made {
+        say(mut s, "Reel could not create the folder $folder.")
+        return
+    }
+    let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
+    s.model.spec(s.doc.project, s.doc.rec, s.t_out, mut spec, 0)
+    let at = reel.theme.clock(s.t_out, true).replace(":", ".")
+    let path = export_path_for(folder, "${s.export_file_stem()} frame $at", "png")
+    let ok = reel.native.Native.frame_export(spec[0], bytes(full_style(s.doc)), spec, bytes(path), 0, s.doc.rec.meta.scale) == 1
+    if !ok {
+        say(mut s, "Reel could not save this frame.")
+        return
+    }
+    s.export = .Done
+    s.export_path = path
+}
+
 pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }
 
 pub fn State.out_duration(s: State) -> f64 { s.model.out_duration() }
@@ -349,7 +485,8 @@ pub fn State.canvas_aspect(s: State) -> f64 {
 /// The room the preview has in the editor, in points.
 pub fn State.preview_room(s: State) -> (f32, f32) {
     let w = s.ed_w - INSPECTOR_W - PAD * 3.0
-    let h = s.ed_h - TOOLBAR_H - TRANSPORT_H - TIMELINE_H - PAD - 1.0
+    // A still has no transport bar or timeline.
+    let h = if s.is_still() { s.ed_h - TOOLBAR_H - PAD } else { s.ed_h - TOOLBAR_H - TRANSPORT_H - TIMELINE_H - PAD - 1.0 }
     (if w > 80.0 { w } else { 80.0 }, if h > 60.0 { h } else { 60.0 })
 }
 
@@ -480,21 +617,31 @@ priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
 
 pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
     if s.has_doc { close_doc(mut s) }
-    let d = match reel.store.open(dir) {
+    if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
+    let d = match open_still_doc(s.library_root, dir) {
         .Ok(v) => v
         .Err(e) => {
             s.error = e
             return
         }
     }
-    let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
-    if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
-        s.error = "Reel could not open this recording's video."
-        return
+    if d.rec.meta.kind == "still" {
+        if reel.native.Native.still_open(bytes(still_png(dir))) == 0 {
+            s.error = "Reel could not open this screenshot."
+            return
+        }
+        s.audio_tracks = 0
+        if !(s.tab == TAB_LOOK || s.tab == TAB_EXPORT) { s.tab = TAB_LOOK }
+    } else {
+        let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
+        if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
+            s.error = "Reel could not open this recording's video."
+            return
+        }
+        // Trust the movie's own length over the recorder's estimate.
+        if info[0] > 0.0 { d.rec.meta.duration = info[0] }
+        s.audio_tracks = info[3].to_u64()
     }
-    // Trust the movie's own length over the recorder's estimate.
-    if info[0] > 0.0 { d.rec.meta.duration = info[0] }
-    s.audio_tracks = info[3].to_u64()
     s.doc = move d
     s.has_doc = true
     s.model = reel.plan.Model.new()
@@ -519,10 +666,19 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.export_name = ""
 }
 
+/// Saves the project. A still's look also becomes the look for the next screenshots.
+priv fn save_doc(s: State) needs { std.sys.Fs } {
+    let _ = reel.store.save(s.doc)
+    if s.is_still() {
+        let _ = try { std.sys.write_text(default_still_look_path(s.library_root), std.json.encode(s.doc.project.look))?; true } catch { std.sys.IoError { .. } => false }
+    }
+}
+
 priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc { return }
     reel.native.Native.player_pause()
-    if s.dirty { let _ = reel.store.save(s.doc) }
+    if s.dirty { save_doc(s) }
+    if s.is_still() { reel.native.Native.still_close() }
     s.has_doc = false
     s.playing = false
     s.preview_bound = false
@@ -812,6 +968,24 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.window >= s.sources.windows.len() { s.window = 0 }
     } else if name == "sources-error" {
         s.screen_ok = reel.native.Native.screen_access(0) == 1
+    } else if name == "area" && s.phase == .PickingShot {
+        s.phase = .Idle
+        let rect: Vec<f64> = []
+        for p in arg.split(" ") { rect.push(std.num.parse_f64(p) ?? 0.0) }
+        if rect.len() == 4 { shoot(mut s, "area", 0, 0, rect) }
+    } else if name == "area-cancel" && s.phase == .PickingShot {
+        s.phase = .Idle
+    } else if name == "shot" {
+        take_shot(mut s, arg)
+    } else if name == "still-done" {
+        s.refresh_library()
+        s.shot_dir = arg.clone()
+        s.shot_until = now() + SHOT_SECS
+        s.shot_thumb_dirty = true
+        s.shot_thumb = false
+    } else if name == "still-error" {
+        s.error = "The screenshot failed: $arg"
+        if s.has_doc { say(mut s, "The screenshot failed: $arg") }
     } else if name == "area" {
         let parts = arg.split(" ")
         if parts.len() == 4 {
@@ -872,8 +1046,31 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
 // Export
 // ---------------------------------------------------------------------------------------------
 
+/// Saves the still, with its look, as a PNG in the Exports folder.
+priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+    let folder = std.path.join(s.library_root, "Exports")
+    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
+    if !made {
+        s.export = .Failed
+        s.export_error = "Reel could not create the folder $folder."
+        return
+    }
+    let path = export_path_for(folder, s.export_file_stem(), "png")
+    if reel.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(full_style(s.doc)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
+        s.export = .Failed
+        s.export_error = "Reel could not save the image."
+        return
+    }
+    s.export = .Done
+    s.export_path = path
+}
+
 priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc || s.export == .Running { return }
+    if s.is_still() {
+        export_still(mut s)
+        return
+    }
     reel.native.Native.player_pause()
     s.playing = false
     let p = s.doc.project
@@ -933,6 +1130,7 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
         if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
         s.hot = std.num.max<u64>(s.hot, 4)
     }
+    if s.is_still() { return }
     let pieces = reel.timeline.flat(s.model.pieces)
     let key = std.json.encode(pieces)
     key.push("|${s.doc.project.system_volume}|${s.doc.project.mic_volume}")
@@ -946,6 +1144,13 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
 
 /// Renders the preview frame for the playhead. Returns the pixel buffer, or 0.
 pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { reel.native.Native } {
+    if s.is_still() {
+        // A still: no camera move, no cursor track, no ripples.
+        for i in 0..spec.len() { spec[i] = 0.0 }
+        spec[1] = 1.0
+        for k in 0..4u64 { spec[11 + k * 3 + 2] = -1.0 }
+        return reel.native.Native.preview_render(0.0, spec)
+    }
     s.model.spec(s.doc.project, s.doc.rec, s.t_out, mut spec, 0)
     reel.native.Native.preview_render(s.t_out, spec)
 }
@@ -956,6 +1161,7 @@ pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { ree
 
 pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.screen_ok = reel.native.Native.screen_access(0) == 1
+    reel.native.Native.shot_hotkeys(1)
     reel.native.Native.sources_refresh()
     s.refresh_library()
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
@@ -1036,7 +1242,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                     if reel.native.Native.player_playing() == 0 && s.t_out >= s.out_duration() - 0.02 { s.playing = false }
                 }
                 if s.dirty && s.save_at > 0.0 && t >= s.save_at {
-                    let _ = reel.store.save(s.doc)
+                    save_doc(s)
                     s.dirty = false
                 }
             }
@@ -1074,6 +1280,37 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             reel.native.Native.sources_refresh()
             s.refresh_library()
         }
+        .TakeShot => {
+            let kind = match s.mode {
+                1 => "picked-window"
+                2 => "area"
+                _ => "picked-display"
+            }
+            take_shot(mut s, kind)
+        }
+        .ShotCopy => {
+            let dir = s.shot_dir.clone()
+            if copy_still_dir(s, dir) { s.shot_until = now() + 2.0 } else { s.error = "Reel could not copy the screenshot." }
+        }
+        .ShotEdit => {
+            let dir = s.shot_dir.clone()
+            s.shot_dir = ""
+            s.open_doc(dir)
+            reel.native.Native.activate()
+        }
+        .ShotReveal => {
+            reel.native.Native.reveal(bytes(std.path.join(s.shot_dir, "still.png")))
+            s.shot_until = now() + SHOT_SECS
+        }
+        .ShotDismiss => s.shot_dir = ""
+        .ShotTick => { if s.shot_dir.len() > 0 && now() >= s.shot_until { s.shot_dir = "" } }
+        .CopyStill => {
+            if !s.is_still() { return }
+            let p = still_png(s.doc.dir)
+            let ok = reel.native.Native.still_export(bytes(p), bytes(full_style(s.doc)), bytes(""), 1, s.doc.rec.meta.scale) == 1
+            say(mut s, if ok { "Copied to the clipboard." } else { "Reel could not copy the image." })
+        }
+        .SaveFrame => save_frame(mut s)
         .Record => {
             if s.phase == .Idle { begin_record(mut s) }
         }

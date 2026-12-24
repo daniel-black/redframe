@@ -29,6 +29,8 @@ pub struct CursorImage {
 @derive(Show, std.Json)
 pub struct Meta {
     pub version: u64 = 1
+    /// "video" for recordings, "still" for screenshots.
+    pub kind: str = "video"
     /// Host time (seconds) of the first video frame. Event times are relative to this.
     pub t0: f64 = 0.0
     pub duration: f64 = 0.0

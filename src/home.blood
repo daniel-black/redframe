@@ -143,6 +143,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         let busy = !(s.phase == .Idle)
         let label = match s.phase {
             .PickingArea => "Choose an area…"
+            .PickingShot => "Choose an area…"
             .Countdown => "Starting…"
             .Starting => "Starting…"
             .Recording => "Recording…"
@@ -163,8 +164,10 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.system_symbol("i", "record.circle.fill", 20.0, 16.0, 1, .StyleInk)
             v.text("l", label, lab)
         v.end(move cg3)
+        reel.widgets.button_sized(mut v, "shot", if s.phase == .PickingShot { "Choose an area…" } else { "Take Screenshot" }, .Plain, .Fill, 36.0, 13.0, .TakeShot)
         let hint = v.style(ui.Style { font: reel.theme.centered(11.0, ui.FACE_REGULAR), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.text_box("hint", "Press ⌘⇧2 to stop recording", .Fill, .Hug, hint)
+        v.text_box("hint", "⌘⇧2 stops a recording", .Fill, .Hug, hint)
+        v.text_box("hint2", "Screenshots from anywhere: ⌥⇧3 screen · ⌥⇧4 area · ⌥⇧5 window", .Fill, .Hug, hint)
     }
 }
 
@@ -198,7 +201,7 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
             }
             v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
                 let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.65)), radius: 4.0, pad: ui.Insets.xy(5.0, 2.0), font: reel.theme.digits(10.5), color: .Some(reel.theme.c(0xFFFFFF)) })
-                v.text("t", reel.theme.clock(it.duration, false), pill)
+                v.text("t", if it.still { "Still" } else { reel.theme.clock(it.duration, false) }, pill)
             }
         }
         v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>

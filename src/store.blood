@@ -58,6 +58,8 @@ pub struct Item {
     pub mode: str = ""
     pub source: str = ""
     pub thumb: str = ""
+    /// A screenshot rather than a recording.
+    pub still: bool = false
 }
 
 /// The recordings in `root`, newest first. Folders without a finished `meta.json` are skipped.
@@ -81,6 +83,7 @@ pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
             mode: meta.mode.clone()
             source: meta.source_name.clone()
             thumb: if has_thumb { thumb } else { "" }
+            still: meta.kind == "still"
         })
     }
     // Folder names start with the date, so name order is time order.
@@ -103,9 +106,10 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
     }
     let meta: reel.rec.Meta = try { std.json.decode(meta_text)? } catch { std.json.Bad { .. } => return .Err("This recording's meta.json is damaged.") }
     let t0 = meta.t0
+    let still = meta.kind == "still"
     let rec = reel.rec.Recording { meta }
     // A recording without input events still plays; it just has no cursor.
-    let events = read_optional(std.path.join(dir, "events.tsv")) ?? ""
+    let events = if still { "" } else { read_optional(std.path.join(dir, "events.tsv")) ?? "" }
 
     reel.rec.parse_events(mut rec, events, t0)
     // A new recording has no project yet.
@@ -116,7 +120,7 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
     } else {
         try { std.json.decode(ptext)? } catch { std.json.Bad { .. } => reel.project.Project {} }
     }
-    if !project.auto_zoomed {
+    if !project.auto_zoomed && !still {
         project.edits.zooms = reel.camera.refresh_auto(project.edits.zooms, reel.camera.auto_zooms(rec, project.zoom.scale))
         project.auto_zoomed = true
     }

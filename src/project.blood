@@ -236,6 +236,8 @@ pub struct RenderStyle {
     pub radius: f64
     pub shadow: f64
     pub bg_kind: u64
+    /// No background: the canvas is transparent around the content.
+    pub bg_none: bool
     pub bg_colors: Vec<u32>
     pub bg_angle: f64
     pub src_w: u64
@@ -273,6 +275,7 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         radius: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.radius * unit }
         shadow: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.shadow }
         bg_kind: bg.kind
+        bg_none: p.look.none
         bg_colors: colors
         bg_angle: bg.angle
         src_w: meta.width
@@ -280,8 +283,9 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         src_scale: meta.scale
         cursor_dir: std.path.join(dir, "cursors")
         cursors
-        show_cursor: p.cursor.show
-        ripples: p.cursor.ripples
+        // A still has no cursor track: any cursor is already in the image.
+        show_cursor: p.cursor.show && meta.kind != "still"
+        ripples: p.cursor.ripples && meta.kind != "still"
         ripple_color: RIPPLE_COLORS[reel.math.min(p.cursor.ripple_color.to_f64(), (RIPPLE_COLORS.len() - 1).to_f64()).to_u64()]
         // About a fingertip on the recording, grown with the cursor size.
         ripple_size: content_px_w / meta.width.to_f64() * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)

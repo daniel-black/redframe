@@ -22,6 +22,14 @@ pub extern service Native {
     fn hotkey(on: u64) = "reel_hotkey"
     fn pick_area() = "reel_pick_area"
 
+    // Screenshots (native/still.m, native/render.m)
+    fn still_capture(config: [u8]) -> u64 = "reel_still_capture"
+    fn shot_hotkeys(on: u64) = "reel_shot_hotkeys"
+    fn still_open(path: [u8]) -> u64 = "reel_still_open"
+    fn still_close() = "reel_still_close"
+    fn still_export(src: [u8], style: [u8], out: [u8], clipboard: u64, scale: f64) -> u64 = "reel_still_export"
+    fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64 = "reel_frame_export"
+
     // Helpers
     fn reveal(path: [u8]) = "reel_reveal"
     fn open_file(path: [u8]) = "reel_open_file"
@@ -29,7 +37,7 @@ pub extern service Native {
     fn activate() = "reel_activate"
     fn selftest() = "reel_selftest"
     fn set_tooltips(title: [u8], spec: [u8]) = "reel_set_tooltips"
-    fn style_hud(radius: f64) -> u64 = "reel_style_hud"
+    fn style_panel(title: [u8], radius: f64) -> u64 = "reel_style_panel"
     fn log(line: [u8]) = "reel_log"
     fn host_now() -> f64 = "reel_host_now"
     fn main_screen(mut out: [f64]) = "reel_main_screen"

@@ -150,6 +150,13 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         reel.widgets.tool_button(mut v, "auto", "wand.and.stars", "Auto Zoom", false, .AutoZoom)
         reel.widgets.tool_button(mut v, "idle", "hare", "Speed Up Quiet Parts", false, .SpeedUpIdle)
         v.spacer("s2", .Fill, .Fixed(1.0))
+        // Timeline zoom: out, a slider on a log scale, in.
+        let lm = std.f64.ln(s.tl_max_zoom())
+        let pos = if lm > 0.0 { std.f64.ln(reel.math.max(s.tl_zoom, 1.0)) / lm } else { 0.0 }
+        reel.widgets.icon_button(mut v, "tzo", "minus.magnifyingglass", 28.0, false, s.tl_zoom <= 1.0, .TimelineZoom { factor: 0.5, at: -1.0 })
+        reel.widgets.slider(mut v, "tz", pos, 0.0, 1.0, 84.0, { x => .TimelineZoomTo { v: std.f64.exp(x * lm) } })
+        reel.widgets.icon_button(mut v, "tzi", "plus.magnifyingglass", 28.0, false, s.tl_zoom >= s.tl_max_zoom(), .TimelineZoom { factor: 2.0, at: -1.0 })
+        v.rect("sep2", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
         reel.widgets.icon_button(mut v, "del", "trash", 30.0, false, s.sel == .None, .DeleteSel)
     }
 }
@@ -247,6 +254,10 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.key(.Delete, ui.Mods {}, .DeleteSel)
         v.key(.Backspace, ui.Mods {}, .DeleteSel)
         v.key(.Escape, ui.Mods {}, .Select { sel: .None })
+        v.key(.Char { ch: 61u32 }, ui.Mods { cmd: true }, .TimelineZoom { factor: 2.0, at: -1.0 })
+        v.key(.Char { ch: 43u32 }, ui.Mods { cmd: true, shift: true }, .TimelineZoom { factor: 2.0, at: -1.0 })
+        v.key(.Char { ch: 45u32 }, ui.Mods { cmd: true }, .TimelineZoom { factor: 0.5, at: -1.0 })
+        v.key(.Char { ch: 48u32 }, ui.Mods { cmd: true }, .TimelineFit)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(.Char { ch: 90u32 }, ui.Mods { cmd: true, shift: true }, .Redo)

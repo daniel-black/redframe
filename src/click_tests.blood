@@ -414,3 +414,33 @@ test "the Settings window fits its controls" {
     assert has(w, set.child("files").child("dir").child("reset"))
     assert reel.settings.short_path(s.exports_dir(), s.home_dir()) == "~/Desktop/A long folder name for exports"
 }
+
+priv fn tl_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .TimelineScroll { by } => s.notice = "scroll $by"
+        .TimelineZoom { .. } => s.notice = "zoom"
+        _ => {}
+    }
+    c
+}
+
+test "the transport fits at the smallest editor size, and a sideways scroll pans the timeline" {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.rec.meta.duration = 120.0
+    s.ed_w = 1040.0
+    s.ed_h = 700.0
+    s.tl_zoom = 4.0
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1040.0, 700.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let tr = ui.key("root").child("main").child("bottom").child("transport")
+    let del = rect_of(w, tr.child("del"))
+    assert del.x + del.w <= 1040.0
+    let auto = rect_of(w, tr.child("idle"))
+    let zo = rect_of(w, tr.child("tzo"))
+    assert auto.x + auto.w <= zo.x
+    let area = rect_of(w, ui.key("root").child("main").child("bottom").child("timeline").child("area"))
+    w.input_with(mut s, ui.Input.Wheel { x: area.x + 50.0, y: area.y + 40.0, dy: 0.0, dx: 30.0, precise: true }, draw_editor, tl_on)
+    assert s.notice.starts_with("scroll")
+}

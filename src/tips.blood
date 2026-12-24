@@ -43,6 +43,8 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
     out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))
     out.push(tip(tr.child("end"), "Go to the end"))
     out.push(tip(tr.child("del"), "Delete the selected zoom, speed-up or cut (Delete)"))
+    out.push(tip(tr.child("tzo"), "Zoom the timeline out (⌘−)"))
+    out.push(tip(tr.child("tzi"), "Zoom the timeline in (⌘+). ⌘-scroll on the timeline zooms too; ⌘0 shows it all"))
     let sel = main.child("mid").child("inspector").child("body").child("sel").child("hd").child("del")
     let what = match s.sel {
         .Zoom { .. } => "Delete this zoom"

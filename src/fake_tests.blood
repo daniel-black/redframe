@@ -522,3 +522,26 @@ test "a trashed item can be put back from Home" {
         send(mut s, .ToastTick)
     }
 }
+
+test "the timeline zooms around the playhead and drags map to the visible span" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        s.doc.project.edits.zooms = []
+        s.t_src = 5.0
+        send(mut s, .TimelineZoom { factor: 4.0, at: -1.0 })
+        assert reel.math.abs(s.tl_span() - 2.5) < 1e-6 && reel.math.abs(s.tl_start - 3.75) < 1e-6
+        // A drag across the middle of the zoom track now spans a quarter second per 10%.
+        send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind: reel.app.DRAG_START, ratio: 0.2, width: 1000.0 })
+        send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind: reel.app.DRAG_MOVE, ratio: 0.6, width: 1000.0 })
+        let z = s.doc.project.edits.zooms[0]
+        assert reel.math.abs(z.start - 4.25) < 1e-6 && reel.math.abs(z.end - 5.25) < 1e-6
+        send(mut s, .TimelineScroll { by: 10.0 })
+        assert reel.math.abs(s.tl_start - 7.5) < 1e-6
+        send(mut s, .TimelineZoom { factor: 1000.0, at: 0.5 })
+        assert s.tl_zoom == s.tl_max_zoom()
+        send(mut s, .TimelineFit)
+        assert s.tl_zoom == 1.0 && s.tl_start == 0.0
+    }
+}

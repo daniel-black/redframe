@@ -90,6 +90,14 @@ pub enum Msg {
     OpenPrivacy { i: u64 }
     HomeClosed
     UndoTrash
+    // Timeline view
+    /// Zoom the timeline by `factor` around `at` (a fraction of the visible span; -1 = the playhead).
+    TimelineZoom { factor: f64, at: f64 }
+    /// Set the timeline zoom (slider), keeping the playhead in view.
+    TimelineZoomTo { v: f64 }
+    TimelineFit
+    /// Scroll the timeline by a fraction of the visible span.
+    TimelineScroll { by: f64 }
     ToastTick
     // Settings
     OpenSettings
@@ -261,6 +269,10 @@ pub struct State {
     pub accessory: bool = false
     /// The name of the item just moved to the Trash, and until when Home offers Undo.
     pub trashed_name: str = ""
+    /// The timeline view: how far it is zoomed in (1 shows the whole recording) and the
+    /// source time at its left edge.
+    pub tl_zoom: f64 = 1.0
+    pub tl_start: f64 = 0.0
     pub trash_until: f64 = 0.0
     /// The screen frames (x, y, w, h) for the recording controls and the screenshot panel.
     pub hud_screen: Vec<f64> = []
@@ -659,6 +671,41 @@ pub fn State.preview_size(s: State) -> (f32, f32) {
 }
 
 /// The timeline's track width in points.
+/// The source seconds the timeline shows.
+pub fn State.tl_span(s: State) -> f64 {
+    let d = s.duration()
+    if d <= 0.0 { return 1.0 }
+    d / reel.math.max(s.tl_zoom, 1.0)
+}
+
+/// The most the timeline zooms in: about one second across the track.
+pub fn State.tl_max_zoom(s: State) -> f64 { reel.math.max(s.duration() / 1.0, 1.0) }
+
+/// Keeps the timeline view inside the recording.
+priv fn clamp_view(mut s: State) {
+    s.tl_zoom = reel.math.clamp(s.tl_zoom, 1.0, s.tl_max_zoom())
+    s.tl_start = reel.math.clamp(s.tl_start, 0.0, reel.math.max(s.duration() - s.tl_span(), 0.0))
+}
+
+/// Zooms the timeline to `z`, keeping source time `t` at the same place on screen.
+priv fn zoom_view(mut s: State, z: f64, t: f64) {
+    let span = s.tl_span()
+    let frac = if span > 0.0 { (t - s.tl_start) / span } else { 0.5 }
+    s.tl_zoom = reel.math.clamp(z, 1.0, s.tl_max_zoom())
+    s.tl_start = t - reel.math.clamp01(frac) * s.tl_span()
+    clamp_view(mut s)
+}
+
+/// Scrolls the timeline so the playhead is in view (used while playing and when stepping).
+priv fn reveal_playhead(mut s: State) {
+    if s.tl_zoom <= 1.0 { return }
+    let span = s.tl_span()
+    if s.t_src < s.tl_start || s.t_src > s.tl_start + span {
+        s.tl_start = s.t_src - span * 0.1
+        clamp_view(mut s)
+    }
+}
+
 pub fn State.track_width(s: State) -> f32 {
     let w = s.ed_w - PAD * 2.0 - LABEL_W - 8.0
     if w > 100.0 { w } else { 100.0 }
@@ -829,6 +876,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.save_at = 0.0
     s.export_name = ""
     s.cropping = false
+    s.tl_zoom = 1.0
+    s.tl_start = 0.0
     // The window title changes with the document: send the tooltips again.
     s.tips_editor = ""
     if d_damaged(s) {
@@ -1518,6 +1567,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
                 if s.playing {
                     s.t_out = reel.native.Native.player_time()
                     s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
+                    reveal_playhead(mut s)
                     if reel.native.Native.player_playing() == 0 && s.t_out >= s.out_duration() - 0.02 { s.playing = false }
                 }
                 if s.dirty && s.save_at > 0.0 && t >= s.save_at {
@@ -1685,6 +1735,25 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             s.home_hidden = false
         }
         .OpenPrivacy { i } => reel.native.Native.open_privacy(i)
+        .TimelineZoom { factor, at } => {
+            if !s.has_doc { return }
+            let t = if at < 0.0 { s.t_src } else { s.tl_start + reel.math.clamp01(at) * s.tl_span() }
+            zoom_view(mut s, s.tl_zoom * factor, t)
+        }
+        .TimelineZoomTo { v } => {
+            if !s.has_doc { return }
+            zoom_view(mut s, v, s.t_src)
+            reveal_playhead(mut s)
+        }
+        .TimelineFit => {
+            s.tl_zoom = 1.0
+            s.tl_start = 0.0
+        }
+        .TimelineScroll { by } => {
+            if !s.has_doc || s.tl_zoom <= 1.0 { return }
+            s.tl_start = s.tl_start + by * s.tl_span()
+            clamp_view(mut s)
+        }
         .UndoTrash => {
             if s.trash_until == 0.0 { return }
             s.trash_until = 0.0
@@ -1759,14 +1828,21 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
         .Step { frames } => {
             if s.playing { reel.native.Native.player_pause(); s.playing = false }
             seek_out(mut s, s.t_out + frames.to_f64() / 60.0)
+            reveal_playhead(mut s)
         }
-        .JumpStart => seek_out(mut s, 0.0)
-        .JumpEnd => seek_out(mut s, s.out_duration() - 0.001)
+        .JumpStart => {
+            seek_out(mut s, 0.0)
+            reveal_playhead(mut s)
+        }
+        .JumpEnd => {
+            seek_out(mut s, s.out_duration() - 0.001)
+            reveal_playhead(mut s)
+        }
         .Track { track, kind, ratio, width } => {
             if !s.has_doc { return }
-            let dur = s.duration()
-            let t = reel.math.clamp(ratio, 0.0, 1.0) * dur
-            let tol = if width > 1.0 { 7.0 / width * dur } else { 0.1 }
+            let span = s.tl_span()
+            let t = s.tl_start + reel.math.clamp(ratio, 0.0, 1.0) * span
+            let tol = if width > 1.0 { 7.0 / width * span } else { 0.1 }
             if kind == DRAG_START {
                 if s.playing { reel.native.Native.player_pause(); s.playing = false }
                 track_start(mut s, track, t, tol)

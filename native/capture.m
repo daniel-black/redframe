@@ -940,6 +940,8 @@ static void ensure_hotkey_handler(void) {
 static EventHotKeyRef g_shot_keys[4];
 
 void reel_shot_hotkeys(uint64_t on) {
+    // Development only: BLOODSHOT_NO_HOTKEYS leaves the global shortcuts to another copy.
+    if (on && getenv("BLOODSHOT_NO_HOTKEYS")) return;
     UInt32 codes[4] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5};
     for (int i = 0; i < 4; i++) {
         if (on && !g_shot_keys[i]) {
@@ -1300,6 +1302,13 @@ void reel_main_screen(double *out, size_t n) {
 // called Reel before: the first time, its library (~/Movies/Reel) is renamed to the new name, so
 // recordings, screenshots and settings carry over. It is never merged into an existing folder.
 static NSString *library_dir(void) {
+    // Development only: BLOODSHOT_LIBRARY points the app at another library (no migration).
+    const char *over = getenv("BLOODSHOT_LIBRARY");
+    if (over && over[0]) {
+        NSString *d = @(over);
+        [[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
+        return d;
+    }
     NSString *movies = NSSearchPathForDirectoriesInDomains(NSMoviesDirectory, NSUserDomainMask, YES).firstObject
         ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Movies"];
     NSString *dir = [movies stringByAppendingPathComponent:@"Bloodshot"];

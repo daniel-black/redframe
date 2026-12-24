@@ -204,14 +204,16 @@ priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, s
     let g = v.open_col(key, ui.Box { w: .Fill, h: .Fixed(TILE_H), style: st, align: .Center, justify: .Center, gap: 6.0 })
         if !busy { v.on_click(move msg) }
         v.row("r", ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
-            let ic = v.style(ui.Style { color: .Some(reel.theme.c(if busy { reel.theme.TEXT3 } else { ink })) })
-            v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
-                v.system_symbol("s", symbol, 18.0, 15.0, 1, .StyleInk)
+            v.col("i", ui.Box { w: .Fixed(18.0), align: .Center }) { mut v =>
+                v.system_symbol("s", symbol, 18.0, 15.0, 1, .Color { color: reel.theme.c(if busy { reel.theme.TEXT3 } else { ink }) })
             }
             let lab = v.style(ui.Style { font: reel.theme.semibold(13.5), color: .Some(reel.theme.c(reel.theme.TEXT)) })
             v.text("l", label, lab)
         }
-        if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+        // The shortcut row keeps its height when empty, so both tiles' labels line up.
+        v.row("kr", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v =>
+            if keys.len() > 0 { reel.widgets.keycap(mut v, "k", keys, false) }
+        }
     v.end(move g)
 }
 
@@ -282,7 +284,7 @@ priv fn library_card(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64) {
                 let title = if it.source.len() > 0 { it.source.clone() } else { "Recording" }
                 v.text_box("a", title, .Fill, .Fixed(16.0), t)
                 let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-                v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Hug, d)
+                v.text_box("b", if it.created.len() > 0 { it.created.clone() } else { it.name.clone() }, .Fill, .Fixed(14.0), d)
             }
             if it.still {
                 let copied = s.copied_until > 0.0 && s.copied_dir == it.dir

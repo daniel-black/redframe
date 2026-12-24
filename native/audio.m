@@ -318,3 +318,234 @@ void reel_waveform(const uint8_t *p, size_t n) {
         }
     });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Voice isolation
+// ---------------------------------------------------------------------------------------------
+
+// The synchronous track and duration getters are fine on the background queue this runs on.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+//
+// `reel_voice_isolate` runs the microphone track of a recording through Apple's voice isolation
+// model (the AUSoundIsolation audio unit, the same one behind the Voice Isolation mic mode) and
+// writes the result as `voice.m4a`: mono AAC at 48 kHz, starting where the microphone track
+// starts. The engine renders offline and the track streams through it, so memory stays flat for
+// any length. The unit's latency is taken off the front, so the voice stays in sync.
+
+// The microphone track: the recorder writes it as the only mono audio track.
+static AVAssetTrack *mic_track(AVAsset *asset) {
+    for (AVAssetTrack *t in [asset tracksWithMediaType:AVMediaTypeAudio]) {
+        if (!t.formatDescriptions.count) continue;
+        const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0]);
+        if (d && d->mChannelsPerFrame == 1) return t;
+    }
+    return nil;
+}
+
+// Feeds the engine from the track: the reader's frames, silence for gaps in the track, then
+// silence for as long as the engine asks (it pushes the unit's latency out). The engine always
+// gets the frames it asks for: it drops a short last block. `real` counts the track's frames.
+@interface ReelVoiceFeed : NSObject
+@property(nonatomic, strong) AVAssetReader *reader;
+@property(nonatomic, strong) AVAssetReaderTrackOutput *out;
+@property(nonatomic) CMTime start;
+@property(nonatomic) double rate;
+@property(nonatomic) int64_t fed, real;
+@property(nonatomic) BOOL done;
+@end
+
+@implementation ReelVoiceFeed {
+    float *_pend;
+    int64_t _pendN, _pendAt, _pendCap;
+    float *_chunk;
+    AudioBufferList _abl;
+}
+
+- (void)dealloc { free(_pend); free(_chunk); }
+
+- (void)push:(const float *)src count:(int64_t)n {
+    if (_pendAt > 0 && _pendAt == _pendN) { _pendN = 0; _pendAt = 0; }
+    if (_pendN + n > _pendCap) {
+        if (_pendAt > 0) {
+            memmove(_pend, _pend + _pendAt, (size_t)(_pendN - _pendAt) * sizeof(float));
+            _pendN -= _pendAt;
+            _pendAt = 0;
+        }
+        if (_pendN + n > _pendCap) {
+            _pendCap = MAX(_pendCap * 2, _pendN + n);
+            _pend = realloc(_pend, (size_t)_pendCap * sizeof(float));
+        }
+    }
+    self.real += n;
+    if (src) memcpy(_pend + _pendN, src, (size_t)n * sizeof(float));
+    else memset(_pend + _pendN, 0, (size_t)n * sizeof(float));
+    _pendN += n;
+}
+
+// Reads the next sample buffer into the pending frames. NO at the end of the track.
+- (BOOL)readMore {
+    if (self.done) return NO;
+    CMSampleBufferRef sb = [self.out copyNextSampleBuffer];
+    if (!sb) { self.done = YES; return NO; }
+    // A gap in the track (none is expected) becomes silence, so later words stay in place.
+    CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
+    if (CMTIME_IS_NUMERIC(pts)) {
+        int64_t want = (int64_t)llround(CMTimeGetSeconds(CMTimeSubtract(pts, self.start)) * self.rate);
+        int64_t have = self.fed + (_pendN - _pendAt);
+        if (want > have + 4 && want - have < (int64_t)(self.rate * 600)) [self push:NULL count:want - have];
+    }
+    CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sb);
+    size_t len = bb ? CMBlockBufferGetDataLength(bb) : 0;
+    if (len >= sizeof(float)) {
+        int64_t n = (int64_t)(len / sizeof(float));
+        float *tmp = malloc(len);
+        if (tmp && CMBlockBufferCopyDataBytes(bb, 0, (size_t)n * sizeof(float), tmp) == kCMBlockBufferNoErr) [self push:tmp count:n];
+        free(tmp);
+    }
+    CFRelease(sb);
+    return YES;
+}
+
+// `n` frames for the engine (at most 8192): the track's, then silence once it ends.
+- (const AudioBufferList *)frames:(AVAudioFrameCount)n {
+    int64_t k = MIN((int64_t)n, (int64_t)8192);
+    while (_pendN - _pendAt < k && [self readMore]) {}
+    int64_t avail = _pendN - _pendAt;
+    if (!_chunk) _chunk = malloc(8192 * sizeof(float));
+    int64_t have = MIN(k, avail);
+    if (have > 0) memcpy(_chunk, _pend + _pendAt, (size_t)have * sizeof(float));
+    if (have < k) memset(_chunk + have, 0, (size_t)(k - have) * sizeof(float));
+    _pendAt += have;
+    self.fed += k;
+    _abl.mNumberBuffers = 1;
+    _abl.mBuffers[0].mNumberChannels = 1;
+    _abl.mBuffers[0].mDataByteSize = (UInt32)(k * sizeof(float));
+    _abl.mBuffers[0].mData = _chunk;
+    return &_abl;
+}
+@end
+
+// Writes the isolated voice of `mov`'s microphone track to `out`. Returns nil or an error message.
+static NSString *voice_isolate_now(NSString *mov, NSString *out) API_AVAILABLE(macos(13.0)) {
+    const double RATE = 48000;
+    const AVAudioFrameCount MAXF = 4096;
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:mov] options:nil];
+    AVAssetTrack *track = mic_track(asset);
+    if (!track) return @"no microphone track";
+    NSError *err = nil;
+    AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&err];
+    if (!reader) return err.localizedDescription ?: @"cannot read the movie";
+    AVAssetReaderTrackOutput *ro = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
+        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
+        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO,
+        AVLinearPCMIsBigEndianKey: @NO,
+    }];
+    ro.alwaysCopiesSampleData = NO;
+    if (![reader canAddOutput:ro]) return @"cannot read the microphone track";
+    [reader addOutput:ro];
+    if (![reader startReading]) return reader.error.localizedDescription ?: @"cannot read the microphone track";
+
+    AudioComponentDescription desc = { .componentType = kAudioUnitType_Effect, .componentSubType = kAudioUnitSubType_AUSoundIsolation,
+        .componentManufacturer = kAudioUnitManufacturer_Apple };
+    __block AVAudioUnitEffect *fx = [[AVAudioUnitEffect alloc] initWithAudioComponentDescription:desc];
+    if (!fx) return @"voice isolation is not available";
+    AUParameterTree *tree = fx.AUAudioUnit.parameterTree;
+    [tree parameterWithAddress:kAUSoundIsolationParam_WetDryMixPercent].value = 100;
+    if (@available(macos 15.0, *)) {
+        [tree parameterWithAddress:kAUSoundIsolationParam_SoundToIsolate].value = kAUSoundIsolationSoundType_HighQualityVoice;
+    }
+
+    AVAudioFormat *fmt = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:RATE channels:1 interleaved:NO];
+    AVAudioEngine *engine = [[AVAudioEngine alloc] init];
+    if (![engine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:MAXF error:&err]) {
+        return err.localizedDescription ?: @"cannot start the audio engine";
+    }
+    ReelVoiceFeed *feed = [[ReelVoiceFeed alloc] init];
+    feed.reader = reader;
+    feed.out = ro;
+    feed.start = track.timeRange.start;
+    feed.rate = RATE;
+    [engine attachNode:fx];
+    __unsafe_unretained ReelVoiceFeed *f = feed;
+    BOOL ok = [engine.inputNode setManualRenderingInputPCMFormat:fmt inputBlock:^const AudioBufferList *(AVAudioFrameCount n) { return [f frames:n]; }];
+    if (!ok) return @"cannot feed the audio engine";
+    [engine connect:engine.inputNode to:fx format:fmt];
+    [engine connect:fx to:engine.mainMixerNode format:fmt];
+    if (![engine startAndReturnError:&err]) return err.localizedDescription ?: @"cannot start the audio engine";
+    // The unit's delay, in frames: skipped at the start and pushed out with silence at the end.
+    int64_t latency = (int64_t)llround(fx.AUAudioUnit.latency * RATE);
+
+    // The temporary name keeps the extension: AVAudioFile picks the container from it.
+    NSString *tmp = [[out stringByDeletingPathExtension] stringByAppendingFormat:@".part.%@", out.pathExtension.length ? out.pathExtension : @"m4a"];
+    [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
+    AVAudioFile *file = [[AVAudioFile alloc] initForWriting:[NSURL fileURLWithPath:tmp] settings:@{
+        AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @(128000),
+    } commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&err];
+    if (!file) { [engine stop]; return err.localizedDescription ?: @"cannot write the voice file"; }
+    AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:engine.manualRenderingFormat frameCapacity:MAXF];
+    int64_t skip = latency, written = 0;
+    NSString *fail = nil;
+    while (!fail) {
+        @autoreleasepool {
+            // Done once the output is as long as the track.
+            if (feed.done && written >= feed.real) break;
+            AVAudioEngineManualRenderingStatus st = [engine renderOffline:MAXF toBuffer:buf error:&err];
+            if (st != AVAudioEngineManualRenderingStatusSuccess) { fail = err.localizedDescription ?: @"rendering failed"; break; }
+            AVAudioFrameCount n = buf.frameLength;
+            if (n == 0) { fail = @"rendering stalled"; break; }
+            if (skip > 0) {
+                // Drop the unit's delay: move what follows to the front.
+                AVAudioFrameCount k = (AVAudioFrameCount)MIN((int64_t)n, skip);
+                skip -= k;
+                if (k == n) continue;
+                float *d = buf.floatChannelData[0];
+                memmove(d, d + k, (size_t)(n - k) * sizeof(float));
+                buf.frameLength = n - k;
+            }
+            if (feed.done && written + buf.frameLength > feed.real) buf.frameLength = (AVAudioFrameCount)(feed.real - written);
+            if (![file writeFromBuffer:buf error:&err]) { fail = err.localizedDescription ?: @"cannot write the voice file"; break; }
+            written += buf.frameLength;
+        }
+    }
+    [engine stop];
+    file = nil;
+    if (reader.status == AVAssetReaderStatusFailed && !fail) fail = reader.error.localizedDescription ?: @"cannot read the microphone track";
+    if (fail) { [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil]; return fail; }
+    [[NSFileManager defaultManager] removeItemAtPath:out error:nil];
+    if (![[NSFileManager defaultManager] moveItemAtPath:tmp toPath:out error:&err]) return err.localizedDescription ?: @"cannot save the voice file";
+    return nil;
+}
+
+#pragma clang diagnostic pop
+
+// Starts isolating the voice of `mov`'s microphone track into `out`, in the background. Posts
+// `voice-ready OUT` when the file is written, or `voice-failed OUT` (with the reason logged).
+// Returns 1 when started or already running for `out`, 0 when voice isolation is unavailable.
+uint64_t reel_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, size_t on) {
+    @autoreleasepool {
+    if (@available(macos 13.0, *)) {
+        NSString *mov = reel_str(mp, mn), *out = reel_str(op, on);
+        if (!mov.length || !out.length) return 0;
+        static NSMutableSet<NSString *> *running;
+        static dispatch_queue_t q;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            running = [NSMutableSet set];
+            q = dispatch_queue_create("bloodshot.voice", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+        });
+        @synchronized (running) {
+            if ([running containsObject:out]) return 1;
+            [running addObject:out];
+        }
+        dispatch_async(q, ^{
+            NSString *fail = voice_isolate_now(mov, out);
+            @synchronized (running) { [running removeObject:out]; }
+            if (fail) NSLog(@"Bloodshot: voice isolation failed for %@: %@", mov, fail);
+            reel_post([NSString stringWithFormat:@"%@ %@", fail ? @"voice-failed" : @"voice-ready", out]);
+        });
+        return 1;
+    }
+    return 0;
+    }
+}

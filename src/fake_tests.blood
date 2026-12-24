@@ -105,6 +105,14 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn waveform(dir: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("waveform ${std.text.from_utf8_lossy(dir)}") })
     }
+    fn voice_isolate(mov: [u8], out: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("voice_isolate ${std.text.from_utf8_lossy(out)}") })
+        1
+    }
+    fn media_voice(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("media_voice ${std.text.from_utf8_lossy(path)}") })
+        if path.len() > 0 { 1 } else { 0 }
+    }
     fn open_privacy(which: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_privacy ${which}") })
     }
@@ -1577,5 +1585,62 @@ test "markup: placed marks can be picked up again with any tool, and text is typ
         let first = press(mut s, 0.105, 0.81)
         let second = press(mut s, 0.105, 0.81)
         assert s.doc.project.marks[s.mark_sel].text == "Hi" && !first && second
+    }
+}
+
+test "voice isolation: made in the background, used once ready, and switched off per recording" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib/m")
+        write("/lib/m/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_mic\":true}")
+        let s = reel.app.State {}
+        s.open_doc("/lib/m")
+        assert s.doc.project.voice_isolation && s.voice == reel.audio.VOICE_TODO
+        // The first preview starts it, and plays the microphone as recorded meanwhile.
+        s.sync_preview()
+        assert called("voice_isolate /lib/m/voice.m4a") && s.voice == reel.audio.VOICE_BUSY
+        assert called("media_voice") && !called("media_voice /lib/m/voice.m4a")
+        // Another recording's result changes nothing.
+        event(mut s, "voice-ready /lib/other/voice.m4a")
+        assert s.voice == reel.audio.VOICE_BUSY
+        // An export now waits for the voice, then starts with it.
+        send(mut s, .Export)
+        assert s.export_after_voice && s.export != .Running
+        FakeCtrl.clear_calls()
+        event(mut s, "voice-ready /lib/m/voice.m4a")
+        assert s.voice == reel.audio.VOICE_READY && called("media_voice /lib/m/voice.m4a")
+        assert !s.export_after_voice && s.export == .Running
+        s.export = .Idle
+        // Off: the recorded microphone again, and undo brings the voice back.
+        FakeCtrl.clear_calls()
+        send(mut s, .VoiceIsolation { on: false })
+        s.sync_preview()
+        assert !s.doc.project.voice_isolation && called("media_voice") && !called("media_voice /lib/m/voice.m4a")
+        send(mut s, .Undo)
+        s.sync_preview()
+        assert s.doc.project.voice_isolation && called("media_voice /lib/m/voice.m4a")
+        // Reopened later, the saved file is used without making it again.
+        write("/lib/m/voice.m4a", "x")
+        FakeCtrl.clear_calls()
+        s.open_doc("/lib/m")
+        s.sync_preview()
+        assert s.voice == reel.audio.VOICE_READY && !called("voice_isolate") && called("media_voice /lib/m/voice.m4a")
+    }
+}
+
+test "voice isolation: nothing to do without a microphone; a failure plays the track as recorded" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.open_doc("/lib/a")
+        s.sync_preview()
+        assert s.voice == reel.audio.VOICE_NONE && !called("voice_isolate")
+        mkdir("/lib/m")
+        write("/lib/m/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_mic\":true}")
+        s.open_doc("/lib/m")
+        s.sync_preview()
+        event(mut s, "voice-failed /lib/m/voice.m4a")
+        FakeCtrl.clear_calls()
+        s.sync_preview()
+        assert s.voice == reel.audio.VOICE_FAILED && !called("voice_isolate") && !called("media_voice /lib/m/voice.m4a")
     }
 }

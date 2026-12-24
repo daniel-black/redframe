@@ -9,6 +9,10 @@ thin Objective-C layer for the macOS media APIs.
 
 - Record a display, one window, or an area you drag out. Add system audio and the microphone if
   you want them.
+- Voice isolation: after a recording, Bloodshot takes the background noise out of the
+  microphone with Apple's voice isolation model and saves it as `voice.m4a` next to the movie.
+  The preview and exports use it; turn off Isolate voice in the Audio tab to hear the
+  microphone as recorded.
 - Bloodshot draws the cursor itself: larger, smoothed, gliding between stops, with click ripples and
   motion blur.
 - Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
@@ -125,7 +129,7 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `main.blood` | The runner loop: windows, timers, the preview and thumbnail bindings. |
 | `src/app.blood` | State, messages and the update function. |
 | `src/home.blood`, `src/editor.blood`, `src/inspector.blood`, `src/tracks.blood`, `src/hud.blood` | Views. |
-| `src/audio.blood` | Microphone meters, the Home monitor rules, waveform loading and bucketing. |
+| `src/audio.blood` | Microphone meters, the Home monitor rules, waveform loading and bucketing, voice isolation state. |
 | `src/rec.blood`, `src/timeline.blood`, `src/cursor.blood`, `src/camera.blood`, `src/project.blood`, `src/plan.blood` | Core algorithms (unit tested). |
 | `src/store.blood` | Library, recording and project files. |
 | `src/settings.blood` | Settings and the Settings window. |
@@ -136,7 +140,7 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `native/render.m` | Compositor, preview player, export, thumbnails. |
 | `native/menubar.m` | Menu bar item, Settings helpers (folder picker, login item), Trash with undo, screen frames. |
 | `native/pin.m` | Dragging out of the screenshot panel, pinned screenshots, copying files. |
-| `native/audio.m` | The microphone level meter, the Home microphone monitor, waveform peaks. |
+| `native/audio.m` | The microphone level meter, the Home microphone monitor, waveform peaks, voice isolation (AUSoundIsolation, offline). |
 
 A recording folder holds `screen.mov` (HEVC, captured without the cursor), `events.tsv` (pointer,
 click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `project.json`,

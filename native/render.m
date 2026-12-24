@@ -673,6 +673,31 @@ typedef struct {
 
 static AVURLAsset *g_asset;
 static NSString *g_asset_path;
+// The isolated voice (`voice.m4a`) that stands in for the microphone track, or nil. The asset
+// is kept too: a track does not keep its asset alive.
+static AVURLAsset *g_voice_asset;
+static AVAssetTrack *g_voice;
+
+// Uses the audio file at `path` in place of the open recording's microphone track in the preview
+// and exports (it starts where the microphone track starts). An empty path uses the microphone
+// track itself. Returns 1 when the file is in use.
+uint64_t reel_media_voice(const uint8_t *p, size_t n) {
+    @autoreleasepool {
+    NSString *path = reel_str(p, n);
+    g_voice = nil;
+    g_voice_asset = nil;
+    if (!path.length) return 0;
+    g_voice_asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+    g_voice = [g_voice_asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    if (!g_voice) g_voice_asset = nil;
+    return g_voice ? 1 : 0;
+    }
+}
+
+static BOOL is_mic_track(AVAssetTrack *t) {
+    return t.formatDescriptions.count &&
+        CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0])->mChannelsPerFrame == 1;
+}
 
 static Built build_composition(AVAsset *asset, const double *pieces, size_t n, double sys_vol, double mic_vol) {
     Built b = {0};
@@ -684,6 +709,11 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     for (NSUInteger i = 0; i < srcAudio.count; i++) {
         [audio addObject:[comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid]];
     }
+    // The isolated voice replaces the microphone track when one is set.
+    AVAssetTrack *voice = g_voice;
+    NSUInteger micIx = NSNotFound;
+    for (NSUInteger k = 0; k < srcAudio.count; k++) if (is_mic_track(srcAudio[k])) { micIx = k; break; }
+    if (micIx == NSNotFound) voice = nil;
     const int32_t TS = 600000;
     CMTime at = kCMTimeZero;
     NSMutableArray<NSValue *> *mutes = [NSMutableArray array];
@@ -700,7 +730,14 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
             CMTimeRange clip = CMTimeRangeGetIntersection(src, srcAudio[k].timeRange);
             if (clip.duration.value > 0) {
                 CMTime off = CMTimeSubtract(clip.start, src.start);
-                [audio[k] insertTimeRange:clip ofTrack:srcAudio[k] atTime:CMTimeAdd(at, off) error:nil];
+                if (voice && k == micIx) {
+                    // The voice file's time 0 is the microphone track's start.
+                    CMTimeRange vr = CMTimeRangeMake(CMTimeSubtract(clip.start, srcAudio[k].timeRange.start), clip.duration);
+                    vr = CMTimeRangeGetIntersection(vr, voice.timeRange);
+                    if (vr.duration.value > 0) [audio[k] insertTimeRange:vr ofTrack:voice atTime:CMTimeAdd(at, off) error:nil];
+                } else {
+                    [audio[k] insertTimeRange:clip ofTrack:srcAudio[k] atTime:CMTimeAdd(at, off) error:nil];
+                }
             }
         }
         CMTime outLen = CMTimeMakeWithSeconds((s1 - s0) / speed, TS);
@@ -716,8 +753,7 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     NSMutableArray *params = [NSMutableArray array];
     for (NSUInteger k = 0; k < audio.count; k++) {
         // The recorder writes system audio first, then the microphone.
-        BOOL isMic = srcAudio[k].formatDescriptions.count &&
-            CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)srcAudio[k].formatDescriptions[0])->mChannelsPerFrame == 1;
+        BOOL isMic = is_mic_track(srcAudio[k]);
         double vol = isMic ? mic_vol : sys_vol;
         AVMutableAudioMixInputParameters *p = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio[k]];
         [p setVolume:vol atTime:kCMTimeZero];
@@ -752,6 +788,8 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
     reel_still_close();
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
     g_output = nil;
+    g_voice = nil;
+    g_voice_asset = nil;
     g_asset = asset;
     g_asset_path = path;
     if (info && info_n >= 4) {

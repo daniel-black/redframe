@@ -165,6 +165,8 @@ pub struct Project {
     pub output: Output = Output {}
     pub system_volume: f64 = 1.0
     pub mic_volume: f64 = 1.0
+    /// Play and export the microphone with background noise taken out (Apple's voice isolation).
+    pub voice_isolation: bool = true
     /// True once automatic zooms were proposed (so reopening does not propose them again).
     pub auto_zoomed: bool = false
     /// The part of the source to show (screenshots; the whole image by default).

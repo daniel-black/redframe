@@ -425,6 +425,21 @@ priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         }
         text(mut v, "note", "Stretches sped up 2.5× or more play silent.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g15)
+    if m.has_mic && s.voice != reel.audio.VOICE_NONE {
+        let g16 = reel.widgets.section_open(mut v, "voice", "MICROPHONE")
+            toggle_row(mut v, "iso", "Isolate voice", p.voice_isolation, .VoiceIsolation { on: !p.voice_isolation })
+            let note = if !p.voice_isolation {
+                "Plays the microphone as recorded."
+            } else if s.voice == reel.audio.VOICE_READY {
+                "Background noise is taken out of your voice."
+            } else if s.voice == reel.audio.VOICE_FAILED {
+                "Bloodshot could not isolate the voice. The microphone plays as recorded."
+            } else {
+                "Isolating your voice…"
+            }
+            text(mut v, "vn", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        v.end(move g16)
+    }
 }
 
 /// The Export tab for a screenshot: a file name, the size, PNG export and copy.

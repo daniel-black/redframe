@@ -93,6 +93,20 @@ pub fn main() -> u8 {
                 s.preview_bound = false
                 s.preview_dirty = true
             }
+            // Editor shortcuts step aside while a text field has focus.
+            let focus = ui.Id.none()
+            if r.find_slot(.Editor) is .Some(ix) {
+                if r.take_slot(ix) is .Some(lw) {
+                    focus = lw.session.scene.focused()
+                    r.restore_slot(ix, move lw)
+                }
+            }
+            let typing = reel.app.is_editor_field(focus)
+            if typing != s.typing {
+                s.typing = typing
+                r.invalidate(.Editor)
+                r.wake_now()
+            }
             // The recording controls: no rectangular window shadow behind the rounded pill.
             if r.is_open(.Hud) {
                 if !s.hud_styled { s.hud_styled = reel.native.Native.style_hud(reel.hud.HUD_RADIUS.to_f64()) == 1 }

@@ -151,3 +151,42 @@ test "no background hides the frame and canvas settings" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w, body.child("frame")) && !has(w, body.child("aspect"))
 }
+
+priv fn editor_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .ExportName { value } => s.export_name = value
+        .TogglePlay => s.playing = !s.playing
+        .DeleteSel => s.notice = "deleted"
+        _ => {}
+    }
+    c
+}
+
+test "Backspace and Space edit the file name instead of running editor shortcuts" {
+    let s = reel.app.State {}
+    s.tab = reel.app.TAB_EXPORT
+    s.export_name = "abc"
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let id = reel.app.editor_field_ids()[0]
+    let r = rect_of(w, id)
+    let x = r.x + r.w - 8.0
+    let y = r.y + r.h * 0.5
+    w.input_with(mut s, ui.Input.Down { x, y }, draw_editor, editor_on)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert reel.app.is_editor_field(w.focused())
+    // What the main loop does after a turn.
+    s.typing = true
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    w.input_with(mut s, ui.Input.Key { key: .Backspace, mods: ui.Mods {} }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert s.export_name == "ab"
+    assert s.notice == ""
+    w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw_editor, editor_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !s.playing
+    let _ = dbg("name '${s.export_name}'")
+}

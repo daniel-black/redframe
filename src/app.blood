@@ -199,6 +199,8 @@ pub struct State {
     pub trace: bool = false
     /// The recording controls' window got its rounded, shadowless look.
     pub hud_styled: bool = false
+    /// A text field in the editor has keyboard focus.
+    pub typing: bool = false
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -315,6 +317,16 @@ priv fn export_path_for(folder: str, stem: str, ext: str) -> str needs { std.sys
 
 priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(p)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// The editor's text fields; while one has focus, plain keys go to it.
+pub fn editor_field_ids() -> [ui.Id; 1] {
+    [ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f")]
+}
+
+pub fn is_editor_field(id: ui.Id) -> bool {
+    for f in editor_field_ids() { if f == id { return true } }
+    false
 }
 
 pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }

@@ -66,6 +66,8 @@ pub struct Drag {
 
 @derive(Show)
 pub enum Msg {
+    /// Turn the background off (the recording alone).
+    NoBackground
     /// The export file name field changed.
     ExportName { value: str }
     Wake
@@ -195,6 +197,8 @@ pub struct State {
     pub preview_dirty: bool = true
     /// Dev: print handled messages to stderr.
     pub trace: bool = false
+    /// The recording controls' window got its rounded, shadowless look.
+    pub hud_styled: bool = false
     // Editor
     pub has_doc: bool = false
     pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
@@ -1275,7 +1279,8 @@ pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, 
             }
         }
         .Tab { i } => s.tab = i
-        .Background { i } => { begin_edit(mut s, 0); s.doc.project.look.background = i; changed(mut s) }
+        .Background { i } => { begin_edit(mut s, 0); s.doc.project.look.background = i; s.doc.project.look.none = false; changed(mut s) }
+        .NoBackground => { begin_edit(mut s, 0); s.doc.project.look.none = true; changed(mut s) }
         .Padding { v } => { begin_edit(mut s, 10); s.doc.project.look.padding = v; changed(mut s) }
         .Radius { v } => { begin_edit(mut s, 11); s.doc.project.look.radius = v; changed(mut s) }
         .Shadow { v } => { begin_edit(mut s, 12); s.doc.project.look.shadow = v; changed(mut s) }

@@ -3,13 +3,14 @@ namespace reel.hud
 
 pub const HUD_W: f32 = 272.0
 pub const HUD_H: f32 = 52.0
+pub const HUD_RADIUS: f32 = 14.0
 pub const COUNT_W: f32 = 200.0
 pub const COUNT_H: f32 = 200.0
 
 /// The floating recording controls: a pulsing dot, the time, stop and discard.
 pub fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let root = v.style(ui.Style {
-        bg: .Some(reel.theme.ca(0x141417, 0.96)), radius: 14.0, border_w: 1.0
+        bg: .Some(reel.theme.ca(0x141417, 0.96)), radius: HUD_RADIUS, border_w: 1.0
         border: .Some(reel.theme.ca(0xFFFFFF, 0.10))
     })
     v.row("hud", ui.Box { w: .Fill, h: .Fill, style: root, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>

@@ -133,3 +133,20 @@ test "export tab shows the file name field" {
     let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
     assert f.w > 200.0 && f.h == 32.0
 }
+
+priv fn has(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> bool { w.slab.shown.find(id) is .Some(_) }
+
+test "no background hides the frame and canvas settings" {
+    let s = reel.app.State {}
+    s.tab = 0
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert has(w, body.child("bg").child("sw").child("none"))
+    assert has(w, body.child("frame"))
+    s.doc.project.look.none = true
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !has(w, body.child("frame")) && !has(w, body.child("aspect"))
+}

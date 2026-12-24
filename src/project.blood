@@ -43,6 +43,8 @@ pub fn Aspect.ratio(a: Aspect, source: f64) -> f64 {
 pub struct Look {
     /// Index into `BACKGROUNDS`.
     pub background: u64 = 0
+    /// No background: the video is the recording alone, with no padding, corners or shadow.
+    pub none: bool = false
     /// Space around the recording, as a fraction of the canvas's shorter side.
     pub padding: f64 = 0.07
     /// Corner radius in points on a 1080-pixel-tall canvas.
@@ -177,8 +179,14 @@ pub fn even(x: f64) -> u64 {
     if n % 2 == 1 { n + 1 } else { n }
 }
 
+/// The look as rendered: with no background, the canvas is the recording itself.
+pub fn Look.framed(l: Look) -> Look {
+    if l.none { Look { padding: 0.0, radius: 0.0, shadow: 0.0, aspect: .Auto, ..l } } else { l }
+}
+
 /// Canvas size in pixels for an output height (0 = the recording's height).
 pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
+    let look = look.framed()
     let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
     let ratio = look.aspect.ratio(src_aspect)
     let h = if height == 0 { reel.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
@@ -194,6 +202,7 @@ pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64
 
 /// Where the recording sits on a canvas of the given aspect (fractions of the canvas).
 pub fn content(look: Look, src_aspect: f64) -> reel.camera.Content {
+    let look = look.framed()
     let ratio = look.aspect.ratio(src_aspect)
     // Padding is a share of the shorter side; express it per axis.
     let pad = reel.math.clamp(look.padding, 0.0, 0.3)
@@ -261,8 +270,8 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         content_y: c.y * h
         content_w: content_px_w
         content_h: c.h * h
-        radius: if p.look.padding < 0.001 { 0.0 } else { p.look.radius * unit }
-        shadow: if p.look.padding < 0.001 { 0.0 } else { p.look.shadow }
+        radius: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.radius * unit }
+        shadow: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.shadow }
         bg_kind: bg.kind
         bg_colors: colors
         bg_angle: bg.angle
@@ -316,4 +325,13 @@ test "projects round trip through json" {
     assert back.edits.zooms[0].focus == .Point { x: 0.2, y: 0.3 }
     let empty: Project = std.json.decode("{}")?
     assert empty.look.padding == Look {}.padding
+    assert !empty.look.none
+}
+
+test "no background makes the canvas the recording" {
+    let l = Look { none: true, padding: 0.1, aspect: .Square }
+    let (w, h) = canvas_size(l, 1600, 1000, 1080)
+    assert w == 1728 && h == 1080
+    let c = content(l, 1.6)
+    assert c.x == 0.0 && c.y == 0.0 && c.w == 1.0 && c.h == 1.0
 }

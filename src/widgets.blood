@@ -177,6 +177,27 @@ pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, 
     v.end(move cg3)
 }
 
+/// A swatch for "no background": an empty tile with a slash.
+pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
+    let ring = v.style(ui.Style {
+        radius: 10.0, border_w: 2.0, pad: ui.Insets.all(3.0)
+        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.PANEL }))
+        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+    })
+    let face = v.style(ui.Style {
+        radius: 7.0, border_w: 1.0
+        bg: .Some(reel.theme.c(reel.theme.RAISED))
+        border: .Some(reel.theme.c(reel.theme.LINE))
+        color: .Some(reel.theme.c(reel.theme.TEXT3))
+    })
+    let cg = v.open_col(key, ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), style: ring })
+        v.on_click(move msg)
+        v.col("f", ui.Box { w: .Fill, h: .Fill, style: face, align: .Center, justify: .Center }) { mut v =>
+            v.system_symbol("i", "slash.circle", 18.0, 14.0, 1, .StyleInk)
+        }
+    v.end(move cg)
+}
+
 /// Opens a rounded card; close it with `v.end(g)`.
 pub fn card_open<Msg>(mut v: ui.View<Msg>, key: str) -> ui.Group {
     let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })

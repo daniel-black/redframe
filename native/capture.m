@@ -936,3 +936,21 @@ void reel_selftest(void) {
 }
 
 void reel_log(const uint8_t *p, size_t n) { fprintf(stderr, "%.*s\n", (int)n, (const char *)p); }
+
+// The recording controls are a rounded pill in a borderless panel. macOS gives such a panel a
+// rectangular shadow and rim (it cannot read the rounded shape from Metal content), so turn the
+// window shadow off and clip the window to the pill's corners. Returns 1 once the panel exists.
+uint64_t reel_style_hud(double radius) {
+    for (NSWindow *w in NSApp.windows) {
+        if (![w.title isEqualToString:@"Reel Recording"]) continue;
+        w.hasShadow = NO;
+        w.opaque = NO;
+        w.backgroundColor = [NSColor clearColor];
+        NSView *root = w.contentView;
+        root.wantsLayer = YES;
+        root.layer.cornerRadius = radius;
+        root.layer.masksToBounds = YES;
+        return 1;
+    }
+    return 0;
+}

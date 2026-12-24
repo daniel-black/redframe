@@ -93,6 +93,12 @@ pub fn main() -> u8 {
                 s.preview_bound = false
                 s.preview_dirty = true
             }
+            // The recording controls: no rectangular window shadow behind the rounded pill.
+            if r.is_open(.Hud) {
+                if !s.hud_styled { s.hud_styled = reel.native.Native.style_hud(reel.hud.HUD_RADIUS.to_f64()) == 1 }
+            } else {
+                s.hud_styled = false
+            }
             // Library thumbnails.
             if r.is_open(.Home) && s.thumbs_dirty {
                 s.thumbs_dirty = false

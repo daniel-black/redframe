@@ -145,14 +145,18 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let g5 = reel.widgets.section_open(mut v, "bg", "BACKGROUND")
         let cols: Vec<ui.GridTrack> = [.Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0)]
         v.grid("sw", ui.Box { w: .Fill, gap: 8.0 }, cols) { mut v =>
+            reel.widgets.none_swatch(mut v, "none", l.none, .NoBackground)
             for i in 0..reel.project.BACKGROUNDS.len() {
                 let b = reel.project.BACKGROUNDS[i]
                 let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
-                reel.widgets.swatch(mut v, "b$i", from, to, i == l.background, .Background { i })
+                reel.widgets.swatch(mut v, "b$i", from, to, !l.none && i == l.background, .Background { i })
             }
         }
-        text(mut v, "name", reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name, 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        let name = if l.none { "None: the video is the recording alone, with no padding, corners or shadow." } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
+        let nst = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.text_box("name", name, .Fill, .Hug, nst)
     v.end(move g5)
+    if l.none { return }
     let g6 = reel.widgets.section_open(mut v, "frame", "FRAME")
         slider_row(mut v, "pad", "Padding", l.padding, 0.0, 0.25, pct(l.padding / 0.25), { x => .Padding { v: x } })
         slider_row(mut v, "rad", "Corners", l.radius, 0.0, 40.0, whole(l.radius), { x => .Radius { v: x } })

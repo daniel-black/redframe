@@ -392,7 +392,9 @@ test "the crop view draws the box and a corner drag resizes it" {
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let pv = ui.key("root").child("main").child("mid").child("stage").child("pv")
+    let pv = ui.key("root").child("main").child("mid").child("stage").child("c").child("pv")
+    // The dot grid sits behind the preview.
+    assert has(w, ui.key("root").child("main").child("mid").child("stage").child("grid"))
     let bar = ui.key("root").child("main").child("bar")
     assert has(w, pv.child("crophit")) && has(w, pv.child("edge")) && has(w, bar.child("cdone"))
     assert !has(w, bar.child("export"))

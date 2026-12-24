@@ -97,25 +97,52 @@ priv fn crop_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, p
 priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let (rw, rh) = s.preview_room()
     let (pw, ph) = s.preview_size()
-    v.col("stage", ui.Box { w: .Fixed(rw), h: .Fixed(rh), align: .Center, justify: .Center }) { mut v =>
-        let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x08080A)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
-            if s.preview_bound {
-                let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
-                v.image("img", ui.Size { w: pw, h: ph }, ui.ImageId.external(slot))
-            } else {
-                v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
-                    v.system_symbol("i", "film", 36.0, 28.0, 1, .StyleInk)
-                    text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.stack("stage", ui.Box { w: .Fixed(rw), h: .Fixed(rh) }) { mut v =>
+        dot_grid(mut v, rw, rh)
+        v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            // A hairline outline marks where the picture ends, whatever its colors.
+            let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x08080A)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
+                if s.preview_bound {
+                    let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
+                    v.image("img", ui.Size { w: pw, h: ph }, ui.ImageId.external(slot))
+                } else {
+                    v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                        v.system_symbol("i", "film", 36.0, 28.0, 1, .StyleInk)
+                        text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                    }
+                }
+                if s.cropping {
+                    crop_overlay(s, mut v, pw, ph)
+                } else if !s.is_still() {
+                    let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+                    v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
+                    v.on_click(.TogglePlay)
                 }
             }
-            if s.cropping {
-                crop_overlay(s, mut v, pw, ph)
-            } else if !s.is_still() {
-                let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
-                v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: hit })
-                v.on_click(.TogglePlay)
-            }
+        }
+    }
+}
+
+/// The space between dots in the stage's grid, in points.
+const GRID: f32 = 18.0
+
+/// A faint grid of dots behind the preview, centered on the stage, so the stage reads as a
+/// surface and the picture's edge stands out from it. Each row of dots is one dashed stroke.
+priv fn dot_grid(mut v: ui.View<reel.app.Msg>, w: f32, h: f32) {
+    v.canvas_static("grid", ui.Size { w, h }) { mut c =>
+        let dot: f32 = 1.5
+        let ink = reel.theme.ca(0xFFFFFF, 0.075)
+        // Start half a gap in from the center line, so the grid is symmetric.
+        let cols = std.f32.floor((w * 0.5) / GRID)
+        let x0 = w * 0.5 - cols * GRID - dot * 0.5
+        let x1 = w * 0.5 + cols * GRID + dot * 0.5
+        let rows = std.f32.floor((h * 0.5) / GRID)
+        let y = h * 0.5 - rows * GRID
+        let st = ui.canvas.StrokeStyle { width: dot, ink, dash_period: GRID, dash_duty: dot / GRID, caps: ui.CAP_DASH }
+        while y <= h {
+            c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), st)
+            y += GRID
         }
     }
 }

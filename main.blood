@@ -129,6 +129,8 @@ pub fn main() -> u8 {
                     }
                 }
             } else if !r.is_open(.Editor) {
+                // Nothing to render without the editor; a leftover count would keep the tick alive.
+                s.hot = 0
                 // The binding belongs to the window: send the look and edit again when it opens.
                 s.preview_bound = false
                 s.preview_dirty = true

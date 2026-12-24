@@ -28,16 +28,28 @@
 // Shared Core Image context
 // ---------------------------------------------------------------------------------------------
 
+// The shared context. `ctx_reset` drops it so its GPU working memory is freed; the next call
+// makes a new one. Threads that already hold the old one keep it alive until they finish.
+static CIContext *g_ctx;
+static NSObject *g_ctx_lock;
+
 static CIContext *ctx(void) {
-    static CIContext *c;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-        // No intermediate cache: every frame is new, so cached intermediates only pile up.
-        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel"};
-        c = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
-    });
-    return c;
+    dispatch_once(&once, ^{ g_ctx_lock = [NSObject new]; });
+    @synchronized (g_ctx_lock) {
+        if (!g_ctx) {
+            id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+            // No intermediate cache: every frame is new, so cached intermediates only pile up.
+            NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel"};
+            g_ctx = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
+        }
+        return g_ctx;
+    }
+}
+
+static void ctx_reset(void) {
+    (void)ctx();
+    @synchronized (g_ctx_lock) { g_ctx = nil; }
 }
 
 static CGColorSpaceRef srgb(void) {
@@ -153,19 +165,33 @@ static ReelStyle *parse_style(NSString *json) {
         // shadow in proportion to itself.
         double unit = MIN(s.content.size.width, s.content.size.height) / 900.0;
         // A wide soft shadow below the recording...
-        CIImage *wide = rounded(CGRectOffset(s.content, 0, -14 * unit * s.shadow), s.radius,
+        // It is drawn at a quarter of the size, blurred there and scaled up: the shadow is soft,
+        // so it looks the same, at about a sixteenth of the work and memory.
+        const double k = 0.25;
+        CGRect sc = CGRectOffset(s.content, 0, -14 * unit * s.shadow);
+        sc = CGRectMake(sc.origin.x * k, sc.origin.y * k, sc.size.width * k, sc.size.height * k);
+        CIImage *wide = rounded(sc, s.radius * k,
             [CIColor colorWithRed:0 green:0 blue:0 alpha:0.55 * s.shadow colorSpace:srgb()]);
         // No clamping before the blur: the shape is a solid rect, and clamping would smear its
         // edge pixels out to the canvas edges as hard bands. Outside the shape is transparent.
-        wide = [[wide imageByApplyingGaussianBlurWithSigma:(18 + 34 * s.shadow) * unit] imageByCroppingToRect:canvas];
+        wide = [wide imageByApplyingGaussianBlurWithSigma:(18 + 34 * s.shadow) * unit * k];
+        wide = [[wide imageByApplyingTransform:CGAffineTransformMakeScale(1 / k, 1 / k)] imageByCroppingToRect:canvas];
         // ...and a tight contact shadow that keeps the edge crisp.
         CIImage *contact = rounded(CGRectOffset(s.content, 0, -2 * unit), s.radius,
             [CIColor colorWithRed:0 green:0 blue:0 alpha:0.25 * s.shadow colorSpace:srgb()]);
         contact = [[contact imageByApplyingGaussianBlurWithSigma:3 * unit] imageByCroppingToRect:canvas];
         base = [contact imageByCompositingOverImage:[wide imageByCompositingOverImage:base]];
     }
-    // Render the static layers once; every frame then reuses the pixels.
-    CGImageRef cg = [ctx() createCGImage:base fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
+    // Render the static layers once; every frame then reuses the pixels. A throwaway context does
+    // it: the big shadow blur needs large working buffers (hundreds of MB on a wide display), and
+    // the shared context would keep them for good. This one frees them when it goes away.
+    CGImageRef cg = NULL;
+    @autoreleasepool {
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel-base"};
+        CIContext *once = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
+        cg = [once createCGImage:base fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
+    }
     s.base = cg ? [CIImage imageWithCGImage:cg] : base;
     if (cg) CGImageRelease(cg);
     s.mask = rounded(s.content, s.radius, [CIColor colorWithRed:1 green:1 blue:1 alpha:1 colorSpace:srgb()]);
@@ -450,6 +476,9 @@ static AVPlayer *g_player;
 static ReelStyle *g_preview_style;
 static CVPixelBufferPoolRef g_pool;
 static size_t g_pool_w, g_pool_h;
+// The last preview frames handed to the UI.
+static CVPixelBufferRef g_shown[3];
+static int g_shown_next;
 static BOOL g_seeking;
 static double g_seek_pending = -1;
 static double g_seek_target = 0;
@@ -606,6 +635,33 @@ uint64_t reel_still_open(const uint8_t *p, size_t n) {
 
 void reel_still_close(void) { g_still = nil; }
 
+// Frees everything the preview holds once the editor closes: the player item, the decoded
+// frames, the still, the cached background layer, the frame pool and Core Image's GPU caches.
+// Full-size frames are large (about 20 MB each on a wide display), and without this they stay
+// alive while Bloodshot waits in the menu bar. The next document rebuilds them on demand; the UI
+// keeps its own reference to any frame it still shows.
+void reel_preview_release(void) {
+    @autoreleasepool {
+    [g_player pause];
+    [g_player replaceCurrentItemWithPlayerItem:nil];
+    g_output = nil;
+    if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
+    g_still = nil;
+    g_preview_style = nil;
+    for (int i = 0; i < 3; i++) {
+        if (g_shown[i]) { CVPixelBufferRelease(g_shown[i]); g_shown[i] = NULL; }
+    }
+    if (g_pool) {
+        CVPixelBufferPoolFlush(g_pool, kCVPixelBufferPoolFlushExcessBuffers);
+        CVPixelBufferPoolRelease(g_pool);
+        g_pool = NULL;
+        g_pool_w = g_pool_h = 0;
+    }
+    [ctx() clearCaches];
+    ctx_reset();
+    }
+}
+
 // Writes `img` to `path` as PNG and/or puts it on the clipboard. `scale` is the source's points
 // to pixels, recorded as DPI so the image pastes at its point size.
 static uint64_t deliver(CIImage *img, CGRect canvas, NSString *path, uint64_t clipboard, double scale) {
@@ -676,8 +732,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
 // Blood to show (Bloodshot keeps it alive until a later call), or 0 when there is nothing yet.
 uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     @autoreleasepool {
-    static CVPixelBufferRef shown[3];
-    static int next;
+    CVPixelBufferRef *shown = g_shown;
     ReelStyle *st = g_preview_style;
     if (!st || n < SPEC_LEN) return 0;
     if (g_output) {
@@ -695,9 +750,9 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     if (!out) return 0;
     [ctx() render:compose(st, src, spec) toCVPixelBuffer:out bounds:CGRectMake(0, 0, st.W, st.H) colorSpace:srgb()];
     // Keep the last few buffers alive; the UI retains the one it shows.
-    if (shown[next]) CVPixelBufferRelease(shown[next]);
-    shown[next] = out;
-    next = (next + 1) % 3;
+    if (shown[g_shown_next]) CVPixelBufferRelease(shown[g_shown_next]);
+    shown[g_shown_next] = out;
+    g_shown_next = (g_shown_next + 1) % 3;
     return (uint64_t)(uintptr_t)out;
     }
 }

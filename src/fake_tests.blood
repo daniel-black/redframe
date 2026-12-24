@@ -111,6 +111,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn still_open(path: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("still_open"); if st.fail_open { 0 } else { 1 } })
     }
+    fn preview_release() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_release") })
+    }
     fn still_close() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_close") })
     }
@@ -720,5 +723,20 @@ test "Copy on a screenshot thumbnail copies it and shows a checkmark" {
         let copied = false
         for c in FakeCtrl.calls() { if c.starts_with("still_export /lib/s/still.png") { copied = true } }
         assert copied && s.copied_dir == "/lib/s" && s.copied_until > 0.0
+    }
+}
+
+test "a closed document never keeps the app ticking" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.hot = 4
+        s.playing = true
+        s.dirty = true
+        s.save_at = 1.0
+        assert !s.needs_tick()
+        make_rec("/lib/r")
+        s.open_doc("/lib/r")
+        s.hot = 4
+        assert s.needs_tick()
     }
 }

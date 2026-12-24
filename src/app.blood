@@ -478,9 +478,11 @@ priv fn commit_edit(mut s: State, before: str) {
 
 /// True while something on screen moves on its own, so the runner needs a frame timer.
 pub fn State.needs_tick(s: State) -> bool {
+    // Editor work counts only while a document is open: a stale counter must never keep a
+    // windowless Bloodshot ticking at 60 Hz in the menu bar.
+    let editor = s.has_doc && (s.playing || s.hot > 0 || (s.dirty && s.save_at > 0.0) || s.drag.is_some())
     s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording || s.phase == .Saving
-        || s.playing || s.hot > 0 || s.export == .Running || (s.dirty && s.save_at > 0.0)
-        || s.notice.len() > 0 || s.drag.is_some()
+        || editor || s.export == .Running || s.notice.len() > 0
 }
 
 /// The recording folder's name, used when no export name is set.
@@ -963,6 +965,8 @@ priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if s.cropping { s.doc.project.crop = s.crop_before }
     if s.dirty { let _ = save_doc(mut s) }
     if s.is_still() { reel.native.Native.still_close() }
+    // Free the preview's frames and caches: they are large and nothing shows them now.
+    reel.native.Native.preview_release()
     s.has_doc = false
     s.cropping = false
     s.playing = false

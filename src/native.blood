@@ -31,6 +31,7 @@ pub extern service NativeSys {
     fn shot_hotkeys(on: u64) = "reel_shot_hotkeys"
     fn still_open(path: [u8]) -> u64 = "reel_still_open"
     fn still_close() = "reel_still_close"
+    fn preview_release() = "reel_preview_release"
     fn still_export(src: [u8], style: [u8], out: [u8], clipboard: u64, scale: f64) -> u64 = "reel_still_export"
     fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64 = "reel_frame_export"
 
@@ -103,6 +104,7 @@ pub service Native {
     fn shot_hotkeys(on: u64)
     fn still_open(path: [u8]) -> u64
     fn still_close()
+    fn preview_release()
     fn still_export(src: [u8], style: [u8], out: [u8], clipboard: u64, scale: f64) -> u64
     fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64
     fn reveal(path: [u8])
@@ -167,6 +169,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn shot_hotkeys(on: u64) { NativeSys.shot_hotkeys(on) }
     fn still_open(path: [u8]) -> u64 { NativeSys.still_open(path) }
     fn still_close() { NativeSys.still_close() }
+    fn preview_release() { NativeSys.preview_release() }
     fn still_export(src: [u8], style: [u8], out: [u8], clipboard: u64, scale: f64) -> u64 { NativeSys.still_export(src, style, out, clipboard, scale) }
     fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64 { NativeSys.frame_export(src_t, style, spec, out, clipboard, scale) }
     fn reveal(path: [u8]) { NativeSys.reveal(path) }

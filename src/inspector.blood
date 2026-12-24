@@ -141,21 +141,142 @@ priv fn selection(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 // Tabs
 // ---------------------------------------------------------------------------------------------
 
+/// The background grid: "none", the presets, then Custom… — two full rows of seven.
+pub const SWATCH_COLS: u64 = 7
+pub const SWATCH_GAP: f32 = 5.0
+
+/// The number of tiles in the background grid.
+pub fn swatch_count() -> u64 { reel.project.SHOWN_BACKGROUNDS.len() + 2 }
+
+priv fn background_name(s: reel.app.State) -> str {
+    let l = s.doc.project.look
+    if l.none {
+        return if s.is_still() { "None: the screenshot alone, with no padding, corners or shadow." } else { "None: the video is the recording alone, with no padding, corners or shadow." }
+    }
+    match l.custom {
+        .Solid => "Custom color ${reel.project.hex(l.color)}"
+        .Gradient => "Custom gradient"
+        .Image => if l.image.len() > 0 { "Custom image" } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
+        .Off => {
+            let b = reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)]
+            if b.kind == reel.project.BG_BLUR { if s.is_still() { "Blur: the screenshot itself, blurred." } else { "Blur: the first frame, blurred." } } else { b.name.clone() }
+        }
+    }
+}
+
+/// A row of the custom colors; `pick(i)` makes the message for color `i`.
+priv fn color_row(mut v: ui.View<reel.app.Msg>, key: str, current: u32, pick: u32 -> reel.app.Msg) {
+    v.row(key, ui.Box { w: .Fill, gap: 3.0, align: .Center }) { mut v =>
+        for i in 0..reel.project.CUSTOM_COLORS.len() {
+            let c = reel.project.CUSTOM_COLORS[i]
+            reel.widgets.color_dot(mut v, "c$i", c, c == current, pick(c))
+        }
+    }
+}
+
+/// The Custom… panel: a solid color, a two-color gradient or a wallpaper image.
+priv fn custom_panel(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let l = s.doc.project.look
+    let lab = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+    let g = reel.widgets.card_open(mut v, "cp")
+        let tabs: Vec<str> = ["Color", "Gradient", "Image"]
+        reel.widgets.segments(mut v, "mode", tabs, s.custom_tab, INNER_W - 26.0, { i => .CustomMode { i } })
+        if s.custom_tab == 0 {
+            color_row(mut v, "dots", if l.custom == .Solid { l.color } else { 0x1000000 }, { c => .CustomColor { c } })
+            let fst = v.style(ui.Style {
+                bg: .Some(reel.theme.c(reel.theme.CONTROL)), radius: 6.0, border_w: 1.0
+                border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+                hover_border: .Some(reel.theme.c(reel.theme.LINE))
+                color: .Some(reel.theme.c(reel.theme.TEXT))
+                font: reel.theme.digits(12.5)
+                pad: ui.Insets.xy(8.0, 5.0)
+            })
+            let chip = v.style(ui.Style { radius: 5.0, bg: .Some(reel.theme.c(l.color)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)) })
+            v.row("hexrow", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("l", "Hex", .Fill, .Hug, lab)
+                v.rect("chip", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: chip })
+                v.field("hex", "#8C5CFF", s.hex_text, ui.FieldSpec { w: .Fixed(96.0), h: .Hug, font: .Some(reel.theme.digits(12.5)), style: fst }, { move value => .CustomHex { value } })
+            }
+        } else if s.custom_tab == 1 {
+            let on = l.custom == .Gradient
+            text(mut v, "lf", "From", 11.5, ui.FACE_MEDIUM, reel.theme.TEXT3)
+            color_row(mut v, "from", if on { l.grad_from } else { 0x1000000 }, { c => .GradFrom { c } })
+            text(mut v, "lt", "To", 11.5, ui.FACE_MEDIUM, reel.theme.TEXT3)
+            color_row(mut v, "to", if on { l.grad_to } else { 0x1000000 }, { c => .GradTo { c } })
+            v.row("ang", ui.Box { w: .Fill, align: .Center, gap: 8.0, min_h: 30.0 }) { mut v =>
+                v.text_box("l", "Angle", .Fill, .Hug, lab)
+                reel.widgets.slider(mut v, "s", l.grad_angle, 0.0, 360.0, 130.0, { x => .GradAngle { v: x } })
+                let val = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+                v.text_box("v", "${whole(l.grad_angle)}°", .Fixed(36.0), .Hug, val)
+            }
+        } else {
+            reel.widgets.button(mut v, "pick", "Choose Image…", .Plain, .ChooseBgImage)
+            let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Bloodshot copies it into this project's folder." }
+            text(mut v, "n", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        }
+    v.end(move g)
+}
+
+priv fn canvas_section(l: reel.project.Look, mut v: ui.View<reel.app.Msg>) {
+    let g7 = reel.widgets.section_open(mut v, "aspect", "CANVAS")
+        let labels: Vec<str> = []
+        for a in reel.project.ASPECT_LABELS { labels.push(a.clone()) }
+        reel.widgets.segments(mut v, "seg", labels, if l.size > 0 { 99 } else { l.aspect.index() }, INNER_W, { i => .Aspect { i } })
+        let chip = v.style(ui.Style {
+            radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_MEDIUM), color: .Some(reel.theme.c(reel.theme.TEXT2))
+            bg: .Some(reel.theme.c(reel.theme.CONTROL)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
+            hover_bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER))
+        })
+        let sel = v.style(ui.Style {
+            radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_SEMIBOLD), color: .Some(reel.theme.c(reel.theme.TEXT))
+            bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.ACCENT))
+        })
+        let cols: Vec<ui.GridTrack> = [.Fixed(SIZE_W), .Fixed(SIZE_W), .Fixed(SIZE_W)]
+        v.grid("sizes", ui.Box { w: .Fill, gap: SIZE_GAP }, cols) { mut v =>
+            for i in 1..reel.project.SIZES.len() {
+                let z = reel.project.SIZES[i]
+                v.button_box("z$i", z.label, .Fixed(SIZE_W), .Fixed(28.0), if i == l.size { sel } else { chip }, .CanvasSize { i })
+            }
+        }
+        let note = if l.fixed_size() is .Some((w, h)) { "Exports at exactly $w × $h (${reel.project.SIZES[l.size].name})." } else { "Pick a size to export at exactly that size." }
+        text(mut v, "note", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move g7)
+}
+
+/// The size buttons: three across the inspector.
+pub const SIZE_W: f32 = 90.0
+pub const SIZE_GAP: f32 = 7.0
+
 priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let l = s.doc.project.look
     let g5 = reel.widgets.section_open(mut v, "bg", "BACKGROUND")
-        let cols: Vec<ui.GridTrack> = [.Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0), .Fixed(40.0)]
-        v.grid("sw", ui.Box { w: .Fill, gap: 8.0 }, cols) { mut v =>
+        let cols: Vec<ui.GridTrack> = []
+        for _ in 0..SWATCH_COLS { cols.push(.Fixed(reel.widgets.SWATCH)) }
+        v.grid("sw", ui.Box { w: .Fill, gap: SWATCH_GAP }, cols) { mut v =>
             reel.widgets.none_swatch(mut v, "none", l.none, .NoBackground)
-            for i in 0..reel.project.BACKGROUNDS.len() {
+            for i in reel.project.SHOWN_BACKGROUNDS {
                 let b = reel.project.BACKGROUNDS[i]
-                let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
-                reel.widgets.swatch(mut v, "b$i", from, to, !l.none && i == l.background, .Background { i })
+                let on = !l.none && l.custom == .Off && i == l.background
+                if b.kind == reel.project.BG_BLUR {
+                    reel.widgets.icon_swatch(mut v, "b$i", "drop.fill", b.colors[0], b.colors[1], on, .Background { i })
+                } else {
+                    let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    reel.widgets.swatch(mut v, "b$i", from, to, on, .Background { i })
+                }
             }
+            // Custom… shows the custom colors once they are in use.
+            let custom_on = !l.none && l.custom != .Off
+            let (cf, ct) = match l.custom {
+                // 0 means "plain tile" to the swatch, so pure black draws as 0x000001.
+                .Solid => (std.num.max<u32>(l.color, 1u32), std.num.max<u32>(l.color, 1u32))
+                .Gradient => (std.num.max<u32>(l.grad_from, 1u32), std.num.max<u32>(l.grad_to, 1u32))
+                _ => (0u32, 0u32)
+            }
+            reel.widgets.icon_swatch(mut v, "custom", if l.custom == .Image { "photo" } else { "ellipsis" }, cf, ct, custom_on || s.custom_open, .CustomOpen)
         }
-        let name = if l.none { if s.is_still() { "None: the screenshot alone, with no padding, corners or shadow." } else { "None: the video is the recording alone, with no padding, corners or shadow." } } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
         let nst = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.text_box("name", name, .Fill, .Hug, nst)
+        v.text_box("name", background_name(s), .Fill, .Hug, nst)
+        if s.custom_open { custom_panel(s, mut v) }
     v.end(move g5)
     if l.none { return }
     let g6 = reel.widgets.section_open(mut v, "frame", "FRAME")
@@ -163,11 +284,7 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         slider_row(mut v, "rad", "Corners", l.radius, 0.0, 40.0, whole(l.radius), { x => .Radius { v: x } })
         slider_row(mut v, "sh", "Shadow", l.shadow, 0.0, 1.0, pct(l.shadow), { x => .Shadow { v: x } })
     v.end(move g6)
-    let g7 = reel.widgets.section_open(mut v, "aspect", "CANVAS")
-        let labels: Vec<str> = []
-        for a in reel.project.ASPECT_LABELS { labels.push(a.clone()) }
-        reel.widgets.segments(mut v, "seg", labels, l.aspect.index(), INNER_W, { i => .Aspect { i } })
-    v.end(move g7)
+    canvas_section(l, mut v)
 }
 
 priv fn cursor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
@@ -269,7 +386,8 @@ priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
-        text(mut v, "b", "Full resolution  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        let what = if s.doc.project.look.fixed_size() is .Some(_) { "Canvas size from Look" } else { "Full resolution" }
+        text(mut v, "b", "$what  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
     reel.widgets.button_sized(mut v, "go", "Export PNG", .Primary, .Fill, 38.0, 13.5, .Export)
     reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
@@ -319,9 +437,14 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.end(move g18)
     } else {
         let g19 = reel.widgets.section_open(mut v, "res", "RESOLUTION")
-            let labels: Vec<str> = []
-            for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
-            reel.widgets.segments(mut v, "seg", labels, o.height, INNER_W, { i => .Height { i } })
+            if s.doc.project.look.fixed_size() is .Some((fw, fh)) {
+                // A fixed canvas size in Look sets the resolution.
+                text(mut v, "fixed", "$fw × $fh, set by the canvas size in Look.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+            } else {
+                let labels: Vec<str> = []
+                for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
+                reel.widgets.segments(mut v, "seg", labels, o.height, INNER_W, { i => .Height { i } })
+            }
         v.end(move g19)
         let g20 = reel.widgets.section_open(mut v, "fps", "FRAME RATE")
             let labels: Vec<str> = ["24 fps", "30 fps", "60 fps"]

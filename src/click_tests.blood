@@ -686,3 +686,70 @@ test "a window row shows its app icon once bound, and the symbol until then" {
     // The second app's icon did not load: its row keeps the symbol.
     assert has(w, wins.child("w11").child("i"))
 }
+
+priv fn look_body() -> ui.Id { ui.key("root").child("main").child("mid").child("inspector").child("body") }
+
+test "the background grid is two full rows of seven inside the inspector" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let sw = look_body().child("bg").child("sw")
+    assert reel.inspector.swatch_count() == 2 * reel.inspector.SWATCH_COLS
+    let tiles: Vec<ui.Rect> = [rect_of(w, sw.child("none"))]
+    for i in reel.project.SHOWN_BACKGROUNDS { tiles.push(rect_of(w, sw.child("b$i"))) }
+    tiles.push(rect_of(w, sw.child("custom")))
+    let body = rect_of(w, look_body())
+    let first = tiles[0]
+    let n = reel.inspector.SWATCH_COLS
+    for k in 0..tiles.len() {
+        let t = tiles[k]
+        // Row k / 7, column k % 7: same tops in a row, same lefts in a column.
+        assert t.y == tiles[(k / n) * n].y && t.x == tiles[k % n].x
+        assert t.x >= body.x + 15.0 && t.x + t.w <= body.x + body.w - 15.0
+    }
+    assert tiles[n].y > first.y && tiles[tiles.len() - 1].y == tiles[n].y
+}
+
+test "Custom… opens a panel with colors and a hex field, gradient stops and an image button" {
+    let s = reel.app.State {}
+    s.custom_open = true
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let cp = look_body().child("bg").child("cp")
+    let card = rect_of(w, cp)
+    let hex = rect_of(w, cp.child("hexrow").child("hex"))
+    assert hex.x + hex.w <= card.x + card.w - 11.0
+    assert reel.app.is_editor_field(cp.child("hexrow").child("hex"))
+    let last = rect_of(w, cp.child("dots").child("c${reel.project.CUSTOM_COLORS.len() - 1}"))
+    assert last.x + last.w <= card.x + card.w - 11.0
+    s.custom_tab = 1
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert has(w, cp.child("from").child("c0")) && has(w, cp.child("to").child("c0")) && has(w, cp.child("ang"))
+    let ang = rect_of(w, cp.child("ang").child("v"))
+    assert ang.x + ang.w <= card.x + card.w - 11.0
+    s.custom_tab = 2
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert has(w, cp.child("pick")) && !has(w, cp.child("hexrow"))
+}
+
+test "canvas size buttons fit, and a fixed size shows in the export summary" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1000.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let sizes = look_body().child("aspect").child("sizes")
+    let body = rect_of(w, look_body())
+    for i in 1..reel.project.SIZES.len() {
+        let r = rect_of(w, sizes.child("z$i"))
+        assert r.x >= body.x + 15.0 && r.x + r.w <= body.x + body.w - 15.0
+    }
+    s.doc.project.look.size = 1
+    s.tab = reel.app.TAB_EXPORT
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert has(w, look_body().child("res").child("fixed")) && !has(w, look_body().child("res").child("seg"))
+}

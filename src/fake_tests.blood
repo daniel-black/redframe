@@ -1491,6 +1491,13 @@ test "preview zoom: zooms around a point, pans inside the canvas, and draws only
         assert s.pv_zoom == reel.app.PV_MAX_ZOOM
         send(mut s, .PreviewFit)
         assert s.pv_zoom == 1.0 && s.pv_x == 0.0 && s.pv_y == 0.0
+        // The slider zooms around the middle, within 1x to 8x.
+        send(mut s, .PreviewZoomTo { z: 4.0 })
+        assert (s.pv_zoom - 4.0).abs() < 1e-9 && (s.pv_x - 0.375).abs() < 1e-9 && (s.pv_y - 0.375).abs() < 1e-9
+        send(mut s, .PreviewZoomTo { z: 20.0 })
+        assert s.pv_zoom == reel.app.PV_MAX_ZOOM
+        send(mut s, .PreviewZoomTo { z: 0.5 })
+        assert s.pv_zoom == 1.0 && s.pv_x == 0.0
         FakeCtrl.clear_calls()
         s.sync_preview()
         assert called("preview_view 0.0 0.0 1.0 1.0")

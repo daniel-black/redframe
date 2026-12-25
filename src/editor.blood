@@ -245,17 +245,26 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
-/// The preview's zoom control: out, the zoom (a click fits), in.
+/// The preview's zoom control: Fit, a zoom slider (on a log scale, so each step feels the same
+/// from 1× to 8×) and the zoom.
 priv fn zoom_control(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     if !s.can_zoom() { return }
     v.col("zoomw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(10.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets.xy(3.0, 2.0) })
-        v.row("zoom", ui.Box { w: .Hug, align: .Center, gap: 0.0, style: pill }) { mut v =>
-            reel.widgets.icon_button(mut v, "zo", "minus", 24.0, false, s.pv_zoom <= 1.0, .PreviewZoom { factor: 0.5, at_x: -1.0, at_y: -1.0 })
-            let label = if s.pv_zoom <= 1.0 { "Fit" } else { "${std.f64.round(s.pv_zoom * 100.0).to_u64()}%" }
-            v.text_box("pct", label, .Fixed(42.0), .Fixed(24.0), v.style(ui.Style { font: reel.theme.centered(11.5, ui.FACE_TABULAR_MONO), color: .Some(reel.theme.c(reel.theme.TEXT2)) }))
-            v.on_click(.PreviewFit)
-            reel.widgets.icon_button(mut v, "zi", "plus", 24.0, false, s.pv_zoom >= reel.app.PV_MAX_ZOOM, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 })
+        let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets { left: 3.0, top: 2.0, right: 8.0, bottom: 2.0 } })
+        v.row("zoom", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: pill }) { mut v =>
+            let fitted = s.pv_zoom <= 1.0
+            let fit = v.style(ui.Style {
+                radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_MEDIUM), bg: .Some(ui.Color.clear())
+                color: .Some(reel.theme.c(if fitted { reel.theme.TEXT3 } else { reel.theme.TEXT }))
+                hover_bg: if fitted { .None } else { .Some(reel.theme.ca(0xFFFFFF, 0.08)) }
+                pressed_bg: if fitted { .None } else { .Some(reel.theme.ca(0xFFFFFF, 0.12)) }
+            })
+            v.button_box("fit", "Fit", .Fixed(34.0), .Fixed(24.0), fit, .PreviewFit)
+            let lm = std.f64.ln(reel.app.PV_MAX_ZOOM)
+            let pos = std.f64.ln(reel.math.max(s.pv_zoom, 1.0)) / lm
+            reel.widgets.slider(mut v, "sl", pos, 0.0, 1.0, 110.0, { x => .PreviewZoomTo { z: std.f64.exp(x * lm) } })
+            let label = "${std.f64.round(s.pv_zoom * 10.0) / 10.0}×"
+            v.text_box("pct", label, .Fixed(34.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT2)) }))
         }
     }
 }

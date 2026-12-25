@@ -182,6 +182,8 @@ pub enum Msg {
     // Preview zoom: by a factor around a point of the preview (fractions; negative: the middle),
     // back to fit, and a pan by a share of the visible part.
     PreviewZoom { factor: f64, at_x: f64, at_y: f64 }
+    /// The preview zoom slider: zoom to `z` around the middle of the view.
+    PreviewZoomTo { z: f64 }
     PreviewFit
     PreviewPan { dx: f64, dy: f64 }
     CopyStill
@@ -2722,6 +2724,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .CopyMenu { open } => s.copy_menu = open && s.is_still()
         .PreviewZoom { factor, at_x, at_y } => zoom_preview(mut s, factor, at_x, at_y)
+        .PreviewZoomTo { z } => zoom_preview(mut s, reel.math.clamp(z, 1.0, PV_MAX_ZOOM) / s.pv_zoom, -1.0, -1.0)
         .PreviewFit => {
             if s.pv_zoom == 1.0 { return }
             s.pv_zoom = 1.0

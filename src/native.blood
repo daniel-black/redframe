@@ -21,6 +21,7 @@ pub extern service NativeSys {
     fn transcribe_cancel() = "reel_transcribe_cancel"
     fn copy_string(text: [u8]) -> u64 = "reel_copy_string"
     fn open_privacy(which: u64) = "reel_open_privacy"
+    fn keys_access(request: u64) -> u64 = "reel_keys_access"
     fn sources_refresh() = "reel_sources_refresh"
     fn sources_json(mut buf: [u8]) -> u64 = "reel_sources_json"
 
@@ -138,6 +139,8 @@ pub service Native {
     /// Puts plain text on the clipboard.
     fn copy_string(text: [u8]) -> u64
     fn open_privacy(which: u64)
+    /// Input Monitoring, for recording keyboard shortcuts: 2 allowed, 0 not. `request` 1 asks.
+    fn keys_access(request: u64) -> u64
     fn sources_refresh()
     fn sources_json(mut buf: [u8]) -> u64
     fn record_start(config: [u8]) -> u64
@@ -241,6 +244,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn transcribe_cancel() { NativeSys.transcribe_cancel() }
     fn copy_string(text: [u8]) -> u64 { NativeSys.copy_string(text) }
     fn open_privacy(which: u64) { NativeSys.open_privacy(which) }
+    fn keys_access(request: u64) -> u64 { NativeSys.keys_access(request) }
     fn sources_refresh() { NativeSys.sources_refresh() }
     fn sources_json(mut buf: [u8]) -> u64 { NativeSys.sources_json(mut buf) }
     fn record_start(config: [u8]) -> u64 { NativeSys.record_start(config) }

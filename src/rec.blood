@@ -75,11 +75,21 @@ pub struct Click {
     pub button: u8
 }
 
+/// A keyboard shortcut pressed while recording: modifier bits (see reel.keys) and the key's name.
+@derive(Eq, Show, std.Json)
+pub struct Shortcut {
+    pub t: f64
+    pub mods: u64
+    pub key: str
+}
+
 pub struct Recording {
     pub meta: Meta
     pub moves: Vec<Move> = []
     pub clicks: Vec<Click> = []
     pub keys: Vec<f64> = []
+    /// Keyboard shortcuts (only when the recording logged them).
+    pub shortcuts: Vec<Shortcut> = []
     /// The spoken words, once captions are made (captions.json).
     pub words: Vec<reel.captions.Word> = []
 }
@@ -99,6 +109,7 @@ pub fn parse_events(mut r: Recording, text: str, t0: f64) {
     r.moves.clear()
     r.clicks.clear()
     r.keys.clear()
+    r.shortcuts.clear()
     // Index into `clicks` of the latest down per button that has not come up yet.
     let open: Vec<Option<u64>> = [.None, .None, .None]
     for line in text.lines() {
@@ -119,6 +130,9 @@ pub fn parse_events(mut r: Recording, text: str, t0: f64) {
             }
         } else if kind == "k" {
             r.keys.push(t)
+        } else if kind == "s" && f.len() >= 4 {
+            let key = f[3].trim()
+            if key.len() > 0 { r.shortcuts.push(Shortcut { t, mods: std.num.parse_u64(f[2].trim()) ?? 0, key }) }
         }
     }
 }

@@ -18,6 +18,8 @@ pub struct FakeState {
     /// What `speech_access` answers, and whether `transcribe` starts.
     pub speech_status: u64 = 2
     pub transcribe_ok: bool = true
+    /// What `keys_access` answers.
+    pub keys_status: u64 = 2
     /// The Home window is covered or minimized.
     pub home_covered: bool = false
     /// What `screens` answers: one 1440×900 screen by default.
@@ -36,6 +38,7 @@ pub service FakeCtrl {
     fn set_mic(status: u64, level: f64)
     fn set_camera(status: u64, cameras: str)
     fn set_speech(status: u64, starts: bool)
+    fn set_keys(status: u64)
     fn set_screens(v: Vec<f64>)
 }
 
@@ -79,6 +82,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn set_mic(status: u64, level: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.mic_status = status; st.mic_level = level })
+    }
+    fn set_keys(status: u64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.keys_status = status })
     }
     fn set_speech(status: u64, starts: bool) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.speech_status = status; st.transcribe_ok = starts })
@@ -155,6 +161,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn media_voice(path: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("media_voice ${std.text.from_utf8_lossy(path)}") })
         if path.len() > 0 { 1 } else { 0 }
+    }
+    fn keys_access(request: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("keys_access ${request}"); st.keys_status })
     }
     fn open_privacy(which: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_privacy ${which}") })
@@ -1959,5 +1968,50 @@ test "captions: an export saves subtitles beside the video, timed for the edit" 
         send(mut s, .Export)
         event(mut s, "export-done /lib/Exports/b.mp4")
         assert !(try { std.sys.Fs.exists("/lib/Exports/b.srt")? } catch { std.sys.IoError { .. } => false })
+    }
+}
+
+test "keyboard shortcuts: the setting asks for Input Monitoring, recordings log them, and the editor shows them" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        FakeCtrl.set_keys(0)
+        send(mut s, .SetRecordKeys { on: true })
+        assert s.settings.record_keys && !s.keys_ok && called("keys_access 1") && reel.settings.load("/lib").record_keys
+        // Not allowed: the recording does not ask for keys.
+        s.countdown = 0
+        send(mut s, .Record)
+        let cfg = ""
+        for c in FakeCtrl.calls() { if c.starts_with("record_start {") { cfg = c.clone() } }
+        assert cfg.contains("\"keys\":false")
+        // Allowed: it does.
+        s.phase = .Idle
+        FakeCtrl.set_keys(2)
+        FakeCtrl.clear_calls()
+        send(mut s, .Record)
+        for c in FakeCtrl.calls() { if c.starts_with("record_start {") { cfg = c.clone() } }
+        assert cfg.contains("\"keys\":true")
+        // A recording with shortcuts: the spec shows them.
+        mkdir("/lib/k")
+        write("/lib/k/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"t0\":100}")
+        write("/lib/k/events.tsv", "k 101.0\ns 101.0 1 Z\ns 101.4 1 Z\ns 105.0 3 4\n")
+        let e = reel.app.State {}
+        e.open_doc("/lib/k")
+        assert e.doc.rec.shortcuts.len() == 3 && e.model.key_cues.len() == 2 && e.model.key_cues[0].count == 2
+        let out: Vec<f64> = []
+        e.model.spec(e.doc.project, e.doc.rec, 1.6, mut out, 0)
+        assert out[reel.plan.F_KEY_CUE] == 0.0 && out[reel.plan.F_KEY_SHOW] == 1.0
+        e.model.spec(e.doc.project, e.doc.rec, 5.2, mut out, 0)
+        assert out[reel.plan.F_KEY_CUE] == 1.0
+        let st = reel.project.render_style(e.doc.project, e.doc.rec.meta, "/lib/k", 1920, 1080)
+        st.keys = reel.keys.style(e.doc.project.keys, e.model.key_cues, 1920, 1080)
+        let k = st.keys ?? reel.keys.Style { cues: [], size: 0.0, pos: 0, margin: 0.0 }
+        assert k.cues.len() == 2 && k.cues[1].caps.len() == 3 && k.cues[1].caps[0] == "⇧"
+        send(mut e, .KeysShow { on: false })
+        e.model.spec(e.doc.project, e.doc.rec, 1.6, mut out, 0)
+        assert out[reel.plan.F_KEY_CUE] == -1.0
+        send(mut e, .Undo)
+        assert e.doc.project.keys.show
     }
 }

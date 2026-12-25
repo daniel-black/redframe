@@ -17,7 +17,7 @@ uint64_t reel_copy_out(NSString *s, uint8_t *buf, size_t cap);
 
 // Field indexes of one frame spec (must match src/plan.blood).
 enum {
-    SPEC_LEN = 30,
+    SPEC_LEN = 32,
     F_SRC_T = 0,
     F_ZOOM = 1,
     F_CAM_X = 2,
@@ -43,6 +43,10 @@ enum {
     F_CAP_CUE = 27,
     F_CAP_SHOW = 28,
     F_CAP_WORD = 29,
+    // Keyboard shortcuts: the shortcut shown (an index into the style's "keys.cues", -1 for
+    // none) and how shown it is (0..1, for the fade).
+    F_KEY_CUE = 30,
+    F_KEY_SHOW = 31,
 };
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.

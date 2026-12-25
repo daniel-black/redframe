@@ -108,6 +108,15 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic) uint32_t capColor, capHi;
 // The rendered captions, most recently used last (see `caption_for`).
 @property(nonatomic, strong) NSMutableArray *capCache;
+// The keyboard shortcut overlay ("keys" in the JSON; absent or null draws none). `keyCaps` holds
+// each cue's key caps, `keyCounts` how many times it was pressed in a row.
+@property(nonatomic) BOOL keyOn;
+@property(nonatomic, strong) NSArray<NSArray<NSString *> *> *keyCaps;
+@property(nonatomic, strong) NSArray<NSNumber *> *keyCounts;
+@property(nonatomic) int keyPos;
+@property(nonatomic) double keySize, keyMargin;
+// The rendered key groups, most recently used last (see `keys_for`).
+@property(nonatomic, strong) NSMutableArray *keyCache;
 @end
 
 @implementation ReelStyle
@@ -315,6 +324,37 @@ static void parse_captions(ReelStyle *s, id c) {
     s.capHlOn = face_num(c, @"hl_on", 1) != 0;
 }
 
+// Reads the keyboard shortcut overlay, like the captions: only an object with cues turns it on,
+// and a cue that is not an object keeps its place with no caps.
+static void parse_keys(ReelStyle *s, id k) {
+    s.keyCache = [NSMutableArray array];
+    s.keyOn = NO;
+    if (![k isKindOfClass:[NSDictionary class]]) return;
+    NSArray *cues = k[@"cues"];
+    if (![cues isKindOfClass:[NSArray class]] || !cues.count) return;
+    NSMutableArray *caps = [NSMutableArray arrayWithCapacity:cues.count];
+    NSMutableArray *counts = [NSMutableArray arrayWithCapacity:cues.count];
+    for (id cue in cues) {
+        NSMutableArray *c = [NSMutableArray array];
+        double n = 1;
+        if ([cue isKindOfClass:[NSDictionary class]]) {
+            NSArray *cs = cue[@"caps"];
+            if ([cs isKindOfClass:[NSArray class]]) {
+                for (id x in cs) if ([x isKindOfClass:[NSString class]] && [x length]) [c addObject:x];
+            }
+            n = face_num(cue, @"count", 1);
+        }
+        [caps addObject:c];
+        [counts addObject:@((long)clampd(n, 1, 9999))];
+    }
+    s.keyOn = YES;
+    s.keyCaps = caps;
+    s.keyCounts = counts;
+    s.keySize = clampd(face_num(k, @"size", 0.037 * s.H), 4, MAX(s.H / 4, 4));
+    s.keyPos = (int)clampd(face_num(k, @"pos", 0), 0, 1);
+    s.keyMargin = clampd(face_num(k, @"margin", 0.05 * s.H), 0, s.H);
+}
+
 static ReelStyle *parse_style(NSString *json) {
     NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![j isKindOfClass:[NSDictionary class]]) return nil;
@@ -339,6 +379,7 @@ static ReelStyle *parse_style(NSString *json) {
     s.rippleSize = [j[@"ripple_size"] doubleValue];
     parse_face(s, j[@"face"]);
     parse_captions(s, j[@"captions"]);
+    parse_keys(s, j[@"keys"]);
     CGRect canvas = CGRectMake(0, 0, s.W, s.H);
     CIImage *base = background(j, s.W, s.H);
     if (s.shadow > 0.001) {
@@ -1054,9 +1095,8 @@ static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, lo
 
 // The rendered caption for cue `cue` with word `hi` highlighted (-1 for none), from the style's
 // small cache when it was drawn lately. Thread safe: the preview and an export can share it.
-static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
-    NSString *key = [NSString stringWithFormat:@"%ld|%ld", cue, hi];
-    NSMutableArray *cache = st.capCache;
+// A small most-recently-used cache of rendered overlays (captions, key groups). Thread safe.
+static ReelCaption *overlay_cached(NSMutableArray *cache, NSString *key) {
     @synchronized (cache) {
         for (NSUInteger i = cache.count; i-- > 0;) {
             ReelCaption *c = cache[i];
@@ -1066,18 +1106,31 @@ static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
             }
         }
     }
-    ReelCaption *c = caption_render(st, st.capWords[cue], hi);
-    if (!c) return nil;
+    return nil;
+}
+
+static void overlay_keep(NSMutableArray *cache, ReelCaption *c, NSString *key) {
     c.key = key;
     @synchronized (cache) {
         [cache addObject:c];
         while (cache.count > CAP_CACHE_MAX) [cache removeObjectAtIndex:0];
     }
+}
+
+static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
+    NSString *key = [NSString stringWithFormat:@"%ld|%ld", cue, hi];
+    ReelCaption *c = overlay_cached(st.capCache, key);
+    if (c) return c;
+    c = caption_render(st, st.capWords[cue], hi);
+    if (c) overlay_keep(st.capCache, c, key);
     return c;
 }
 
 // The caption layer on the canvas (Core Image coordinates), or nil when no caption shows.
-static CIImage *caption_layer(ReelStyle *st, const double *spec) {
+// `block` gets the caption block where it is drawn this frame, and `shown` its fade.
+static CIImage *caption_layer(ReelStyle *st, const double *spec, CGRect *block, double *shown) {
+    *block = CGRectNull;
+    *shown = 0;
     if (!st.capOn) return nil;
     double show = spec[F_CAP_SHOW], fc = spec[F_CAP_CUE];
     if (!(show >= 0.002) || !(fc >= 0) || fc >= (double)st.capWords.count) return nil;
@@ -1095,7 +1148,179 @@ static CIImage *caption_layer(ReelStyle *st, const double *spec) {
     double rise = round((1 - show) * 0.25 * c.size);
     double x = round((st.W - c.bw) / 2) - c.bx;
     double y = st.capPos == 1 ? round(st.H - st.capMargin) - c.bh + rise - c.by : round(st.capMargin) - rise - c.by;
+    *block = CGRectMake(x + c.bx, y + c.by, c.bw, c.bh);
+    *shown = show;
     return with_alpha([c.image imageByApplyingTransform:CGAffineTransformMakeTranslation(x, y)], show);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The keyboard shortcut overlay
+// ---------------------------------------------------------------------------------------------
+
+// The rounded outline of one key cap.
+static CGPathRef key_path(CGRect r, double radius) {
+    return CGPathCreateWithRoundedRect(r, radius, radius, NULL);
+}
+
+// Renders the key group of cue `cue`: one dark rounded key per cap, then "×N" when the shortcut
+// was pressed N times in a row. Same layout as a caption: the block (the keys and the count) at
+// (bx, by) inside an image with room for the soft shadow.
+static ReelCaption *keys_render(ReelStyle *st, long cue) {
+    NSArray<NSString *> *caps = st.keyCaps[cue];
+    long count = st.keyCounts[cue].longValue;
+    double size = st.keySize;
+    double ch = round(1.75 * size), padX = round(0.45 * size), gap = round(0.22 * size);
+    double radius = 0.28 * ch;
+    CTFontRef font = cap_font(size);
+    CTFontRef small = cap_font(0.8 * size);
+    CGColorRef white = CGColorCreateSRGB(1, 1, 1, 1);
+    CGColorRef dim = CGColorCreateSRGB(1, 1, 1, 0.75);
+    NSUInteger n = caps.count;
+    CTLineRef lines[n ? n : 1];
+    double tw[n ? n : 1], kw[n ? n : 1];
+    double bw = 0;
+    for (NSUInteger i = 0; i < n; i++) {
+        lines[i] = cap_line(@[caps[i]], 0, 1, font, white, NULL, -1);
+        tw[i] = CTLineGetTypographicBounds(lines[i], NULL, NULL, NULL);
+        // Square for a glyph (⌘ is wide, so a glyph gets less padding), wider for a word
+        // ("Space", "esc", "F5").
+        __block NSUInteger glyphs = 0;
+        [caps[i] enumerateSubstringsInRange:NSMakeRange(0, caps[i].length) options:NSStringEnumerationByComposedCharacterSequences
+            usingBlock:^(NSString *s, NSRange r, NSRange e, BOOL *stop) { glyphs++; }];
+        kw[i] = MAX(ch, ceil(tw[i]) + 2 * (glyphs > 1 ? padX : round(0.2 * size)));
+        bw += kw[i] + (i ? gap : 0);
+    }
+    CTLineRef times = NULL;
+    double timesW = 0, timesGap = round(0.32 * size);
+    if (count > 1) {
+        times = cap_line(@[[NSString stringWithFormat:@"\u00D7%ld", count]], 0, 1, small, dim, NULL, -1);
+        timesW = ceil(CTLineGetTypographicBounds(times, NULL, NULL, NULL));
+        bw += timesGap + timesW;
+    }
+    double bh = ch;
+    double sp = ceil(0.6 * size);
+    size_t iw = (size_t)(bw + 2 * sp), ih = (size_t)(bh + 2 * sp);
+    CGContextRef g = CGBitmapContextCreate(NULL, iw, ih, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    ReelCaption *out = nil;
+    if (g) {
+        CGContextSetShouldSmoothFonts(g, false);
+        CGContextSetShouldSubpixelQuantizeFonts(g, false);
+        CGContextSetTextMatrix(g, CGAffineTransformIdentity);
+        // Glyphs sit on the optical middle of the key: cap height centered.
+        double baseline = sp + round((bh - CTFontGetCapHeight(font)) / 2);
+        double lw = MAX(1, round(size / 36));
+        CGFloat comps[8] = {0.22, 0.22, 0.235, 0.90, 0.085, 0.085, 0.095, 0.90};
+        CGGradientRef grad = CGGradientCreateWithColorComponents(srgb(), comps, NULL, 2);
+        double x = sp;
+        for (NSUInteger i = 0; i < n; i++) {
+            CGRect r = CGRectMake(x, sp, kw[i], bh);
+            CGPathRef p = key_path(r, radius);
+            // A soft shadow under the key lifts it off busy pictures.
+            CGColorRef sc = CGColorCreateSRGB(0, 0, 0, 0.35);
+            CGContextSetShadowWithColor(g, CGSizeMake(0, -round(0.06 * size)), 0.3 * size, sc);
+            CGColorRelease(sc);
+            CGContextSetRGBFillColor(g, 0.08, 0.08, 0.09, 0.88);
+            CGContextAddPath(g, p);
+            CGContextFillPath(g);
+            CGContextSetShadowWithColor(g, CGSizeZero, 0, NULL);
+            // The fill: lighter at the top, like a lit key, over the shadowed base.
+            CGContextSaveGState(g);
+            CGContextAddPath(g, p);
+            CGContextClip(g);
+            CGContextSetBlendMode(g, kCGBlendModeCopy);
+            CGContextDrawLinearGradient(g, grad, CGPointMake(0, sp + bh), CGPointMake(0, sp), 0);
+            CGContextSetBlendMode(g, kCGBlendModeNormal);
+            // A hairline border, brighter along the top edge.
+            CGContextAddPath(g, p);
+            CGContextSetLineWidth(g, 2 * lw);
+            CGContextSetRGBStrokeColor(g, 1, 1, 1, 0.18);
+            CGContextStrokePath(g);
+            CGPathRef top = key_path(CGRectOffset(r, 0, -lw), radius);
+            CGContextAddPath(g, p);
+            CGContextAddPath(g, top);
+            CGContextEOClip(g);
+            CGContextSetRGBFillColor(g, 1, 1, 1, 0.10);
+            CGContextAddPath(g, p);
+            CGContextFillPath(g);
+            CGPathRelease(top);
+            CGContextRestoreGState(g);
+            CGPathRelease(p);
+            CGContextSetTextPosition(g, x + round((kw[i] - tw[i]) / 2), baseline);
+            CTLineDraw(lines[i], g);
+            x += kw[i] + gap;
+        }
+        CGGradientRelease(grad);
+        if (times) {
+            x += timesGap - gap;
+            // Soft shadow so the count reads over bright pictures too.
+            CGColorRef sc = CGColorCreateSRGB(0, 0, 0, 0.55);
+            CGContextSetShadowWithColor(g, CGSizeMake(0, -round(0.04 * size)), 0.25 * size, sc);
+            CGColorRelease(sc);
+            CGContextSetTextPosition(g, x, baseline);
+            CTLineDraw(times, g);
+        }
+        CGImageRef img = CGBitmapContextCreateImage(g);
+        CGContextRelease(g);
+        if (img) {
+            out = [[ReelCaption alloc] init];
+            out.image = [CIImage imageWithCGImage:img];
+            CGImageRelease(img);
+            out.bx = sp;
+            out.by = sp;
+            out.bw = bw;
+            out.bh = bh;
+            out.size = size;
+        }
+    }
+    for (NSUInteger i = 0; i < n; i++) CFRelease(lines[i]);
+    if (times) CFRelease(times);
+    CFRelease(font);
+    CFRelease(small);
+    CGColorRelease(white);
+    CGColorRelease(dim);
+    return out;
+}
+
+static ReelCaption *keys_for(ReelStyle *st, long cue) {
+    NSString *key = [NSString stringWithFormat:@"%ld", cue];
+    ReelCaption *c = overlay_cached(st.keyCache, key);
+    if (c) return c;
+    c = keys_render(st, cue);
+    if (c) overlay_keep(st.keyCache, c, key);
+    return c;
+}
+
+// The key group on the canvas (Core Image coordinates), or nil when none shows. A caption on the
+// same side (`capBlock`, drawn this frame with fade `capShow`) pushes the group past it; the
+// push follows the caption's fade, so the keys glide instead of jumping.
+static CIImage *keys_layer(ReelStyle *st, const double *spec, CGRect capBlock, double capShow) {
+    if (!st.keyOn) return nil;
+    double show = spec[F_KEY_SHOW], fc = spec[F_KEY_CUE];
+    if (!(show >= 0.002) || !(fc >= 0) || fc >= (double)st.keyCaps.count) return nil;
+    long cue = (long)fc;
+    if (!st.keyCaps[cue].count) return nil;
+    show = MIN(show, 1);
+    ReelCaption *c = keys_for(st, cue);
+    if (!c) return nil;
+    double edge = st.keyPos == 1 ? st.H - st.keyMargin : st.keyMargin;
+    if (!CGRectIsNull(capBlock) && st.capPos == st.keyPos) {
+        double gap = 0.35 * st.keySize;
+        double past = st.keyPos == 1 ? CGRectGetMinY(capBlock) - gap : CGRectGetMaxY(capBlock) + gap;
+        double f = MIN(1, capShow / 0.6);
+        f = f * f * (3 - 2 * f);
+        // Only ever away from the edge: a caption that sits beyond the margin needs no room.
+        if (st.keyPos == 1 ? past < edge : past > edge) edge += (past - edge) * f;
+    }
+    double x = round((st.W - c.bw) / 2) - c.bx;
+    double y = st.keyPos == 1 ? round(edge) - c.bh - c.by : round(edge) - c.by;
+    CGAffineTransform t = CGAffineTransformMakeTranslation(x, y);
+    if (show < 0.999) {
+        // Scale in around the group's center: 0.92 -> 1.
+        double k = 0.92 + 0.08 * show;
+        double cx = x + c.bx + c.bw / 2, cy = y + c.by + c.bh / 2;
+        t = CGAffineTransformConcat(t, CGAffineTransformMake(k, 0, 0, k, cx * (1 - k), cy * (1 - k)));
+    }
+    return with_alpha([c.image imageByApplyingTransform:t], show);
 }
 
 static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage *cam, CIImage *camMask) {
@@ -1195,7 +1420,12 @@ static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage
     // Captions go over everything, in canvas pixels: the zoom does not move them.
     // They blend in sRGB, as CoreText and designers expect: in Core Image's linear space a 0.62
     // black box looks washed out over bright pictures and the glyph edges look thin.
-    CIImage *caption = caption_layer(st, spec);
+    // The keyboard shortcuts join them, past the caption when both are on one side.
+    CGRect capBlock;
+    double capShow;
+    CIImage *caption = caption_layer(st, spec, &capBlock, &capShow);
+    CIImage *keys = keys_layer(st, spec, capBlock, capShow);
+    if (keys) caption = caption ? [keys imageByCompositingOverImage:caption] : keys;
     if (caption) {
         CGColorSpaceRef cs = srgb();
         scene = [[[caption imageByColorMatchingWorkingSpaceToColorSpace:cs]
@@ -1891,6 +2121,7 @@ static void still_spec(double *spec) {
     for (int i = 0; i < MAX_RIPPLES; i++) spec[F_RIPPLES + i * 3 + 2] = -1;
     spec[F_CAP_CUE] = -1;
     spec[F_CAP_WORD] = -1;
+    spec[F_KEY_CUE] = -1;
 }
 
 // Renders the still at `src` with the look in `style` (RenderStyle JSON at full size). Writes a

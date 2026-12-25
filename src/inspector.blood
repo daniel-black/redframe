@@ -572,6 +572,21 @@ priv fn cursor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.end(move g10)
         toggle_row(mut v, "press", "Press effect", c.press, .Press)
     v.end(move g9)
+    let k = s.doc.project.keys
+    let g11 = reel.widgets.section_open(mut v, "keys", "KEYBOARD")
+        if s.doc.rec.shortcuts.len() == 0 {
+            text(mut v, "none", "This recording has no keyboard shortcuts. Turn on Record keyboard shortcuts in Settings to show them in new recordings.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        } else {
+            toggle_row(mut v, "show", "Show shortcuts", k.show, .KeysShow { on: !k.show })
+            if k.show {
+                let g12 = reel.widgets.row_open(mut v, "pos", "Position")
+                    let labels: Vec<str> = ["Bottom", "Top"]
+                    reel.widgets.segments(mut v, "seg", labels, k.pos, 150.0, { x => .KeysPos { i: x } })
+                v.end(move g12)
+                slider_row(mut v, "size", "Size", k.size, 0.02, 0.06, "${std.f64.round(k.size * 1000.0).to_u64()}", { x => .KeysSize { v: x } })
+            }
+        }
+    v.end(move g11)
 }
 
 priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {

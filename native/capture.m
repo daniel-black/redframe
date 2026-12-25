@@ -45,7 +45,7 @@ uint64_t reel_mic_access(uint64_t request) {
 
 // Opens a Privacy & Security pane: 0 screen recording, 1 microphone, 2 camera.
 void reel_open_privacy(uint64_t which) {
-    NSString *pane = which == 1 ? @"Privacy_Microphone" : which == 2 ? @"Privacy_Camera" : @"Privacy_ScreenCapture";
+    NSString *pane = which == 1 ? @"Privacy_Microphone" : which == 2 ? @"Privacy_Camera" : which == 3 ? @"Privacy_ListenEvent" : @"Privacy_ScreenCapture";
     NSString *s = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane];
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:s]];
 }
@@ -234,6 +234,85 @@ static NSString *cursor_key(NSCursor *c) {
 
 static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())); }
 
+// ---------------------------------------------------------------------------------------------
+// Keyboard shortcuts
+// ---------------------------------------------------------------------------------------------
+//
+// While recording with `"keys": true`, a listen-only event tap logs keyboard shortcuts to
+// events.tsv as `s TIME MODS KEY`: MODS is a bit set (1 command, 2 shift, 4 option, 8 control)
+// and KEY a name without spaces ("A", "4", "Return", "Left", "F5", ...). Only shortcuts are
+// kept: a key with command, control or option held, or Esc or an F-key. Plain typing is never
+// written (it stays a bare `k TIME`), and macOS hides keys typed into password fields.
+
+// Input Monitoring: 2 allowed, 0 not allowed. `request` 1 asks the system (it shows its prompt
+// the first time; after that the user turns it on in System Settings).
+uint64_t reel_keys_access(uint64_t request) {
+    if (CGPreflightListenEventAccess()) return 2;
+    if (request) CGRequestListenEventAccess();
+    return 0;
+}
+
+static NSString *special_key_name(CGKeyCode code) {
+    switch (code) {
+        case kVK_Return: return @"Return";
+        case kVK_ANSI_KeypadEnter: return @"Enter";
+        case kVK_Tab: return @"Tab";
+        case kVK_Space: return @"Space";
+        case kVK_Delete: return @"Delete";
+        case kVK_ForwardDelete: return @"FwdDelete";
+        case kVK_Escape: return @"Esc";
+        case kVK_LeftArrow: return @"Left";
+        case kVK_RightArrow: return @"Right";
+        case kVK_UpArrow: return @"Up";
+        case kVK_DownArrow: return @"Down";
+        case kVK_Home: return @"Home";
+        case kVK_End: return @"End";
+        case kVK_PageUp: return @"PageUp";
+        case kVK_PageDown: return @"PageDown";
+        case kVK_F1: return @"F1";
+        case kVK_F2: return @"F2";
+        case kVK_F3: return @"F3";
+        case kVK_F4: return @"F4";
+        case kVK_F5: return @"F5";
+        case kVK_F6: return @"F6";
+        case kVK_F7: return @"F7";
+        case kVK_F8: return @"F8";
+        case kVK_F9: return @"F9";
+        case kVK_F10: return @"F10";
+        case kVK_F11: return @"F11";
+        case kVK_F12: return @"F12";
+        default: return nil;
+    }
+}
+
+static BOOL is_fkey_or_esc(CGKeyCode code) {
+    NSString *n = special_key_name(code);
+    return n && ([n isEqualToString:@"Esc"] || ([n hasPrefix:@"F"] && n.length <= 3 && ![n isEqualToString:@"FwdDelete"]));
+}
+
+// The key's character on the current keyboard layout with no modifiers, upper-cased ("A",
+// "4", ","), or a name for keys without one. Main thread (the input source APIs want it).
+static NSString *key_name(CGKeyCode code) {
+    NSString *special = special_key_name(code);
+    if (special) return special;
+    TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
+    if (!src) return nil;
+    NSString *out = nil;
+    CFDataRef data = (CFDataRef)TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+    if (data) {
+        const UCKeyboardLayout *layout = (const UCKeyboardLayout *)CFDataGetBytePtr(data);
+        UInt32 dead = 0;
+        UniChar chars[4];
+        UniCharCount n = 0;
+        OSStatus st = UCKeyTranslate(layout, code, kUCKeyActionDisplay, 0, LMGetKbdType(),
+            kUCKeyTranslateNoDeadKeysBit, &dead, 4, &n, chars);
+        if (st == noErr && n > 0) out = [[NSString stringWithCharacters:chars length:n] uppercaseString];
+    }
+    CFRelease(src);
+    out = [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return out.length ? out : nil;
+}
+
 // The camera session shared with the live bubble (facecam.m). The sink gets each camera frame
 // on the camera's queue with its time on the host clock. `facecam_attach` runs on the main
 // thread and returns 0 with `*err` when the camera cannot be used; `facecam_detach` returns
@@ -279,7 +358,7 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic, copy) NSString *sourceName;
 // The bundle id of the recorded window's app (window mode), for its icon in the library.
 @property(nonatomic, copy) NSString *sourceBundle;
-@property(nonatomic) BOOL wantMic, wantSystem;
+@property(nonatomic) BOOL wantMic, wantSystem, wantKeys;
 @property(nonatomic) int fps;
 @property(nonatomic) CGRect region;      // Global points, top-left origin.
 @property(nonatomic) CGWindowID windowID; // For window mode: the region follows the window.
@@ -314,6 +393,8 @@ static const double CAMERA_GRACE = 5.0;
 
 @implementation ReelRecorder {
     FILE *_events;
+    CFMachPortRef _keyTap;
+    CFRunLoopSourceRef _keySource;
     _Atomic(bool) _started;
     _Atomic(bool) _stopping;
     _Atomic(bool) _footage;
@@ -484,6 +565,66 @@ static const double CAMERA_GRACE = 5.0;
     dispatch_source_set_timer(self.sampler, DISPATCH_TIME_NOW, NSEC_PER_SEC / 120, NSEC_PER_MSEC / 2);
     dispatch_source_set_event_handler(self.sampler, ^{ [weak sample]; });
     dispatch_resume(self.sampler);
+    [self startKeys];
+}
+
+static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev, void *info) {
+    ReelRecorder *rec = (__bridge ReelRecorder *)info;
+    [rec keyEvent:ev type:type];
+    return ev;
+}
+
+// Main thread. The tap lives on the main run loop until stopSampling.
+- (void)startKeys {
+    if (!self.wantKeys || _keyTap || !CGPreflightListenEventAccess()) return;
+    _keyTap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionListenOnly,
+        CGEventMaskBit(kCGEventKeyDown), key_tap, (__bridge void *)self);
+    if (!_keyTap) return;
+    _keySource = CFMachPortCreateRunLoopSource(NULL, _keyTap, 0);
+    CFRunLoopAddSource(CFRunLoopGetMain(), _keySource, kCFRunLoopCommonModes);
+    CGEventTapEnable(_keyTap, true);
+}
+
+// The tap holds this recorder without retaining it: it must go first.
+- (void)dealloc {
+    [self stopKeys];
+}
+
+- (void)stopKeys {
+    if (_keyTap) {
+        CGEventTapEnable(_keyTap, false);
+        if (_keySource) CFRunLoopRemoveSource(CFRunLoopGetMain(), _keySource, kCFRunLoopCommonModes);
+        CFMachPortInvalidate(_keyTap);
+        CFRelease(_keyTap);
+        _keyTap = NULL;
+    }
+    if (_keySource) { CFRelease(_keySource); _keySource = NULL; }
+}
+
+- (void)keyEvent:(CGEventRef)ev type:(CGEventType)type {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (_keyTap) CGEventTapEnable(_keyTap, true);
+        return;
+    }
+    if (type != kCGEventKeyDown || CGEventGetIntegerValueField(ev, kCGKeyboardEventAutorepeat)) return;
+    if (atomic_load(&_stopping) || atomic_load(&_paused) || !atomic_load(&_started)) return;
+    CGEventFlags f = CGEventGetFlags(ev);
+    unsigned mods = ((f & kCGEventFlagMaskCommand) ? 1u : 0u) | ((f & kCGEventFlagMaskShift) ? 2u : 0u)
+        | ((f & kCGEventFlagMaskAlternate) ? 4u : 0u) | ((f & kCGEventFlagMaskControl) ? 8u : 0u);
+    CGKeyCode code = (CGKeyCode)CGEventGetIntegerValueField(ev, kCGKeyboardEventKeycode);
+    // Only shortcuts: plain typing (with or without shift) is never written.
+    if (!(mods & (1u | 4u | 8u)) && !is_fkey_or_esc(code)) return;
+    NSString *name = key_name(code);
+    if (!name.length) return;
+    // No spaces or line breaks in the file's fields.
+    name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] componentsJoinedByString:@""];
+    if (!name.length) return;
+    double t = host_seconds() - atomic_load(&_pausedTotal);
+    const char *utf8 = strdup(name.UTF8String);
+    dispatch_async(self.sampleQ, ^{
+        if (self->_events && !atomic_load(&self->_stopping)) fprintf(self->_events, "s %.6f %u %s\n", t, mods, utf8);
+        free((void *)utf8);
+    });
 }
 
 - (void)stopSampling {
@@ -491,6 +632,7 @@ static const double CAMERA_GRACE = 5.0;
         dispatch_async(dispatch_get_main_queue(), ^{ [self stopSampling]; });
         return;
     }
+    [self stopKeys];
     if (self.sampler) { dispatch_source_cancel(self.sampler); self.sampler = nil; }
     if (self.cursorTimer) { dispatch_source_cancel(self.cursorTimer); self.cursorTimer = nil; }
     // Let a running sample finish before the file closes.
@@ -1007,6 +1149,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.fps = [cfg[@"fps"] intValue] ?: 60;
     rec.wantMic = [cfg[@"mic"] boolValue];
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
+    rec.wantKeys = [cfg[@"keys"] boolValue];
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
     id camera = cfg[@"camera"];
     if ([camera isKindOfClass:[NSString class]] && [camera length]) rec.cameraID = camera;

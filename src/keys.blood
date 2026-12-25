@@ -1,0 +1,178 @@
+/// Keyboard shortcuts shown over the video: the shortcuts a recording logged (events.tsv `s`
+/// lines), grouped into cues of key caps, with a repeat count for the same shortcut pressed
+/// again quickly.
+namespace reel.keys
+
+/// Modifier bits as the recorder writes them.
+pub const CMD: u64 = 1
+pub const SHIFT: u64 = 2
+pub const OPT: u64 = 4
+pub const CTRL: u64 = 8
+
+/// A shortcut shows this long after its last press.
+pub const SHOW: f64 = 1.3
+/// Fades in and out over these, when nothing is right before or after it.
+pub const FADE_IN: f64 = 0.08
+pub const FADE_OUT: f64 = 0.2
+
+/// The look, saved with the project.
+@derive(Eq, Show, std.Json)
+pub struct Look {
+    pub show: bool = true
+    /// The key text's size as a part of the canvas's shorter side.
+    pub size: f64 = 0.034
+    /// 0 bottom, 1 top.
+    pub pos: u64 = 0
+}
+
+/// One shortcut on screen: its caps (modifiers first), how many times it was pressed in a row,
+/// and when it shows (source time).
+@derive(Eq, Show, std.Json)
+pub struct Cue {
+    pub start: f64
+    pub end: f64
+    pub caps: Vec<str> = []
+    pub count: u64 = 1
+    /// The latest press (repeats extend the cue from here).
+    pub last: f64 = 0.0
+}
+
+/// A key's name as the recorder writes it, as a cap shows it.
+pub fn cap(name: str) -> str {
+    match name {
+        "Return" => "↩"
+        "Enter" => "⌤"
+        "Tab" => "⇥"
+        "Delete" => "⌫"
+        "FwdDelete" => "⌦"
+        "Esc" => "esc"
+        "Left" => "←"
+        "Right" => "→"
+        "Up" => "↑"
+        "Down" => "↓"
+        "Home" => "↖"
+        "End" => "↘"
+        "PageUp" => "⇞"
+        "PageDown" => "⇟"
+        _ => name.clone()
+    }
+}
+
+/// The caps for a shortcut, modifiers in the macOS order: ⌃ ⌥ ⇧ ⌘, then the key.
+pub fn caps(mods: u64, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if mods & CTRL != 0 { out.push("⌃") }
+    if mods & OPT != 0 { out.push("⌥") }
+    if mods & SHIFT != 0 { out.push("⇧") }
+    if mods & CMD != 0 { out.push("⌘") }
+    out.push(cap(key))
+    out
+}
+
+/// Groups the shortcuts (sorted by time) into cues. The same shortcut again while it shows adds
+/// to its count; another one replaces it.
+pub fn build(shortcuts: [reel.rec.Shortcut]) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    for k in shortcuts {
+        let c = caps(k.mods, k.key)
+        let n = out.len()
+        if n > 0 && out[n - 1].caps == c && k.t - out[n - 1].last <= SHOW {
+            out[n - 1].count += 1
+            out[n - 1].last = k.t
+            out[n - 1].end = k.t + SHOW
+            continue
+        }
+        if n > 0 && out[n - 1].end > k.t { out[n - 1].end = k.t }
+        out.push(Cue { start: k.t, end: k.t + SHOW, caps: c, count: 1, last: k.t })
+    }
+    out
+}
+
+/// The cue showing at source time `t`, if any.
+pub fn at(cues: [Cue], t: f64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi: u64 = cues.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if cues[mid].start <= t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return .None }
+    let i = lo - 1
+    if t < cues[i].end { .Some(i) } else { .None }
+}
+
+/// The spec fields at source time `t`: the cue (-1 for none) and its fade.
+pub fn spec_at(cues: [Cue], t: f64) -> (f64, f64) {
+    let .Some(i) = at(cues, t) else { return (-1.0, 0.0) }
+    let c = cues[i]
+    // One shortcut right after another swaps at once.
+    let joined_before = i > 0 && cues[i - 1].end >= c.start - 0.001
+    let joined_after = i + 1 < cues.len() && cues[i + 1].start <= c.end + 0.001
+    let fin = if joined_before { 1.0 } else { reel.math.clamp01((t - c.start) / FADE_IN) }
+    let fout = if joined_after { 1.0 } else { reel.math.clamp01((c.end - t) / FADE_OUT) }
+    (i.to_f64(), reel.math.min(fin, fout))
+}
+
+/// One cue as the renderer takes it.
+@derive(Show, std.Json)
+pub struct CueStyle {
+    pub caps: Vec<str>
+    pub count: u64
+}
+
+/// The shortcuts as the renderer takes them (the style's "keys"), in canvas pixels.
+@derive(Show, std.Json)
+pub struct Style {
+    pub cues: Vec<CueStyle>
+    pub size: f64
+    pub pos: u64
+    pub margin: f64
+}
+
+/// The renderer's shortcuts for a `w` × `h` canvas, or none when hidden or empty.
+pub fn style(l: Look, cues: [Cue], w: u64, h: u64) -> Option<Style> {
+    if !l.show || cues.len() == 0 { return .None }
+    let out: Vec<CueStyle> = []
+    for c in cues { out.push(CueStyle { caps: c.caps.clone(), count: c.count }) }
+    let fw = w.to_f64()
+    let fh = h.to_f64()
+    .Some(Style {
+        cues: out
+        size: std.f64.round(reel.math.clamp(l.size, 0.02, 0.07) * reel.math.min(fw, fh))
+        pos: std.num.min<u64>(l.pos, 1)
+        margin: std.f64.round(fh * 0.06)
+    })
+}
+
+priv fn sc(t: f64, mods: u64, key: str) -> reel.rec.Shortcut { reel.rec.Shortcut { t, mods, key: key.clone() } }
+
+test "caps put modifiers in the macOS order and name special keys" {
+    let c = caps(CMD | SHIFT | CTRL | OPT, "4")
+    assert c.len() == 5 && c[0] == "⌃" && c[1] == "⌥" && c[2] == "⇧" && c[3] == "⌘" && c[4] == "4"
+    assert caps(CMD, "Return")[1] == "↩" && caps(0, "Esc")[0] == "esc" && caps(OPT, "Left")[1] == "←"
+}
+
+test "a repeated shortcut counts up; another one replaces it at once" {
+    let ks: Vec<reel.rec.Shortcut> = [sc(1.0, CMD, "Z"), sc(1.5, CMD, "Z"), sc(2.0, CMD, "Z"), sc(2.4, CMD | SHIFT, "Z"), sc(9.0, CMD, "S")]
+    let c = build(ks)
+    assert c.len() == 3
+    assert c[0].count == 3 && c[0].start == 1.0 && c[0].end == 2.4
+    assert c[1].caps.len() == 3 && c[1].end == 2.4 + SHOW
+    // The swap has no fade; the end of a lone one fades out.
+    assert spec_at(c, 2.41) == (1.0, 1.0)
+    let (i, show) = spec_at(c, 1.04)
+    assert i == 0.0 && show > 0.4 && show < 0.6
+    assert spec_at(c, 5.0).0 == -1.0 && spec_at(c, 9.5).0 == 2.0
+    let (_, late) = spec_at(c, 9.0 + SHOW - 0.1)
+    assert late > 0.4 && late < 0.6
+    // A slow repeat is a new cue.
+    assert build([sc(1.0, CMD, "C"), sc(3.0, CMD, "C")]).len() == 2
+}
+
+test "the style scales with the canvas and hides when off" {
+    let c = build([sc(1.0, CMD, "K")])
+    let st = style(Look {}, c, 1920, 1080) ?? Style { cues: [], size: 0.0, pos: 0, margin: 0.0 }
+    assert st.size == 37.0 && st.cues[0].caps.len() == 2 && st.margin == 65.0
+    assert style(Look { show: false }, c, 1920, 1080) is .None
+    assert style(Look {}, [], 1920, 1080) is .None
+}

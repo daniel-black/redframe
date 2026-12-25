@@ -141,6 +141,11 @@ pub enum Msg {
     SetAutoCopy { on: bool }
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
+    SetRecordKeys { on: bool }
+    /// The editor's keyboard shortcuts.
+    KeysShow { on: bool }
+    KeysSize { v: f64 }
+    KeysPos { i: u64 }
     SetShotCursor { on: bool }
     ChooseExportDir
     ResetExportDir
@@ -316,6 +321,8 @@ pub struct State {
     /// Record the presenter's camera (Home's Camera switch), whether it is allowed, the cameras
     /// connected, and what the live bubble last showed ("" when hidden).
     pub camera: bool = false
+    /// Input Monitoring is allowed (for Settings' note; checked when Settings opens).
+    pub keys_ok: bool = true
     pub camera_ok: bool = false
     pub cameras: Vec<reel.webcam.Camera> = []
     pub bubble_key: str = ""
@@ -950,6 +957,7 @@ priv fn full_style(d: reel.store.Doc) -> str {
     let (w, h) = reel.project.canvas_size(d.project.look, sw, sh, 0)
     let st = reel.project.render_style(d.project, m, d.dir, w, h)
     st.captions = reel.captions.style(d.project.captions, reel.captions.build(d.rec.words, d.project.captions.fixes), w, h)
+    st.keys = reel.keys.style(d.project.keys, reel.keys.build(d.rec.shortcuts), w, h)
     std.json.encode(st)
 }
 
@@ -1270,6 +1278,8 @@ priv struct RecConfig {
     source_name: str
     /// The camera to record ("" for none).
     camera: str
+    /// Log keyboard shortcuts.
+    keys: bool
 }
 
 priv fn begin_record(mut s: State) needs { reel.native.Native } {
@@ -1336,6 +1346,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
         hide_desktop: s.settings.hide_desktop
         source_name
         camera: reel.webcam.record_id(s)
+        keys: s.settings.record_keys && reel.native.Native.keys_access(0) == 2
     }
     let started = reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
     if !started {
@@ -2112,6 +2123,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             stop_record(mut s, false)
         } else if arg == "settings" {
             s.settings_open = true
+            s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
             s.login = reel.native.Native.login_item(9)
             s.settings_note = ""
             reel.native.Native.activate()
@@ -2310,6 +2322,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let fps: u64 = if gif { p.output.gif_fps } else { p.output.fps }
     let style = reel.project.render_style(p, meta, s.doc.dir, w, h)
     style.captions = reel.captions.style(p.captions, s.model.cues, w, h)
+    style.keys = reel.keys.style(p.keys, s.model.key_cues, w, h)
     let frames = s.model.frames(p, s.doc.rec, fps)
     if frames.len() == 0 {
         s.export = .Failed
@@ -2370,6 +2383,7 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     pp.marks = []
     let pst = reel.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h)
     pst.captions = reel.captions.style(pp.captions, s.model.cues, w, h)
+    pst.keys = reel.keys.style(pp.keys, s.model.key_cues, w, h)
     let style = std.json.encode(pst)
     if !(style == s.style_key) {
         if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
@@ -2850,6 +2864,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .OpenSettings => {
             s.settings_open = true
+            s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
             s.login = reel.native.Native.login_item(9)
             s.settings_note = ""
             reel.native.Native.activate()
@@ -2876,6 +2891,15 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.settings.hide_desktop = on
             save_settings(mut s)
         }
+        .SetRecordKeys { on } => {
+            s.settings.record_keys = on
+            // Turning it on asks for Input Monitoring (the system prompt shows the first time).
+            s.keys_ok = !on || reel.native.Native.keys_access(1) == 2
+            save_settings(mut s)
+        }
+        .KeysShow { on } => { begin_edit(mut s, 0); s.doc.project.keys.show = on; changed(mut s) }
+        .KeysSize { v } => { begin_edit(mut s, 26); s.doc.project.keys.size = reel.math.clamp(v, 0.02, 0.06); changed(mut s) }
+        .KeysPos { i } => { begin_edit(mut s, 0); s.doc.project.keys.pos = std.num.min<u64>(i, 1); changed(mut s) }
         .SetShotCursor { on } => {
             s.settings.shot_cursor = on
             save_settings(mut s)

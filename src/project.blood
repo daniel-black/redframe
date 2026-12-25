@@ -168,6 +168,8 @@ pub struct Project {
     pub face: reel.face.Look = reel.face.Look {}
     /// The captions' look and the user's fixes to them.
     pub captions: reel.captions.Look = reel.captions.Look {}
+    /// The keyboard shortcuts' look.
+    pub keys: reel.keys.Look = reel.keys.Look {}
     pub output: Output = Output {}
     pub system_volume: f64 = 1.0
     pub mic_volume: f64 = 1.0
@@ -370,6 +372,8 @@ pub struct RenderStyle {
     pub face: Option<reel.face.Style> = .None
     /// The captions, when there are any and they are shown (set by the caller, who has the cues).
     pub captions: Option<reel.captions.Style> = .None
+    /// The keyboard shortcuts, when the recording has any and they are shown (set by the caller).
+    pub keys: Option<reel.keys.Style> = .None
 }
 
 /// How the background is painted: the renderer's kind, its colors and angle, an image path and a

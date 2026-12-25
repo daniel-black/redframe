@@ -47,16 +47,50 @@ pub fn button_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Kind, 
 }
 
 /// A square button showing an SF Symbol. `on` draws it highlighted.
-pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, on: bool, disabled: bool, move msg: Msg) {
-    let ink = if disabled { reel.theme.TEXT3 } else if on { 0xFFFFFF } else { reel.theme.TEXT2 }
-    let st = v.style(ui.Style {
+priv fn icon_ink(on: bool, disabled: bool) -> u32 { if disabled { reel.theme.TEXT3 } else if on { 0xFFFFFF } else { reel.theme.TEXT2 } }
+
+priv fn icon_style(on: bool, disabled: bool) -> ui.Style {
+    ui.Style {
         radius: 7.0
         bg: if on { .Some(reel.theme.c(reel.theme.ACCENT)) } else { .None }
         hover_bg: if disabled { .None } else if on { .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) } else { .Some(reel.theme.c(reel.theme.CONTROL)) }
         pressed_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL_HOVER)) }
-        color: .Some(reel.theme.c(ink))
+        color: .Some(reel.theme.c(icon_ink(on, disabled)))
         hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
-    })
+    }
+}
+
+/// The Highlight tool's button: lines of text with a faint band over the middle one, which
+/// shows what the tool does (a marker pen symbol read as a drawing tool). Sized like
+/// `icon_button`.
+pub fn highlight_button<Msg>(mut v: ui.View<Msg>, key: str, size: f32, on: bool, move msg: Msg) {
+    let st = v.style(icon_style(on, false))
+    // The text lines take the button's ink, and its hover ink with it.
+    let ink = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(icon_ink(on, false))), hover_bg: .Some(reel.theme.c(reel.theme.TEXT)), inherit_hover: true })
+    // The highlight band is the ink, faint: one color, like the other tool icons.
+    let band = v.style(ui.Style { radius: 1.5, bg: .Some(reel.theme.ca(icon_ink(on, false), 0.34)), hover_bg: .Some(reel.theme.ca(reel.theme.TEXT, 0.34)), inherit_hover: true })
+    let g = v.open_stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center })
+        v.on_click(move msg)
+        v.describe(0u8, "Highlight")
+        v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            // Three lines of text, left-aligned like a paragraph; the middle one is highlighted.
+            v.col("g", ui.Box { w: .Fixed(18.0), h: .Fixed(14.0), gap: 2.0, align: .Start }) { mut v =>
+                v.row("l1", ui.Box { w: .Fill, h: .Fixed(2.0), pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("r", ui.Box { w: .Fixed(16.0), h: .Fill, style: ink })
+                }
+                v.row("hl", ui.Box { w: .Fixed(16.0), h: .Fixed(6.0), style: band, align: .Center, pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("r", ui.Box { w: .Fixed(13.0), h: .Fixed(2.0), style: ink })
+                }
+                v.row("l3", ui.Box { w: .Fill, h: .Fixed(2.0), pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("r", ui.Box { w: .Fixed(9.0), h: .Fill, style: ink })
+                }
+            }
+        }
+    v.end(move g)
+}
+
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, on: bool, disabled: bool, move msg: Msg) {
+    let st = v.style(icon_style(on, disabled))
     let cg1 = v.open_stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center })
         if !disabled { v.on_click(move msg) }
         v.describe(if disabled { ui.DISABLED } else { 0u8 }, spoken_name(symbol))

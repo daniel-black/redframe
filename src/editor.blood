@@ -347,7 +347,7 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     v.row("h", ui.Box { w: .Fill, align: .Start, gap: 12.0 }) { mut v =>
                         let ok = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.GOOD)) })
                         v.col("i", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: ok, align: .Center, justify: .Center }) { mut v =>
-                            v.system_symbol("i", "checkmark.circle.fill", 24.0, 20.0, 1, .StyleInk)
+                            v.system_symbol("i", "checkmark.circle.fill", 24.0, 20.0, 1, .Color { color: reel.theme.c(reel.theme.GOOD) })
                         }
                         v.col("txt", ui.Box { w: .Fill, gap: 4.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                             let tt = v.style(ui.Style { font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Left), color: .Some(reel.theme.c(reel.theme.TEXT)) })
@@ -357,10 +357,13 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                             let shown = if s.export_bytes > 0 { "$name  ·  ${reel.project.size_label(s.export_bytes)}" } else { name }
                             v.text_box("p", shown, .Fill, .Hug, nt)
                         }
+                        // Closing is a corner ×, as well as Esc: no Done button.
+                        reel.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .DismissExport)
                     }
-                    v.row("b", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>
-                        reel.widgets.button(mut v, "close", "Done", .Ghost, .DismissExport)
-                        reel.widgets.button(mut v, "reveal", "Show in Finder", .Plain, .RevealExport)
+                    // The file's place is a quiet link; Copy and Open are the actions.
+                    v.row("b", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                        reel.widgets.tool_button(mut v, "reveal", "folder", "Show in Finder", false, .RevealExport)
+                        v.spacer("s", .Fill, .Fixed(1.0))
                         reel.widgets.button(mut v, "copy", "Copy", .Plain, .CopyExport)
                         reel.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
                     }

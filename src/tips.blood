@@ -47,7 +47,7 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     for i in 0..n {
         let meta = reel.home.actions_id(s, i)
         if s.library[i].still { out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid }) }
-        out.push(Tip { id: meta.child("rn"), text: "Rename (or double-click the name)", clip: grid })
+        out.push(Tip { id: meta.child("rn"), text: if s.settings.library_list { "Rename" } else { "Rename (or double-click the name)" }, clip: grid })
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
         out.push(Tip { id: meta.child("tr"), text: "Move to Trash", clip: grid })
     }
@@ -145,7 +145,7 @@ priv fn look_tips(s: reel.app.State, mut out: Vec<Tip>) {
     }
     out.push(Tip { id: bg.child("sw").child("custom"), text: "Your own color or image", clip: body })
     for i in reel.palette.SHOWN {
-        out.push(Tip { id: bg.child("mt").child("m$i"), text: "${reel.palette.NAMES[i]}, in colors from your $what", clip: body })
+        out.push(Tip { id: bg.child("mt").child("m$i"), text: "${reel.palette.NAMES[i]}, in colors from your screenshot", clip: body })
     }
     if s.bg_more {
         for i in reel.project.MORE_BACKGROUNDS {

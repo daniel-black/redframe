@@ -608,12 +608,15 @@ priv fn item_meta(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, renam
                 } else {
                     v.text_box("a", title, .Fill, .Fixed(16.0), t)
                 }
-                // A double-click on the title renames; a single click on it does nothing, so
-                // the first click of a double-click does not open the item.
-                v.on_input { move e => match e.kind {
-                    .Down { button: .Left, clicks } => if clicks >= 2 { .Send(.RenameItem { i }) } else { .Take }
-                    _ => .Pass
-                } }
+                // On a card, a double-click on the title renames; a single click on it does
+                // nothing, so the first click of a double-click does not open the item. A list
+                // row is mostly title, so there a click anywhere opens (the pencil renames).
+                if !list {
+                    v.on_input { move e => match e.kind {
+                        .Down { button: .Left, clicks } => if clicks >= 2 { .Send(.RenameItem { i }) } else { .Take }
+                        _ => .Pass
+                    } }
+                }
             }
             let d = v.style(ui.Style { font: reel.theme.font(10.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             let when = if it.created.len() > 0 { reel.library.friendly(it.created, s.today) } else { it.name.clone() }

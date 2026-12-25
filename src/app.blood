@@ -1517,13 +1517,13 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
 
 priv fn d_damaged(s: State) -> bool { s.doc.damaged }
 
-/// The open document's main colors: from the screenshot, or the movie frame where the trim starts.
+/// A screenshot's main colors, for the backgrounds made from them. A video has none: one frame
+/// rarely stands for the whole video.
 priv fn picture_colors(s: State) -> Vec<reel.palette.Swatch> needs { reel.native.Native } {
-    let still = s.is_still()
-    let path = if still { still_png(s.doc.dir) } else { std.path.join(s.doc.dir, "screen.mov") }
+    if !s.is_still() { return [] }
     let out: Vec<f64> = []
     for _ in 0..16u64 { out.push(0.0) }
-    let n = reel.native.Native.image_palette(bytes(path), if still { 0.0 } else { s.doc.project.edits.trim_start }, mut out)
+    let n = reel.native.Native.image_palette(bytes(still_png(s.doc.dir)), 0.0, mut out)
     let pal: Vec<reel.palette.Swatch> = []
     for i in 0..std.num.min<u64>(n, 8) { pal.push(reel.palette.Swatch { color: out[i * 2].to_u64().to_u32(), share: out[i * 2 + 1] }) }
     pal

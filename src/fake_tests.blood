@@ -2108,6 +2108,12 @@ test "matched backgrounds come from the picture's colors and keep them in the pr
         let s = reel.app.State {}
         s.open_doc("/lib/s")
         assert called("image_palette") && s.pic_colors.len() == 3
+        // A video has no picture colors (one frame rarely stands for the whole video).
+        make_rec("/lib/v")
+        let sv = reel.app.State {}
+        FakeCtrl.clear_calls()
+        sv.open_doc("/lib/v")
+        assert sv.has_doc && sv.pic_colors.len() == 0 && !called("image_palette")
         send(mut s, .Matched { i: 0 })
         let l = s.doc.project.look
         assert l.custom == .Matched && !l.none && l.matched == 0 && l.matched_colors.len() == 4

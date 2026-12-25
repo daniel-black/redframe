@@ -29,7 +29,7 @@ thin Objective-C layer for the macOS media APIs.
 - Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
 - Trim, cut, and speed up slow stretches (or let Bloodshot find the quiet parts).
 - Frame the video on a background with padding, rounded corners and a shadow: a preset (more
-  behind Show more), colors from the picture, a blur of the content itself, or your own
+  behind Show more), colors from a screenshot, a blur of the content itself, or your own
   color or image. Add a texture (grain, dots, grid or lines). Pick a canvas shape (16:9, 4:3,
   1:1, 9:16).
 - A live mic level meter shows on Home and in the recording controls; the timeline clip shows the

@@ -477,7 +477,7 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         let cap = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)), pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } })
         // Backgrounds made from the picture's own colors.
         if s.pic_colors.len() > 0 {
-            v.text_box("mtl", if s.is_still() { "From your screenshot" } else { "From your video" }, .Fill, .Hug, cap)
+            v.text_box("mtl", "From your screenshot", .Fill, .Hug, cap)
             let mcols: Vec<ui.GridTrack> = []
             for _ in 0..SWATCH_COLS { mcols.push(.Fixed(reel.widgets.SWATCH)) }
             v.grid("mt", ui.Box { w: .Fill, gap: SWATCH_GAP }, mcols) { mut v =>
@@ -490,15 +490,13 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 }
             }
         }
-        // Show more: the extra presets open below it.
-        let more = v.style(ui.Style {
-            radius: 6.0, font: reel.theme.font(11.5)
-            bg: .Some(ui.Color.clear()), hover_bg: .Some(reel.theme.ca(0xFFFFFF, 0.05)), pressed_bg: .Some(reel.theme.ca(0xFFFFFF, 0.08))
-            color: .Some(reel.theme.c(reel.theme.TEXT3)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
-        })
-        let gm = v.open_row("more", ui.Box { w: .Fill, h: .Fixed(26.0), style: more, align: .Center, gap: 5.0, pad: ui.Insets.xy(0.0, 0.0) })
+        // Show more: a quiet text button, lined up with the swatches; the extra presets open below.
+        let hot = v.hover_within(v.scope_id().child("more"))
+        let ink = reel.theme.c(if hot { reel.theme.TEXT } else { reel.theme.TEXT2 })
+        let label = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(ink) })
+        let gm = v.open_row("more", ui.Box { w: .Hug, h: .Fixed(22.0), align: .Center, gap: 4.0, style: v.style(ui.Style { color: .Some(ink) }) })
             v.on_click(.BackgroundMore)
-            v.text("t", if s.bg_more { "Show less" } else { "Show more" }, more)
+            v.text("t", if s.bg_more { "Show less" } else { "Show more" }, label)
             v.system_symbol("c", if s.bg_more { "chevron.up" } else { "chevron.down" }, 10.0, 8.0, 1, .StyleInk)
         v.end(move gm)
         if s.bg_more {

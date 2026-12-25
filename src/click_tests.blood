@@ -1280,9 +1280,9 @@ test "the matched row and the extra presets line up with the preset grid; textur
     assert has(w, bg.child("mt").child("m$first")) && has(w, bg.child("mt").child("m$last4")) && !has(w, bg.child("extra")) && !has(w, bg.child("namerow"))
     assert rect_of(w, bg.child("mt").child("m$first")).x == rect_of(w, bg.child("sw").child("none")).x
     assert rect_of(w, bg.child("mt").child("m$last4")).x == rect_of(w, bg.child("sw").child("b2")).x
-    // Show more spans the panel, under the matched row.
+    // Show more sits under the matched row, lined up with the swatches.
     let mr = rect_of(w, bg.child("more"))
-    assert mr.y > rect_of(w, bg.child("mt")).y && mr.w == rect_of(w, bg.child("sw")).w
+    assert mr.y > rect_of(w, bg.child("mt")).y && mr.x == rect_of(w, bg.child("sw")).x && mr.w < 100.0
     assert has(w, look_body().child("tex").child("seg")) && !has(w, look_body().child("tex").child("amt"))
     s.bg_more = true
     s.doc.project.look.texture = reel.project.TEX_GRAIN
@@ -1311,4 +1311,27 @@ test "background swatches name themselves in tooltips" {
 priv fn tip_named(tips: [reel.tips.Tip], text: str) -> bool {
     for t in tips { if t.text == text { return true } }
     false
+}
+
+test "a click anywhere on a list row opens it, even on the title" {
+    let s = dated_library()
+    s.settings.library_list = true
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    for k in 0..3u64 {
+        let i: u64 = 2
+        let row = rect_of(w, reel.home.card_id(s, i))
+        let t = rect_of(w, reel.home.card_id(s, i).child("meta").child("txt").child("a"))
+        // The title, the date line, and the empty space at the row's right.
+        let (x, y) = if k == 0 { (t.x + 10.0, t.y + t.h * 0.5) } else if k == 1 { (t.x + 10.0, t.y + t.h + 8.0) } else { (row.x + row.w - 140.0, row.y + row.h * 0.5) }
+        s.notice = ""
+        w.input_with(mut s, ui.Input.Move { x, y }, draw, search_on)
+        w.input_with(mut s, ui.Input.Down { x, y }, draw, search_on)
+        w.input_with(mut s, ui.Input.Up { x, y }, draw, search_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.notice == "open 2"
+    }
 }

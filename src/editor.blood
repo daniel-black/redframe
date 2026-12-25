@@ -24,11 +24,7 @@ priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.spacer("s5", .Fixed(6.0), .Fixed(1.0))
             v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 for t in reel.markup.TOOLS {
-                    if t == reel.markup.HIGHLIGHT {
-                        reel.widgets.highlight_button(mut v, "t$t", 28.0, s.tool == t, .MarkTool { tool: t })
-                    } else {
-                        reel.widgets.icon_button(mut v, "t$t", reel.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
-                    }
+                    reel.widgets.icon_button(mut v, "t$t", reel.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
                 }
             }
         }

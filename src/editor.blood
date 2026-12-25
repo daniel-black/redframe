@@ -257,8 +257,6 @@ priv fn zoom_control(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 priv fn zoom_pill(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets { left: 3.0, top: 2.0, right: 8.0, bottom: 2.0 } })
     v.row("zoom", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: pill }) { mut v =>
-        // While zoomed in, a tiny map of the whole picture leads the pill.
-        if s.pv_zoom > 1.0 && s.minimap_bound { minimap(s, mut v) }
         let fitted = s.pv_zoom <= 1.0
         let fit = v.style(ui.Style {
             radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_MEDIUM), bg: .Some(ui.Color.clear())
@@ -272,47 +270,6 @@ priv fn zoom_pill(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         reel.widgets.slider(mut v, "sl", pos, 0.0, 1.0, 110.0, { x => .PreviewZoomTo { z: std.f64.exp(x * lm) } })
         let label = "${std.f64.round(s.pv_zoom * 10.0) / 10.0}×"
         v.text_box("pct", label, .Fixed(34.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT2)) }))
-    }
-}
-
-/// While zoomed in: the whole picture, small, with the part in view outlined. A click or drag on
-/// it moves the view there.
-priv fn minimap(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let (mw, mh) = s.minimap_size()
-    let vs = (1.0 / s.pv_zoom).to_f32()
-    let frame = v.style(ui.Style { radius: 4.0, clip_children: true, bg: .Some(reel.theme.c(0x0A0808)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.16)) })
-    // Outside the view is a little darker, so the outlined part stands out.
-    let shade = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.35)) })
-    let box = v.style(ui.Style { border_w: 1.0, border: .Some(reel.theme.c(0xFFFFFF)), radius: 1.5 })
-    let x = s.pv_x.to_f32() * mw
-    let y = s.pv_y.to_f32() * mh
-    let bw = vs * mw
-    let bh = vs * mh
-    v.stack("mini", ui.Box { w: .Fixed(mw), h: .Fixed(mh), style: frame }) { mut v =>
-        let slot = ui.ExternalSlot.new(reel.app.MINIMAP_SLOT) ?? ui.ExternalSlot { raw: reel.app.MINIMAP_SLOT }
-        v.image("img", ui.Size { w: mw, h: mh }, ui.ImageId.external(slot))
-        // The shade: above, below, left and right of the view.
-        v.col("sh", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.rect("t", ui.Box { w: .Fill, h: .Fixed(y), style: shade })
-            v.row("m", ui.Box { w: .Fill, h: .Fixed(bh) }) { mut v =>
-                v.rect("l", ui.Box { w: .Fixed(x), h: .Fill, style: shade })
-                v.spacer("v", .Fixed(bw), .Fixed(1.0))
-                v.rect("r", ui.Box { w: .Fill, h: .Fill, style: shade })
-            }
-            v.rect("b", ui.Box { w: .Fill, h: .Fill, style: shade })
-        }
-        v.col("vw", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.spacer("t", .Fixed(1.0), .Fixed(y))
-            v.row("r", ui.Box { w: .Fill, h: .Fixed(bh) }) { mut v =>
-                v.spacer("l", .Fixed(x), .Fixed(1.0))
-                v.rect("box", ui.Box { w: .Fixed(bw), h: .Fixed(bh), style: box })
-            }
-        }
-        v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
-        v.on_drag { ev =>
-            if ev.kind is .Cancel || ev.rect.w <= 0.0 || ev.rect.h <= 0.0 { return .None }
-            .Some(.PreviewCenter { x: ((ev.x - ev.rect.x) / ev.rect.w).to_f64(), y: ((ev.y - ev.rect.y) / ev.rect.h).to_f64() })
-        }
     }
 }
 

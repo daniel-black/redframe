@@ -1267,51 +1267,48 @@ test "export: upscaled sizes get a heading badge and tooltips, not a loose note"
     assert rect_of(w2, res.child("h")).h == h0
 }
 
-test "the zoom minimap shows only while zoomed in, with the view outlined where it is" {
-    let s = still_state()
-    let sh = ui.FakeShell {}
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1320.0, 840.0)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let mini = ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom").child("mini")
-    assert !has(w, mini)
-    s.pv_zoom = 4.0
-    s.pv_x = 0.5
-    s.pv_y = 0.25
-    s.minimap_bound = true
-    let w2 = ui.Scene.open<reel.app.Msg>(4096u64, 1320.0, 840.0)
-    let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let m = rect_of(w2, mini)
-    let b = rect_of(w2, mini.child("vw").child("r").child("box"))
-    let (mw, mh) = s.minimap_size()
-    assert m.w == mw && m.h == mh
-    assert (b.x - (m.x + 0.5 * mw)).abs() < 0.5 && (b.y - (m.y + 0.25 * mh)).abs() < 0.5 && (b.w - mw / 4.0).abs() < 0.5
-    // It leads the zoom pill, inside it, before Fit.
-    let pill = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom"))
-    let fit = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom").child("fit"))
-    assert m.x >= pill.x && m.y >= pill.y && m.y + m.h <= pill.y + pill.h && m.x + m.w < fit.x
-}
-
-test "the matched row and the More presets line up with the preset grid; texture controls follow the choice" {
+test "the matched row and the extra presets line up with the preset grid; texture controls follow the choice" {
     let s = still_state()
     s.pic_colors = [reel.palette.Swatch { color: 0x3060C0, share: 0.6 }]
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let bg = look_body().child("bg")
-    assert has(w, bg.child("mt").child("m0")) && has(w, bg.child("mt").child("m6")) && !has(w, bg.child("more"))
-    assert rect_of(w, bg.child("mt").child("m0")).x == rect_of(w, bg.child("sw").child("none")).x
-    assert rect_of(w, bg.child("mt").child("m6")).x == rect_of(w, bg.child("sw").child("b5")).x
+    // Four matched swatches, from the first column; no label line under the grid.
+    let first = reel.palette.SHOWN[0]
+    let last4 = reel.palette.SHOWN[3]
+    assert has(w, bg.child("mt").child("m$first")) && has(w, bg.child("mt").child("m$last4")) && !has(w, bg.child("extra")) && !has(w, bg.child("namerow"))
+    assert rect_of(w, bg.child("mt").child("m$first")).x == rect_of(w, bg.child("sw").child("none")).x
+    assert rect_of(w, bg.child("mt").child("m$last4")).x == rect_of(w, bg.child("sw").child("b2")).x
+    // Show more spans the panel, under the matched row.
+    let mr = rect_of(w, bg.child("more"))
+    assert mr.y > rect_of(w, bg.child("mt")).y && mr.w == rect_of(w, bg.child("sw")).w
     assert has(w, look_body().child("tex").child("seg")) && !has(w, look_body().child("tex").child("amt"))
     s.bg_more = true
     s.doc.project.look.texture = reel.project.TEX_GRAIN
     let w2 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let last = reel.project.MORE_BACKGROUNDS[reel.project.MORE_BACKGROUNDS.len() - 1]
-    assert has(w2, bg.child("more").child("b$last"))
+    assert has(w2, bg.child("extra").child("b$last"))
+    assert rect_of(w2, bg.child("extra")).y > rect_of(w2, bg.child("more")).y
     assert has(w2, look_body().child("tex").child("amt")) && !has(w2, look_body().child("tex").child("size"))
     // No background: no texture section.
     s.doc.project.look.none = true
     let w3 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w3.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w3, look_body().child("tex"))
+}
+
+test "background swatches name themselves in tooltips" {
+    let s = still_state()
+    s.pic_colors = [reel.palette.Swatch { color: 0x3060C0, share: 0.6 }]
+    let tips = reel.tips.editor(s)
+    assert tip_named(tips, "Dusk") && tip_named(tips, "Your own color or image") && tip_named(tips, "Soft, in colors from your screenshot")
+    assert tip_named(tips, "Blur: the screenshot itself, blurred")
+    assert !tip_named(tips, "Aurora")
+}
+
+priv fn tip_named(tips: [reel.tips.Tip], text: str) -> bool {
+    for t in tips { if t.text == text { return true } }
+    false
 }

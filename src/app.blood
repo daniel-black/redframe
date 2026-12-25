@@ -184,8 +184,6 @@ pub enum Msg {
     PreviewZoom { factor: f64, at_x: f64, at_y: f64 }
     /// The preview zoom slider: zoom to `z` around the middle of the view.
     PreviewZoomTo { z: f64 }
-    /// The minimap: center the view on (x, y), fractions of the canvas.
-    PreviewCenter { x: f64, y: f64 }
     PreviewFit
     PreviewPan { dx: f64, dy: f64 }
     CopyStill
@@ -505,13 +503,10 @@ pub struct State {
     /// Frames to keep rendering after a change (seeks decode asynchronously).
     pub hot: u64 = 0
     pub preview_bound: bool = false
-    /// The zoom minimap has an image, and when it was last drawn (it is drawn less often while playing).
-    pub minimap_bound: bool = false
     /// The open document's main colors, for the matched backgrounds.
     pub pic_colors: Vec<reel.palette.Swatch> = []
     /// The inspector shows the extra background presets.
     pub bg_more: bool = false
-    pub minimap_at: f64 = 0.0
     pub style_key: str = ""
     pub timeline_key: str = ""
     /// The marks last sent to the preview (JSON).
@@ -2484,29 +2479,6 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
 }
 
 /// Renders the preview frame for the playhead. Returns the pixel buffer, or 0.
-/// The external image slot for the zoom minimap, in the editor window.
-pub const MINIMAP_SLOT: u32 = 3u32
-
-/// The zoom minimap's size in points: the canvas's shape, as tall as the zoom pill's buttons
-/// (24) and at most 48 wide.
-pub fn State.minimap_size(s: State) -> (f32, f32) {
-    let a = reel.math.max(s.canvas_aspect(), 0.1).to_f32()
-    let h: f32 = 24.0
-    let w = h * a
-    if w > 48.0 { (48.0, std.f32.round(48.0 / a)) } else { (std.f32.round(reel.math.max(w.to_f64(), 12.0).to_f32()), h) }
-}
-
-/// Draws the minimap image when the preview is zoomed in: after each frame, or 4 times a second
-/// while playing. Returns the pixel buffer to show (0 for none).
-pub fn State.render_minimap(mut s: State) -> u64 needs { reel.native.Native } {
-    if s.pv_zoom <= 1.0 { return 0 }
-    let t = now()
-    if s.playing && t - s.minimap_at < 0.25 { return 0 }
-    s.minimap_at = t
-    let (w, h) = s.minimap_size()
-    reel.native.Native.preview_minimap(std.f32.round(w * 2.0).to_u64(), std.f32.round(h * 2.0).to_u64())
-}
-
 pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { reel.native.Native } {
     if s.is_still() {
         // A still: no camera move, no cursor track, no ripples.
@@ -2783,13 +2755,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .PreviewFit => {
             if s.pv_zoom == 1.0 { return }
             s.pv_zoom = 1.0
-            clamp_pv(mut s)
-        }
-        .PreviewCenter { x, y } => {
-            if !s.can_zoom() || s.pv_zoom <= 1.0 { return }
-            let vs = 1.0 / s.pv_zoom
-            s.pv_x = reel.math.clamp01(x) - vs / 2.0
-            s.pv_y = reel.math.clamp01(y) - vs / 2.0
             clamp_pv(mut s)
         }
         .PreviewPan { dx, dy } => {

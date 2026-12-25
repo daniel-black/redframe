@@ -67,6 +67,7 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
         }
     }
     out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
+    if s.tab == reel.app.TAB_LOOK && s.has_doc { look_tips(s, mut out) }
     if s.tab == reel.app.TAB_CAPTIONS {
         let acts = main.child("mid").child("inspector").child("body").child("tr").child("acts")
         let lang = reel.app.caption_lang(s)
@@ -129,4 +130,26 @@ pub fn spec<Msg>(w: ui.Scene<Msg>, tips: [Tip]) -> str {
         out.push("${std.f32.round(x0)} ${std.f32.round(y0)} ${std.f32.round(x1 - x0)} ${std.f32.round(y1 - y0)}\t${t.text}\n")
     }
     out
+}
+
+/// The background swatches' names (the swatches have no labels).
+priv fn look_tips(s: reel.app.State, mut out: Vec<Tip>) {
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
+    let bg = body.child("bg")
+    let what = if s.is_still() { "screenshot" } else { "video" }
+    out.push(Tip { id: bg.child("sw").child("none"), text: "None: the $what alone, with no padding, corners or shadow", clip: body })
+    for i in reel.project.SHOWN_BACKGROUNDS {
+        let b = reel.project.BACKGROUNDS[i]
+        let text = if b.kind == reel.project.BG_BLUR { "Blur: the $what itself, blurred" } else { b.name.clone() }
+        out.push(Tip { id: bg.child("sw").child("b$i"), text, clip: body })
+    }
+    out.push(Tip { id: bg.child("sw").child("custom"), text: "Your own color or image", clip: body })
+    for i in reel.palette.SHOWN {
+        out.push(Tip { id: bg.child("mt").child("m$i"), text: "${reel.palette.NAMES[i]}, in colors from your $what", clip: body })
+    }
+    if s.bg_more {
+        for i in reel.project.MORE_BACKGROUNDS {
+            out.push(Tip { id: bg.child("extra").child("b$i"), text: reel.project.BACKGROUNDS[i].name.clone(), clip: body })
+        }
+    }
 }

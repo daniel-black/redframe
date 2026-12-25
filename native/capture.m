@@ -1351,11 +1351,74 @@ void reel_shot_hotkeys(uint64_t on) {
 static NSMutableArray<NSWindow *> *g_area_windows;
 static void area_finish(NSRect global, BOOL ok);
 
-@interface ReelAreaWindow : NSWindow
+// The pickers are non-activating panels: they take the mouse and Esc without activating
+// Bloodshot, so Home or the editor never jumps in front of what is being picked, and the app
+// that was in front keeps its place.
+@interface ReelAreaWindow : NSPanel
 @end
 @implementation ReelAreaWindow
 - (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return NO; }
 @end
+
+static ReelAreaWindow *picker_window(NSScreen *s) {
+    ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    w.opaque = NO;
+    w.backgroundColor = [NSColor clearColor];
+    w.level = NSScreenSaverWindowLevel;
+    w.ignoresMouseEvents = NO;
+    w.releasedWhenClosed = NO;
+    w.floatingPanel = YES;
+    w.hidesOnDeactivate = NO;
+    w.becomesKeyOnlyIfNeeded = NO;
+    w.worksWhenModal = YES;
+    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    return w;
+}
+
+// Shows the picker windows, the one under the pointer as the key window (it gets Esc).
+static void picker_show(NSArray<NSWindow *> *windows) {
+    NSPoint m = [NSEvent mouseLocation];
+    NSWindow *key = windows.firstObject;
+    for (NSWindow *w in windows) {
+        [w orderFrontRegardless];
+        if (NSPointInRect(m, w.frame)) key = w;
+    }
+    [key makeKeyWindow];
+    [key makeFirstResponder:key.contentView];
+}
+
+// While a picker is open, Bloodshot's own windows step aside: captures leave them out, so the
+// dimmed screen then shows exactly what the capture gets. They come back shortly after, once the
+// capture has its frame (or the recording has closed Home).
+static NSMutableArray<NSWindow *> *g_stepped_aside;
+static uint64_t g_aside_gen;
+
+static void own_windows_aside(void) {
+    if (g_stepped_aside) return;
+    g_stepped_aside = [NSMutableArray array];
+    g_aside_gen++;
+    for (NSWindow *w in NSApp.windows) {
+        if (!w.isVisible || w.alphaValue < 0.01 || [w isKindOfClass:[ReelAreaWindow class]]) continue;
+        // The menu bar item lives in a window too.
+        if ([NSStringFromClass([w class]) containsString:@"StatusBar"]) continue;
+        w.alphaValue = 0;
+        [g_stepped_aside addObject:w];
+    }
+}
+
+static void own_windows_back(void) {
+    NSArray<NSWindow *> *list = g_stepped_aside;
+    g_stepped_aside = nil;
+    uint64_t gen = g_aside_gen;
+    if (!list.count) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // A new picker opened in the meantime: it brings them back when it closes.
+        if (g_stepped_aside && g_aside_gen != gen) { [g_stepped_aside addObjectsFromArray:list]; return; }
+        for (NSWindow *w in list) w.alphaValue = 1;
+    });
+}
 
 @interface ReelAreaView : NSView
 @property(nonatomic) NSPoint start, now;
@@ -1366,6 +1429,7 @@ static void area_finish(NSRect global, BOOL ok);
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor crosshairCursor]]; }
+- (void)cursorUpdate:(NSEvent *)e { [[NSCursor crosshairCursor] set]; }
 
 - (NSRect)selection {
     return NSMakeRect(MIN(self.start.x, self.now.x), MIN(self.start.y, self.now.y),
@@ -1443,6 +1507,7 @@ static void area_finish(NSRect global, BOOL ok);
 static void area_finish(NSRect r, BOOL ok) {
     for (NSWindow *w in g_area_windows) [w orderOut:nil];
     g_area_windows = nil;
+    own_windows_back();
     if (!ok) { reel_post(@"area-cancel"); return; }
     // AppKit's origin is the bottom-left of the main screen; Bloodshot uses the top-left.
     double top = primary_height() - (r.origin.y + r.size.height);
@@ -1470,23 +1535,19 @@ uint64_t reel_screens(double *out, size_t n) {
 
 void reel_pick_area(void) {
     if (g_area_windows) return;
+    own_windows_aside();
     g_area_windows = [NSMutableArray array];
     for (NSScreen *s in [NSScreen screens]) {
-        ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
-            backing:NSBackingStoreBuffered defer:NO];
-        w.opaque = NO;
-        w.backgroundColor = [NSColor clearColor];
-        w.level = NSScreenSaverWindowLevel;
-        w.ignoresMouseEvents = NO;
-        w.releasedWhenClosed = NO;
-        w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        ReelAreaWindow *w = picker_window(s);
         ReelAreaView *v = [[ReelAreaView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        // The crosshair shows on every screen, key or not.
+        [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:v.bounds
+            options:NSTrackingCursorUpdate | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:v userInfo:nil]];
         w.contentView = v;
-        [w makeKeyAndOrderFront:nil];
-        [w makeFirstResponder:v];
         [g_area_windows addObject:w];
     }
-    [NSApp activateIgnoringOtherApps:YES];
+    picker_show(g_area_windows);
+    [[NSCursor crosshairCursor] set];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1547,6 +1608,7 @@ static void pick_finish(ReelPickWindow *w);
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
+- (void)cursorUpdate:(NSEvent *)e { [[NSCursor pointingHandCursor] set]; }
 
 // A global top-left rect, in this view's coordinates.
 - (NSRect)local:(NSRect)g {
@@ -1612,6 +1674,7 @@ static void pick_finish(ReelPickWindow *w);
 static void pick_finish(ReelPickWindow *w) {
     for (NSWindow *win in g_pick_windows) [win orderOut:nil];
     g_pick_windows = nil;
+    own_windows_back();
     g_pick_list = nil;
     g_pick_hot = nil;
     if (!w) { reel_post(@"window-pick-cancel"); return; }
@@ -1622,27 +1685,20 @@ static void pick_finish(ReelPickWindow *w) {
 void reel_pick_window(void) {
     if (g_pick_windows || g_area_windows) return;
     g_pick_list = pick_candidates();
+    own_windows_aside();
     g_pick_windows = [NSMutableArray array];
     for (NSScreen *s in [NSScreen screens]) {
-        ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
-            backing:NSBackingStoreBuffered defer:NO];
-        w.opaque = NO;
-        w.backgroundColor = [NSColor clearColor];
-        w.level = NSScreenSaverWindowLevel;
-        w.ignoresMouseEvents = NO;
+        ReelAreaWindow *w = picker_window(s);
         w.acceptsMouseMovedEvents = YES;
-        w.releasedWhenClosed = NO;
-        w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
         ReelPickView *v = [[ReelPickView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
         w.contentView = v;
         // Mouse moves reach only the key window; a tracking area on each screen's view gets them all.
         [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:v.bounds
-            options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:v userInfo:nil]];
-        [w makeKeyAndOrderFront:nil];
-        [w makeFirstResponder:v];
+            options:NSTrackingMouseMoved | NSTrackingCursorUpdate | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:v userInfo:nil]];
         [g_pick_windows addObject:w];
     }
-    [NSApp activateIgnoringOtherApps:YES];
+    picker_show(g_pick_windows);
+    [[NSCursor pointingHandCursor] set];
     NSPoint m = [NSEvent mouseLocation];
     g_pick_hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
     for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
@@ -1651,6 +1707,68 @@ void reel_pick_window(void) {
 // Closes the window picker without a pick (the shortcut pressed again).
 void reel_pick_window_cancel(void) {
     if (g_pick_windows) pick_finish(nil);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The recorded area: while an area recording runs, the rest of every screen is dimmed
+// ---------------------------------------------------------------------------------------------
+//
+// Click-through windows just above normal windows (Bloodshot's recording controls and floating
+// panels stay above them). Recordings leave out Bloodshot's windows, so the dim never shows in
+// the video.
+
+@interface ReelDimView : NSView
+@property(nonatomic) NSRect hole;  // window coordinates
+@end
+
+@implementation ReelDimView
+- (void)drawRect:(NSRect)dirty {
+    [[NSColor clearColor] set];
+    NSRectFillUsingOperation(self.bounds, NSCompositingOperationCopy);
+    NSBezierPath *dim = [NSBezierPath bezierPathWithRect:self.bounds];
+    BOOL here = NSIntersectsRect(self.hole, self.bounds);
+    if (here) {
+        [dim appendBezierPathWithRect:self.hole];
+        dim.windingRule = NSWindingRuleEvenOdd;
+    }
+    [[NSColor colorWithWhite:0 alpha:0.4] setFill];
+    [dim fill];
+    if (here) {
+        // A thin line just outside the area marks its edge.
+        NSBezierPath *edge = [NSBezierPath bezierPathWithRect:NSInsetRect(self.hole, -1, -1)];
+        edge.lineWidth = 1;
+        [[NSColor colorWithWhite:1 alpha:0.55] setStroke];
+        [edge stroke];
+    }
+}
+@end
+
+static NSMutableArray<NSWindow *> *g_dim_windows;
+
+// `on` 1 dims everything outside the area (global top-left points); 0 removes the dim.
+void reel_area_dim(uint64_t on, double x, double y, double w, double h) {
+    for (NSWindow *win in g_dim_windows) [win orderOut:nil];
+    g_dim_windows = nil;
+    if (!on || w < 1 || h < 1) return;
+    g_dim_windows = [NSMutableArray array];
+    NSRect area = NSMakeRect(x, primary_height() - y - h, w, h);
+    for (NSScreen *s in [NSScreen screens]) {
+        NSWindow *win = [[NSWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        win.opaque = NO;
+        win.backgroundColor = [NSColor clearColor];
+        win.hasShadow = NO;
+        win.ignoresMouseEvents = YES;
+        win.releasedWhenClosed = NO;
+        win.level = NSFloatingWindowLevel - 1;
+        win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
+            | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
+        ReelDimView *v = [[ReelDimView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        v.hole = NSOffsetRect(area, -s.frame.origin.x, -s.frame.origin.y);
+        win.contentView = v;
+        [win orderFrontRegardless];
+        [g_dim_windows addObject:win];
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

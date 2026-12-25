@@ -338,6 +338,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn menubar(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar ${on}") })
     }
+    fn area_dim(on: u64, x: f64, y: f64, w: f64, h: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("area_dim ${on}") })
+    }
     fn menubar_recording(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar_recording ${on}") })
     }
@@ -2051,5 +2054,35 @@ test "export options: codec and quality set the bitrate, screenshots save as JPE
         send(mut s, .Export)
         for c in FakeCtrl.calls() { if c.starts_with("still_out ") { out = c.clone() } }
         assert out.contains(".png ")
+    }
+}
+
+test "an area recording dims the rest of the screens from the countdown until it ends" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        s.phase = .PickingArea
+        s.mode = 2
+        event(mut s, "area 100 120 300 200")
+        assert s.phase == .Countdown
+        reel.app.sync_area_dim(mut s)
+        assert called("area_dim 1")
+        // Once: the next turn sends nothing new.
+        FakeCtrl.clear_calls()
+        reel.app.sync_area_dim(mut s)
+        assert !called("area_dim 1") && !called("area_dim 0")
+        s.phase = .Recording
+        reel.app.sync_area_dim(mut s)
+        assert !called("area_dim 0")
+        s.phase = .Saving
+        reel.app.sync_area_dim(mut s)
+        assert called("area_dim 0")
+        // A display recording never dims.
+        FakeCtrl.clear_calls()
+        s.mode = 0
+        s.phase = .Recording
+        reel.app.sync_area_dim(mut s)
+        assert !called("area_dim 1")
     }
 }

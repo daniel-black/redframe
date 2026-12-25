@@ -157,6 +157,8 @@ pub fn main() -> u8 {
             reel.webcam.sync_bubble(mut s, r.is_open(.Home))
             // The menu bar item turns red while recording.
             reel.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
+            // An area recording dims the rest of the screens.
+            reel.app.sync_area_dim(mut s)
             // With no Bloodshot window open, Bloodshot lives in the menu bar only (no Dock icon).
             let windowless = !r.is_open(.Home) && !r.is_open(.Editor) && !r.is_open(.Settings) && s.home_hidden && !s.has_doc && !s.settings_open
             if windowless != s.accessory {

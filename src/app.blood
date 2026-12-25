@@ -314,6 +314,8 @@ pub struct State {
     pub display: u64 = 0
     pub window: u64 = 0
     pub area: Vec<f64> = []
+    /// The area the screens are dimmed around ("" for none), so the dim changes only on a change.
+    pub dim_key: str = ""
     pub mic: bool = false
     /// Record the presenter's camera (Home's Camera switch), whether it is allowed, the cameras
     /// connected, and what the live bubble last showed ("" when hidden).
@@ -1127,6 +1129,15 @@ pub fn State.preview_project(s: State) -> reel.project.Project {
 pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }
 
 pub fn State.out_duration(s: State) -> f64 { s.model.out_duration() }
+
+/// While an area recording counts down or runs, dims the screens outside the area.
+pub fn sync_area_dim(mut s: State) needs { reel.native.Native } {
+    let on = (s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording) && s.mode == 2 && s.area.len() == 4
+    let key = if on { "${s.area[0]} ${s.area[1]} ${s.area[2]} ${s.area[3]}" } else { "" }
+    if key == s.dim_key { return }
+    s.dim_key = key.clone()
+    if on { reel.native.Native.area_dim(1, s.area[0], s.area[1], s.area[2], s.area[3]) } else { reel.native.Native.area_dim(0, 0.0, 0.0, 0.0, 0.0) }
+}
 
 pub fn State.recording(s: State) -> bool {
     s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording || s.phase == .Saving

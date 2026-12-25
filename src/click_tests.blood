@@ -284,7 +284,8 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let body = main.child("mid").child("inspector").child("body")
-    assert has(w, body.child("go")) && has(w, body.child("copy")) && has(w, body.child("name").child("f"))
+    // Copy lives in the toolbar (and ⌘C), not again in the Export tab.
+    assert has(w, body.child("go")) && !has(w, body.child("copy")) && has(w, body.child("name").child("f"))
 }
 
 test "the video editor offers Save Frame" {

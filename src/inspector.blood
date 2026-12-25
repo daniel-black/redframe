@@ -644,7 +644,6 @@ priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         text(mut v, "b", "Full resolution  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
     reel.widgets.button_sized(mut v, "go", if jpeg { "Export JPEG" } else { "Export PNG" }, .Primary, .Fill, 38.0, 13.5, .Export)
-    reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
 }
 
 /// Smaller, Balanced or Best: the video bitrate, or a screenshot's JPEG quality.

@@ -665,17 +665,35 @@ priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 /// The Export tab for a screenshot: a file name, the size, PNG export and copy.
 priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    file_name_section(s, mut v, "png")
+    let o = s.doc.project.output
+    let jpeg = o.image == 1
+    let gf = reel.widgets.section_open(mut v, "fmt", "FORMAT")
+        let labels: Vec<str> = ["PNG", "JPEG"]
+        reel.widgets.segments(mut v, "seg", labels, if jpeg { 1 } else { 0 }, INNER_W, { i => .ImageFormat { i } })
+        let hint = if jpeg { "Smaller files. Text edges get a little soft, and see-through parts turn white." } else { "Sharp text and see-through parts. Best for UI and documents." }
+        text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+    v.end(move gf)
+    if jpeg { quality_section(o, mut v) }
+    file_name_section(s, mut v, if jpeg { "jpg" } else { "png" })
     let m = s.doc.rec.meta
     let (sw, sh) = s.doc.project.src_size(m)
     let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
-        text(mut v, "a", "$w × $h  ·  PNG", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
+        text(mut v, "a", "$w × $h  ·  ${if jpeg { "JPEG" } else { "PNG" }}", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
         let what = if s.doc.project.look.fixed_size() is .Some(_) { "Canvas size from Look" } else { "Full resolution" }
         text(mut v, "b", "$what  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
-    reel.widgets.button_sized(mut v, "go", "Export PNG", .Primary, .Fill, 38.0, 13.5, .Export)
+    reel.widgets.button_sized(mut v, "go", if jpeg { "Export JPEG" } else { "Export PNG" }, .Primary, .Fill, 38.0, 13.5, .Export)
     reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
+}
+
+/// Smaller, Balanced or Best: the video bitrate, or a screenshot's JPEG quality.
+priv fn quality_section(o: reel.project.Output, mut v: ui.View<reel.app.Msg>) {
+    let g = reel.widgets.section_open(mut v, "q", "QUALITY")
+        let labels: Vec<str> = []
+        for l in reel.project.QUALITY_LABELS { labels.push(l.clone()) }
+        reel.widgets.segments(mut v, "seg", labels, std.num.min<u64>(o.quality, 2), INNER_W, { i => .Quality { i } })
+    v.end(move g)
 }
 
 /// The optional export file name field, with a hint about the name it saves as.
@@ -728,7 +746,23 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             } else {
                 let labels: Vec<str> = []
                 for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
-                reel.widgets.segments(mut v, "seg", labels, o.height, INNER_W, { i => .Height { i } })
+                // Sizes above the recording's own add pixels, not detail: they read fainter.
+                let rm = s.doc.rec.meta
+                let up: Vec<bool> = []
+                let names: Vec<str> = []
+                for i in 0..reel.project.HEIGHTS.len() {
+                    let u = reel.project.upscaled(s.doc.project.look, rm.width, rm.height, i)
+                    up.push(u)
+                    if u { names.push(reel.project.HEIGHT_LABELS[i].clone()) }
+                }
+                reel.widgets.segments_dim(mut v, "seg", labels, up, o.height, INNER_W, { i => .Height { i } })
+                if names.len() > 0 {
+                    let picked = up[std.num.min<u64>(o.height, 4)]
+                    let list = names[0].clone()
+                    for k in 1..names.len() { list.push(" and "); list.push(names[k]) }
+                    let note = if picked { "${reel.project.HEIGHT_LABELS[std.num.min<u64>(o.height, 4)]} is larger than the recording. It adds no detail, only file size." } else { "$list ${if names.len() == 1 { "is" } else { "are" }} larger than the recording and add no detail." }
+                    text(mut v, "up", note, 11.0, ui.FACE_REGULAR, if picked { reel.theme.WARN } else { reel.theme.TEXT3 })
+                }
             }
         v.end(move g19)
         let g20 = reel.widgets.section_open(mut v, "fps", "FRAME RATE")
@@ -737,6 +771,13 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             for k in 0..reel.app.FPS_CHOICES.len() { if reel.app.FPS_CHOICES[k] == o.fps { pick = k } }
             reel.widgets.segments(mut v, "seg", labels, pick, INNER_W, { i => .Fps { i } })
         v.end(move g20)
+        let gc = reel.widgets.section_open(mut v, "codec", "CODEC")
+            let labels: Vec<str> = ["H.264", "HEVC"]
+            reel.widgets.segments(mut v, "seg", labels, std.num.min<u64>(o.codec, 1), INNER_W, { i => .Codec { i } })
+            let hint = if o.codec == 1 { "About half the size. Plays on Macs, iPhones and modern browsers, but not on some older Windows PCs." } else { "Plays everywhere." }
+            text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        v.end(move gc)
+        quality_section(o, mut v)
     }
     let m = s.doc.rec.meta
     let (w, h) = if gif {
@@ -748,7 +789,13 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let fps = if gif { o.gif_fps } else { o.fps }
     file_name_section(s, mut v, if gif { "gif" } else { "mp4" })
     let g21 = reel.widgets.card_open(mut v, "sum")
-        text(mut v, "a", "$w × $h  ·  $fps fps", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
+        let codec = if gif { "" } else if o.codec == 1 { "  ·  HEVC" } else { "  ·  H.264" }
+        text(mut v, "a", "$w × $h  ·  $fps fps$codec", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
+        if !gif {
+            let audio = m.has_system_audio || m.has_mic
+            let est = reel.project.mp4_bytes(o, w, h, fps, s.out_duration(), audio)
+            text(mut v, "est", "Up to ${reel.project.size_label(est)}  ·  often less for still screens", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT2)
+        }
         text(mut v, "b", "Length ${reel.theme.clock(s.out_duration(), true)}  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
     v.end(move g21)
     reel.widgets.button_sized(mut v, "go", if gif { "Export GIF" } else { "Export MP4" }, .Primary, .Fill, 38.0, 13.5, .Export)

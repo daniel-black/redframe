@@ -138,6 +138,62 @@ pub struct Output {
     /// GIF width in pixels and frame rate.
     pub gif_width: u64 = 960
     pub gif_fps: u64 = 15
+    /// The MP4's video codec: 0 H.264 (plays everywhere), 1 HEVC (about half the size).
+    pub codec: u64 = 0
+    /// 0 Smaller, 1 Balanced, 2 Best: the video bitrate, or a screenshot's JPEG quality.
+    pub quality: u64 = 1
+    /// A screenshot's file: 0 PNG, 1 JPEG.
+    pub image: u64 = 0
+}
+
+pub const QUALITY_LABELS: [str; 3] = ["Smaller", "Balanced", "Best"]
+
+/// Video bits per pixel per frame for each quality, for H.264. Screen content compresses well:
+/// Balanced is about half of Best, and looks almost the same for text and UI.
+const BPP: [f64; 3] = [0.035, 0.06, 0.12]
+/// The lowest bitrate for each quality, for small or slow videos.
+const MIN_BITS: [f64; 3] = [1500000.0, 2500000.0, 4000000.0]
+/// HEVC needs about this part of H.264's bitrate for the same quality.
+pub const HEVC_FACTOR: f64 = 0.6
+/// The AAC audio bitrate of MP4 exports.
+pub const AUDIO_BITS: f64 = 192000.0
+
+/// The video bitrate (bits per second) for a `w` × `h` MP4 at `fps`.
+pub fn video_bitrate(o: Output, w: u64, h: u64, fps: u64) -> f64 {
+    let q = std.num.min<u64>(o.quality, 2)
+    let bits = reel.math.max((w * h * fps).to_f64() * BPP[q], MIN_BITS[q])
+    std.f64.round(if o.codec == 1 { bits * HEVC_FACTOR } else { bits })
+}
+
+/// The JPEG quality (0..1) for a screenshot.
+pub fn jpeg_quality(o: Output) -> f64 {
+    let qs: [f64; 3] = [0.6, 0.8, 0.92]
+    qs[std.num.min<u64>(o.quality, 2)]
+}
+
+/// The most an MP4 export can weigh, in bytes. The bitrate is a target: still screens often
+/// come out much smaller.
+pub fn mp4_bytes(o: Output, w: u64, h: u64, fps: u64, seconds: f64, audio: bool) -> u64 {
+    let bits = video_bitrate(o, w, h, fps) + if audio { AUDIO_BITS } else { 0.0 }
+    std.f64.round(bits * reel.math.max(seconds, 0.0) / 8.0).to_u64()
+}
+
+/// A file size for people: "840 KB", "48 MB", "1.2 GB".
+pub fn size_label(bytes: u64) -> str {
+    let b = bytes.to_f64()
+    if b < 1000000.0 { return "${std.num.max<u64>(std.f64.round(b / 1000.0).to_u64(), 1)} KB" }
+    if b < 10000000.0 { return "${std.f64.round(b / 100000.0) / 10.0} MB" }
+    if b < 1000000000.0 { return "${std.f64.round(b / 1000000.0).to_u64()} MB" }
+    "${std.f64.round(b / 100000000.0) / 10.0} GB"
+}
+
+/// Whether output height choice `i` is taller than the canvas at the recording's own size, so
+/// it adds pixels but no detail.
+pub fn upscaled(look: Look, src_w: u64, src_h: u64, i: u64) -> bool {
+    let target = HEIGHTS[std.num.min<u64>(i, 4)]
+    if target == 0 { return false }
+    let (_, own) = canvas_size(look, src_w, src_h, 0)
+    target > own
 }
 
 /// Output heights; 0 means "the recording's own height".
@@ -372,6 +428,8 @@ pub struct RenderStyle {
     pub face: Option<reel.face.Style> = .None
     /// The captions, when there are any and they are shown (set by the caller, who has the cues).
     pub captions: Option<reel.captions.Style> = .None
+    /// The JPEG quality (0..1), for a screenshot exported as JPEG.
+    pub jpeg_quality: f64 = 0.85
     /// The keyboard shortcuts, when the recording has any and they are shown (set by the caller).
     pub keys: Option<reel.keys.Style> = .None
 }
@@ -553,4 +611,22 @@ test "the background paint: presets, blur, custom colors and images" {
     // The shown presets are distinct, valid and fill two rows with "none" and Custom….
     for i in SHOWN_BACKGROUNDS { assert i < BACKGROUNDS.len() }
     assert (SHOWN_BACKGROUNDS.len() + 2) % 7 == 0
+}
+
+test "export quality: bitrates, sizes and upscaled heights" {
+    let o = Output {}
+    // Balanced is half of Best; HEVC takes less; small videos get a floor.
+    let best = video_bitrate(Output { quality: 2 }, 1920, 1080, 60)
+    assert video_bitrate(o, 1920, 1080, 60) == std.f64.round(best / 2.0)
+    assert video_bitrate(Output { codec: 1 }, 1920, 1080, 60) == std.f64.round(video_bitrate(o, 1920, 1080, 60) * HEVC_FACTOR)
+    assert video_bitrate(Output { quality: 0 }, 320, 240, 24) == 1500000.0
+    // Ten seconds of Balanced 1080p60 with audio.
+    let b = mp4_bytes(o, 1920, 1080, 60, 10.0, true)
+    assert b == std.f64.round((video_bitrate(o, 1920, 1080, 60) + AUDIO_BITS) * 10.0 / 8.0).to_u64()
+    assert size_label(840000) == "840 KB" && size_label(4250000) == "4.3 MB" && size_label(48400000) == "48 MB" && size_label(1240000000) == "1.2 GB"
+    assert size_label(12) == "1 KB"
+    assert jpeg_quality(Output { quality: 0 }) == 0.6 && jpeg_quality(o) == 0.8
+    // A 1080-pixel-tall recording with no padding: 1440p and 4K are upscaled.
+    let none = Look { none: true }
+    assert !upscaled(none, 1920, 1080, 0) && !upscaled(none, 1920, 1080, 2) && upscaled(none, 1920, 1080, 3) && upscaled(none, 1920, 1080, 4)
 }

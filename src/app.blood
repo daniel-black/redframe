@@ -279,6 +279,12 @@ pub enum Msg {
     Fps { i: u64 }
     GifWidth { i: u64 }
     GifFps { i: u64 }
+    /// The MP4 codec: 0 H.264, 1 HEVC.
+    Codec { i: u64 }
+    /// The export quality: 0 Smaller, 1 Balanced, 2 Best.
+    Quality { i: u64 }
+    /// A screenshot's file: 0 PNG, 1 JPEG.
+    ImageFormat { i: u64 }
     // Editor: export and history
     Export
     ExportCancel
@@ -509,6 +515,8 @@ pub struct State {
     pub export: ExportState = .Idle
     pub export_progress: f64 = 0.0
     pub export_path: str = ""
+    /// The finished export's size in bytes (0 when unknown).
+    pub export_bytes: u64 = 0
     /// Optional file name for the next export, without the extension. Empty uses the recording's name.
     pub export_name: str = ""
     pub export_error: str = ""
@@ -951,14 +959,16 @@ priv fn open_still_doc(dir: str) -> Result<reel.store.Doc, str> needs { std.sys.
 }
 
 /// The look as RenderStyle JSON at the document's full output size.
-priv fn full_style(d: reel.store.Doc) -> str {
+priv fn full_style(d: reel.store.Doc) -> str { std.json.encode(full_render_style(d)) }
+
+priv fn full_render_style(d: reel.store.Doc) -> reel.project.RenderStyle {
     let m = d.rec.meta
     let (sw, sh) = d.project.src_size(m)
     let (w, h) = reel.project.canvas_size(d.project.look, sw, sh, 0)
     let st = reel.project.render_style(d.project, m, d.dir, w, h)
     st.captions = reel.captions.style(d.project.captions, reel.captions.build(d.rec.words, d.project.captions.fixes), w, h)
     st.keys = reel.keys.style(d.project.keys, reel.keys.build(d.rec.shortcuts), w, h)
-    std.json.encode(st)
+    st
 }
 
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
@@ -1078,6 +1088,7 @@ priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         return
     }
     s.export = .Done
+    s.export_bytes = file_bytes(path)
     s.export_path = path
 }
 
@@ -2258,6 +2269,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "export-done" {
         if !(s.export == .Running) { return }
         s.export = .Done
+        s.export_bytes = file_bytes(arg)
         s.export_path = arg
         s.export_progress = 1.0
         write_srt(mut s)
@@ -2284,14 +2296,24 @@ priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         s.export_error = "Bloodshot could not create the folder $folder."
         return
     }
-    let path = export_path_for(folder, s.export_file_stem(), "png")
-    if reel.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(full_style(s.doc)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
+    let o = s.doc.project.output
+    let path = export_path_for(folder, s.export_file_stem(), if o.image == 1 { "jpg" } else { "png" })
+    // The renderer picks JPEG from the file name.
+    let style = full_render_style(s.doc)
+    style.jpeg_quality = reel.project.jpeg_quality(o)
+    if reel.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(std.json.encode(style)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
         s.export = .Failed
         s.export_error = "Bloodshot could not save the image."
         return
     }
     s.export = .Done
+    s.export_bytes = file_bytes(path)
     s.export_path = path
+}
+
+/// A file's size in bytes, or 0.
+priv fn file_bytes(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
 }
 
 priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
@@ -2338,7 +2360,9 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     }
     let path = export_path_for(folder, s.export_file_stem(), if gif { "gif" } else { "mp4" })
     let pieces = reel.timeline.flat(s.model.pieces)
-    let ok = reel.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, if gif { 1 } else { 0 },
+    let format: u64 = if gif { 1 } else if p.output.codec == 1 { 2 } else { 0 }
+    let bitrate = if gif { 0.0 } else { reel.project.video_bitrate(p.output, w, h, fps) }
+    let ok = reel.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, format, bitrate,
         pieces, p.system_volume, p.mic_volume)
     if ok == 0 {
         s.export = .Failed
@@ -2348,6 +2372,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     s.export = .Running
     s.export_progress = 0.0
     s.export_path = path
+    s.export_bytes = 0
     s.export_error = ""
 }
 
@@ -3292,6 +3317,9 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Fps { i } => { begin_edit(mut s, 0); s.doc.project.output.fps = FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
         .GifWidth { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_width = reel.project.GIF_WIDTHS[std.num.min<u64>(i, 3)]; changed(mut s) }
         .GifFps { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_fps = GIF_FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
+        .Codec { i } => { begin_edit(mut s, 0); s.doc.project.output.codec = std.num.min<u64>(i, 1); changed(mut s) }
+        .Quality { i } => { begin_edit(mut s, 0); s.doc.project.output.quality = std.num.min<u64>(i, 2); changed(mut s) }
+        .ImageFormat { i } => { begin_edit(mut s, 0); s.doc.project.output.image = std.num.min<u64>(i, 1); changed(mut s) }
         .Export => {
             if s.cropping { return }
             start_export(mut s)

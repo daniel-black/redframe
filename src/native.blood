@@ -74,7 +74,7 @@ pub extern service NativeSys {
     fn player_playing() -> u64 = "reel_player_playing"
     fn player_seek(t: f64) = "reel_player_seek"
     fn player_time() -> f64 = "reel_player_time"
-    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 = "reel_export_start"
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 = "reel_export_start"
     fn export_progress() -> f64 = "reel_export_progress"
     fn export_cancel() = "reel_export_cancel"
     fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 = "reel_image_rgba"
@@ -189,7 +189,8 @@ pub service Native {
     fn player_playing() -> u64
     fn player_seek(t: f64)
     fn player_time() -> f64
-    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64
+    /// `format` 0 MP4 (H.264), 1 GIF, 2 MP4 (HEVC); `bitrate` in bits per second.
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64
     fn export_progress() -> f64
     fn export_cancel()
     fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64
@@ -289,7 +290,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn player_playing() -> u64 { NativeSys.player_playing() }
     fn player_seek(t: f64) { NativeSys.player_seek(t) }
     fn player_time() -> f64 { NativeSys.player_time() }
-    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 { NativeSys.export_start(path, style, frames, fps, format, pieces, system_volume, mic_volume) }
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 { NativeSys.export_start(path, style, frames, fps, format, bitrate, pieces, system_volume, mic_volume) }
     fn export_progress() -> f64 { NativeSys.export_progress() }
     fn export_cancel() { NativeSys.export_cancel() }
     fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 { NativeSys.image_rgba(path, max_w, max_h, mut buf, mut wh) }

@@ -354,7 +354,8 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                             v.text_box("t", "Export finished", .Fill, .Fixed(24.0), tt)
                             let name = s.export_path.split("/").get_cloned(s.export_path.split("/").len() - 1) ?? ""
                             let nt = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Left), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-                            v.text_box("p", name, .Fill, .Hug, nt)
+                            let shown = if s.export_bytes > 0 { "$name  ·  ${reel.project.size_label(s.export_bytes)}" } else { name }
+                            v.text_box("p", shown, .Fill, .Hug, nt)
                         }
                     }
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, justify: .End }) { mut v =>

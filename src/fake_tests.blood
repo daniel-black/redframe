@@ -223,6 +223,8 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         let size = style_size(style)
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_export ${std.text.from_utf8_lossy(src)}") })
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_size $size") })
+        let q = try { let st: reel.project.RenderStyle = std.json.decode(std.text.from_utf8_lossy(style))?; st.jpeg_quality } catch { std.json.Bad { .. } => -1.0 }
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_out ${std.text.from_utf8_lossy(out)} $q") })
         1
     }
     fn frame_export(src_t: f64, style: [u8], spec: [f64], out: [u8], clipboard: u64, scale: f64) -> u64 {
@@ -327,8 +329,9 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_time") })
         0.0
     }
-    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 {
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 {
         let size = style_size(style)
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_format $format ${std.f64.round(bitrate).to_u64()}") })
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_start ${std.text.from_utf8_lossy(path)}") })
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_size $size") })
         1
@@ -2013,5 +2016,54 @@ test "keyboard shortcuts: the setting asks for Input Monitoring, recordings log 
         assert out[reel.plan.F_KEY_CUE] == -1.0
         send(mut e, .Undo)
         assert e.doc.project.keys.show
+    }
+}
+
+test "export options: codec and quality set the bitrate, screenshots save as JPEG, and the sheet shows the size" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/a")
+        let s = reel.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/a")
+        // Balanced H.264 by default.
+        send(mut s, .Export)
+        let o = s.doc.project.output
+        assert o.codec == 0 && o.quality == 1
+        let (w, h) = reel.project.canvas_size(s.doc.project.look, s.doc.rec.meta.width, s.doc.rec.meta.height, 1080)
+        let bal = reel.project.video_bitrate(o, w, h, 60)
+        assert called("export_format 0 ${std.f64.round(bal).to_u64()}")
+        send(mut s, .ExportCancel)
+        event(mut s, "export-cancelled")
+        // HEVC at Smaller: format 2 and a lower bitrate.
+        send(mut s, .Codec { i: 1 })
+        send(mut s, .Quality { i: 0 })
+        FakeCtrl.clear_calls()
+        send(mut s, .Export)
+        let small = reel.project.video_bitrate(s.doc.project.output, w, h, 60)
+        assert small < bal * 0.5 && called("export_format 2 ${std.f64.round(small).to_u64()}")
+        // The sheet shows the file's size.
+        mkdir("/lib/Exports")
+        write("/lib/Exports/a.mp4", "0123456789")
+        event(mut s, "export-done /lib/Exports/a.mp4")
+        assert s.export == .Done && s.export_bytes == 10
+        send(mut s, .DismissExport)
+        send(mut s, .Undo)
+        assert s.doc.project.output.quality == 1
+        // A screenshot as JPEG.
+        make_still("/lib/s")
+        s.open_doc("/lib/s")
+        send(mut s, .ImageFormat { i: 1 })
+        send(mut s, .Quality { i: 2 })
+        FakeCtrl.clear_calls()
+        send(mut s, .Export)
+        let out = ""
+        for c in FakeCtrl.calls() { if c.starts_with("still_out ") { out = c.clone() } }
+        assert out.contains(".jpg 0.92")
+        send(mut s, .DismissExport)
+        send(mut s, .ImageFormat { i: 0 })
+        FakeCtrl.clear_calls()
+        send(mut s, .Export)
+        for c in FakeCtrl.calls() { if c.starts_with("still_out ") { out = c.clone() } }
+        assert out.contains(".png ")
     }
 }

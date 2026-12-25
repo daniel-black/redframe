@@ -81,6 +81,7 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic) CGRect content;        // canvas pixels, Core Image coordinates
 @property(nonatomic) CGRect crop;           // the part of the source to show: fractions from the top left
 @property(nonatomic) double radius, shadow, blur, rippleSize, srcScale;
+@property(nonatomic) double jpegQ;          // JPEG quality for a .jpg file (0..1)
 @property(nonatomic) double srcW, srcH;
 @property(nonatomic) BOOL showCursor, ripples;
 @property(nonatomic) uint32_t rippleColor;
@@ -362,6 +363,7 @@ static ReelStyle *parse_style(NSString *json) {
     s.W = [j[@"out_w"] doubleValue];
     s.H = [j[@"out_h"] doubleValue];
     if (s.W < 2 || s.H < 2) return nil;
+    s.jpegQ = j[@"jpeg_quality"] ? MIN(MAX([j[@"jpeg_quality"] doubleValue], 0.1), 1.0) : 0.85;
     double cy = [j[@"content_y"] doubleValue], ch = [j[@"content_h"] doubleValue];
     s.content = CGRectMake([j[@"content_x"] doubleValue], s.H - cy - ch, [j[@"content_w"] doubleValue], ch);
     s.radius = [j[@"radius"] doubleValue];
@@ -2086,11 +2088,46 @@ void reel_preview_release(void) {
     }
 }
 
-// Writes `img` to `path` as PNG and/or puts it on the clipboard. `scale` is the source's points
-// to pixels, recorded as DPI so the image pastes at its point size.
-static uint64_t deliver(CIImage *img, CGRect canvas, NSString *path, uint64_t clipboard, double scale) {
+static BOOL is_jpeg_path(NSString *path) {
+    NSString *ext = path.pathExtension.lowercaseString;
+    return [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"jpeg"];
+}
+
+// Writes `cg` as JPEG at `quality`. JPEG has no alpha: see-through parts go white.
+static BOOL write_jpeg(CGImageRef cg, NSString *path, double quality, double dpi) {
+    size_t w = CGImageGetWidth(cg), h = CGImageGetHeight(cg);
+    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    if (!c) return NO;
+    CGContextSetRGBFillColor(c, 1, 1, 1, 1);
+    CGContextFillRect(c, CGRectMake(0, 0, w, h));
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), cg);
+    CGImageRef flat = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    if (!flat) return NO;
+    NSMutableData *data = [NSMutableData data];
+    CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)data, (__bridge CFStringRef)UTTypeJPEG.identifier, 1, NULL);
+    BOOL ok = NO;
+    if (d) {
+        CGImageDestinationAddImage(d, flat, (__bridge CFDictionaryRef)@{(id)kCGImageDestinationLossyCompressionQuality: @(quality),
+            (id)kCGImagePropertyDPIWidth: @(dpi), (id)kCGImagePropertyDPIHeight: @(dpi)});
+        ok = CGImageDestinationFinalize(d);
+        CFRelease(d);
+    }
+    CGImageRelease(flat);
+    return ok && [data writeToFile:path atomically:YES];
+}
+
+// Writes `img` to `path` (PNG, or JPEG at `jpegQ` for a .jpg path) and/or puts it on the
+// clipboard as PNG. `scale` is the source's points to pixels, recorded as DPI so the image
+// pastes at its point size.
+static uint64_t deliver(CIImage *img, CGRect canvas, NSString *path, uint64_t clipboard, double scale, double jpegQ) {
     CGImageRef cg = [ctx() createCGImage:img fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
     if (!cg) return 0;
+    if (path.length && is_jpeg_path(path) && !clipboard) {
+        BOOL ok = write_jpeg(cg, path, jpegQ, 72.0 * MAX(scale, 1.0));
+        CGImageRelease(cg);
+        return ok ? 1 : 0;
+    }
     NSMutableData *png = [NSMutableData data];
     CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, (__bridge CFStringRef)UTTypePNG.identifier, 1, NULL);
     BOOL ok = NO;
@@ -2133,7 +2170,7 @@ uint64_t reel_still_export(const uint8_t *sp, size_t sn, const uint8_t *jp, size
     if (!src) return 0;
     double spec[SPEC_LEN];
     still_spec(spec);
-    return deliver(compose(st, src, spec, nil, nil), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    return deliver(compose(st, src, spec, nil, nil), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale, st.jpegQ);
     }
 }
 
@@ -2162,7 +2199,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
     }
     CIImage *mask = nil;
     CIImage *cam = face_input(st, spec, NULL, camFrame, src_t, g_cam_orient, st.faceBg ? seg_new(YES) : nil, nil, &mask);
-    uint64_t ok = deliver(compose(st, src, spec, cam, mask), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale);
+    uint64_t ok = deliver(compose(st, src, spec, cam, mask), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale, st.jpegQ);
     CGImageRelease(frame);
     if (camFrame) CGImageRelease(camFrame);
     return ok;
@@ -2259,9 +2296,10 @@ static void export_fail(NSString *path, NSString *msg) {
 
 // Exports the edited video. `frames` holds one spec per output frame at `fps`; `pieces` and the
 // volumes describe the edit as for the preview. `format` 0 writes MP4 (H.264 + AAC), 1 writes
-// an animated GIF. Posts `export-done PATH` or `export-error MESSAGE`.
+// an animated GIF, 2 writes MP4 (HEVC + AAC). `bitrate` is the video bits per second (0 for a
+// generous default). Posts `export-done PATH` or `export-error MESSAGE`.
 uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *style_p, size_t style_n,
-    const double *frames, size_t frames_n, uint64_t fps, uint64_t format,
+    const double *frames, size_t frames_n, uint64_t fps, uint64_t format, double bitrate,
     const double *pieces, size_t pieces_n, double sys_vol, double mic_vol) {
     if (atomic_load(&g_exporting) || !g_asset || fps == 0) return 0;
     NSString *path = reel_str(path_p, path_n);
@@ -2305,7 +2343,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             ReelSeg *seg = cout && st.faceBg ? seg_new(SEG_EXPORT_ACCURATE) : nil;
             AVAssetReader *areader = nil;
             AVAssetReaderAudioMixOutput *aout = nil;
-            if (format == 0 && b.audio.count) {
+            if (format != 1 && b.audio.count) {
                 areader = [AVAssetReader assetReaderWithAsset:b.comp error:nil];
                 aout = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:b.audio audioSettings:@{
                     AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @2,
@@ -2401,12 +2439,18 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
             } else {
                 AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:[NSURL fileURLWithPath:path] fileType:AVFileTypeMPEG4 error:&err];
                 if (!writer) { releaseAll(); export_fail(path, err.localizedDescription ?: @"cannot create the video file"); return; }
-                double bits = (double)W * H * fps * 0.12;
-                NSDictionary *vset = @{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(W), AVVideoHeightKey: @(H),
+                // The bitrate comes from the quality choice; a missing one falls back to a generous one.
+                BOOL hevc = format == 2;
+                double bits = bitrate > 0 ? bitrate : MAX((double)W * H * fps * 0.12, 4e6);
+                NSMutableDictionary *comp = [@{AVVideoAverageBitRateKey: @(bits), AVVideoExpectedSourceFrameRateKey: @(fps),
+                    AVVideoMaxKeyFrameIntervalKey: @(fps * 2)} mutableCopy];
+                if (!hevc) comp[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel;
+                // HEVC goes in the MP4 tagged `hvc1` (AVAssetWriter's default), which QuickTime,
+                // Safari and iOS need.
+                NSDictionary *vset = @{AVVideoCodecKey: hevc ? AVVideoCodecTypeHEVC : AVVideoCodecTypeH264, AVVideoWidthKey: @(W), AVVideoHeightKey: @(H),
                     AVVideoColorPropertiesKey: @{AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                         AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2},
-                    AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @(MAX(bits, 4e6)), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                        AVVideoExpectedSourceFrameRateKey: @(fps), AVVideoMaxKeyFrameIntervalKey: @(fps * 2)}};
+                    AVVideoCompressionPropertiesKey: comp};
                 AVAssetWriterInput *vin = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:vset];
                 AVAssetWriterInputPixelBufferAdaptor *ad = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:vin
                     sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferWidthKey: @(W),

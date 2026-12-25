@@ -358,9 +358,8 @@ priv fn background_name(s: reel.app.State) -> str {
     }
     match l.custom {
         .Solid => "Custom color ${reel.project.hex(l.color)}"
-        .Gradient => "Custom gradient"
         .Image => if l.image.len() > 0 { "Custom image" } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
-        .Off => {
+        _ => {
             let b = reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)]
             if b.kind == reel.project.BG_BLUR { if s.is_still() { "Blur: the screenshot itself, blurred." } else { "Blur: the first frame, blurred." } } else { b.name.clone() }
         }
@@ -377,12 +376,12 @@ priv fn color_row(mut v: ui.View<reel.app.Msg>, key: str, current: u32, pick: u3
     }
 }
 
-/// The Custom… panel: a solid color, a two-color gradient or a wallpaper image.
+/// The Custom… panel: a solid color or a wallpaper image.
 priv fn custom_panel(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let l = s.doc.project.look
     let lab = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
     let g = reel.widgets.card_open(mut v, "cp")
-        let tabs: Vec<str> = ["Color", "Gradient", "Image"]
+        let tabs: Vec<str> = ["Color", "Image"]
         reel.widgets.segments(mut v, "mode", tabs, s.custom_tab, INNER_W - 26.0, { i => .CustomMode { i } })
         if s.custom_tab == 0 {
             color_row(mut v, "dots", if l.custom == .Solid { l.color } else { 0x1000000 }, { c => .CustomColor { c } })
@@ -400,18 +399,6 @@ priv fn custom_panel(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 v.rect("chip", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: chip })
                 v.field("hex", "#8C5CFF", s.hex_text, ui.FieldSpec { w: .Fixed(96.0), h: .Hug, font: .Some(reel.theme.digits(12.5)), style: fst }, { move value => .CustomHex { value } })
             }
-        } else if s.custom_tab == 1 {
-            let on = l.custom == .Gradient
-            text(mut v, "lf", "From", 11.5, ui.FACE_MEDIUM, reel.theme.TEXT3)
-            color_row(mut v, "from", if on { l.grad_from } else { 0x1000000 }, { c => .GradFrom { c } })
-            text(mut v, "lt", "To", 11.5, ui.FACE_MEDIUM, reel.theme.TEXT3)
-            color_row(mut v, "to", if on { l.grad_to } else { 0x1000000 }, { c => .GradTo { c } })
-            v.row("ang", ui.Box { w: .Fill, align: .Center, gap: 8.0, min_h: 30.0 }) { mut v =>
-                v.text_box("l", "Angle", .Fill, .Hug, lab)
-                reel.widgets.slider(mut v, "s", l.grad_angle, 0.0, 360.0, 130.0, { x => .GradAngle { v: x } })
-                let val = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-                v.text_box("v", "${whole(l.grad_angle)}°", .Fixed(36.0), .Hug, val)
-            }
         } else {
             reel.widgets.button(mut v, "pick", "Choose Image…", .Plain, .ChooseBgImage)
             let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Bloodshot copies it into this project's folder." }
@@ -424,31 +411,9 @@ priv fn canvas_section(l: reel.project.Look, mut v: ui.View<reel.app.Msg>) {
     let g7 = reel.widgets.section_open(mut v, "aspect", "CANVAS")
         let labels: Vec<str> = []
         for a in reel.project.ASPECT_LABELS { labels.push(a.clone()) }
-        reel.widgets.segments(mut v, "seg", labels, if l.size > 0 { 99 } else { l.aspect.index() }, INNER_W, { i => .Aspect { i } })
-        let chip = v.style(ui.Style {
-            radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_MEDIUM), color: .Some(reel.theme.c(reel.theme.TEXT2))
-            bg: .Some(reel.theme.c(reel.theme.CONTROL)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
-            hover_bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER))
-        })
-        let sel = v.style(ui.Style {
-            radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_SEMIBOLD), color: .Some(reel.theme.c(reel.theme.TEXT))
-            bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS)), border_w: 1.0, border: .Some(reel.theme.c(reel.theme.ACCENT))
-        })
-        let cols: Vec<ui.GridTrack> = [.Fixed(SIZE_W), .Fixed(SIZE_W), .Fixed(SIZE_W)]
-        v.grid("sizes", ui.Box { w: .Fill, gap: SIZE_GAP }, cols) { mut v =>
-            for i in 1..reel.project.SIZES.len() {
-                let z = reel.project.SIZES[i]
-                v.button_box("z$i", z.label, .Fixed(SIZE_W), .Fixed(28.0), if i == l.size { sel } else { chip }, .CanvasSize { i })
-            }
-        }
-        let note = if l.fixed_size() is .Some((w, h)) { "Exports at exactly $w × $h (${reel.project.SIZES[l.size].name})." } else { "Pick a size to export at exactly that size." }
-        text(mut v, "note", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        reel.widgets.segments(mut v, "seg", labels, l.aspect.index(), INNER_W, { i => .Aspect { i } })
     v.end(move g7)
 }
-
-/// The size buttons: three across the inspector.
-pub const SIZE_W: f32 = 90.0
-pub const SIZE_GAP: f32 = 7.0
 
 /// Markup on a screenshot: the color and size for new marks (and the selected one), the text of
 /// a selected text mark, and a way to delete the selected mark.
@@ -520,7 +485,6 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             let (cf, ct) = match l.custom {
                 // 0 means "plain tile" to the swatch, so pure black draws as 0x000001.
                 .Solid => (std.num.max<u32>(l.color, 1u32), std.num.max<u32>(l.color, 1u32))
-                .Gradient => (std.num.max<u32>(l.grad_from, 1u32), std.num.max<u32>(l.grad_to, 1u32))
                 _ => (0u32, 0u32)
             }
             reel.widgets.icon_swatch(mut v, "custom", if l.custom == .Image { "photo" } else { "ellipsis" }, cf, ct, custom_on || s.custom_open, .CustomOpen)
@@ -677,8 +641,7 @@ priv fn still_export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = reel.widgets.card_open(mut v, "sum")
         text(mut v, "a", "$w × $h  ·  ${if jpeg { "JPEG" } else { "PNG" }}", 13.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT)
-        let what = if s.doc.project.look.fixed_size() is .Some(_) { "Canvas size from Look" } else { "Full resolution" }
-        text(mut v, "b", "$what  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+        text(mut v, "b", "Full resolution  ·  saved in ${reel.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
     v.end(move g)
     reel.widgets.button_sized(mut v, "go", if jpeg { "Export JPEG" } else { "Export PNG" }, .Primary, .Fill, 38.0, 13.5, .Export)
     reel.widgets.button_sized(mut v, "copy", "Copy to Clipboard", .Plain, .Fill, 36.0, 13.0, .CopyStill)
@@ -738,22 +701,15 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     } else {
         // Sizes above the recording's own add pixels, not detail: they read fainter (with a
         // tooltip), and picking one puts a badge in the heading.
-        let fixed = s.doc.project.look.fixed_size() is .Some(_)
         let rm = s.doc.rec.meta
         let (_, own) = reel.project.canvas_size(s.doc.project.look, rm.width, rm.height, 0)
-        let picked_up = !fixed && reel.project.upscaled(s.doc.project.look, rm.width, rm.height, o.height)
-        let note = if fixed { "" } else { "Original is ${own}p" }
-        let g19 = reel.widgets.section_open_note(mut v, "res", "RESOLUTION", note, if picked_up { "Upscaled" } else { "" })
-            if s.doc.project.look.fixed_size() is .Some((fw, fh)) {
-                // A fixed canvas size in Look sets the resolution.
-                text(mut v, "fixed", "$fw × $fh, set by the canvas size in Look.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
-            } else {
-                let labels: Vec<str> = []
-                for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
-                let up: Vec<bool> = []
-                for i in 0..reel.project.HEIGHTS.len() { up.push(reel.project.upscaled(s.doc.project.look, rm.width, rm.height, i)) }
-                reel.widgets.segments_dim(mut v, "seg", labels, up, o.height, INNER_W, { i => .Height { i } })
-            }
+        let picked_up = reel.project.upscaled(s.doc.project.look, rm.width, rm.height, o.height)
+        let g19 = reel.widgets.section_open_note(mut v, "res", "RESOLUTION", "Original is ${own}p", if picked_up { "Upscaled" } else { "" })
+            let labels: Vec<str> = []
+            for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
+            let up: Vec<bool> = []
+            for i in 0..reel.project.HEIGHTS.len() { up.push(reel.project.upscaled(s.doc.project.look, rm.width, rm.height, i)) }
+            reel.widgets.segments_dim(mut v, "seg", labels, up, o.height, INNER_W, { i => .Height { i } })
         v.end(move g19)
         let g20 = reel.widgets.section_open(mut v, "fps", "FRAME RATE")
             let labels: Vec<str> = ["24 fps", "30 fps", "60 fps"]

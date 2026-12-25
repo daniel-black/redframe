@@ -52,52 +52,21 @@ pub struct Look {
     /// Shadow strength, 0 to 1.
     pub shadow: f64 = 0.65
     pub aspect: Aspect = .Auto
-    /// A fixed output size: an index into `SIZES` (0 follows `aspect` and the export height).
-    pub size: u64 = 0
     /// A background of the user's own instead of a preset.
     pub custom: Custom = .Off
     /// The custom solid color.
     pub color: u32 = 0x8C5CFF
-    /// The custom two-color gradient and its angle in degrees.
-    pub grad_from: u32 = 0x8C5CFF
-    pub grad_to: u32 = 0x0A84FF
-    pub grad_angle: f64 = 135.0
     /// The custom wallpaper's file name inside the project folder.
     pub image: str = ""
 }
 
-/// Which custom background `Look` uses (`Off` uses the preset).
+/// Which custom background `Look` uses (`Off` uses the preset). `Gradient` is only read from
+/// projects made when custom gradients existed: loading turns it into `Off`.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Custom { Off, Solid, Gradient, Image }
 
-/// A fixed output size.
-pub struct SizePreset {
-    pub w: u64
-    pub h: u64
-    pub label: str
-    pub name: str
-}
-
-/// Fixed output sizes. Entry 0 is "no fixed size".
-pub const SIZES: [SizePreset; 7] = [
-    SizePreset { w: 0, h: 0, label: "", name: "" }
-    SizePreset { w: 1920, h: 1080, label: "1920 × 1080", name: "Full HD" }
-    SizePreset { w: 1280, h: 720, label: "1280 × 720", name: "HD" }
-    SizePreset { w: 1080, h: 1080, label: "1080 × 1080", name: "square post" }
-    SizePreset { w: 1200, h: 630, label: "1200 × 630", name: "social card" }
-    SizePreset { w: 1080, h: 1350, label: "1080 × 1350", name: "portrait post" }
-    SizePreset { w: 1080, h: 1920, label: "1080 × 1920", name: "story" }
-]
-
-/// The fixed output size, if the look has one (a look with no background has none).
-pub fn Look.fixed_size(l: Look) -> Option<(u64, u64)> {
-    if l.none || l.size == 0 || l.size >= SIZES.len() { return .None }
-    .Some((SIZES[l.size].w, SIZES[l.size].h))
-}
-
-/// The canvas's width over height: the fixed size, else the aspect.
+/// The canvas's width over height.
 pub fn Look.ratio(l: Look, source: f64) -> f64 {
-    if l.fixed_size() is .Some((w, h)) { return w.to_f64() / h.to_f64() }
     if l.none { source } else { l.aspect.ratio(source) }
 }
 
@@ -346,13 +315,11 @@ pub fn even(x: f64) -> u64 {
 
 /// The look as rendered: with no background, the canvas is the recording itself.
 pub fn Look.framed(l: Look) -> Look {
-    if l.none { Look { padding: 0.0, radius: 0.0, shadow: 0.0, aspect: .Auto, size: 0, ..l.clone() } } else { l.clone() }
+    if l.none { Look { padding: 0.0, radius: 0.0, shadow: 0.0, aspect: .Auto, ..l.clone() } } else { l.clone() }
 }
 
-/// Canvas size in pixels for an output height (0 = the recording's height). A fixed size wins
-/// over the height.
+/// Canvas size in pixels for an output height (0 = the recording's height).
 pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
-    if look.fixed_size() is .Some(wh) { return wh }
     let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
     let ratio = look.ratio(src_aspect)
     let h = if height == 0 { reel.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
@@ -448,7 +415,6 @@ pub struct Paint {
 pub fn paint(p: Project, meta: reel.rec.Meta, dir: str) -> Paint {
     let l = p.look
     if l.custom == .Solid { return Paint { kind: BG_SOLID, colors: [l.color], angle: 0.0 } }
-    if l.custom == .Gradient { return Paint { kind: BG_LINEAR, colors: [l.grad_from, l.grad_to], angle: l.grad_angle } }
     if l.custom == .Image && l.image.len() > 0 {
         return Paint { kind: BG_IMAGE, colors: [0x1C1C1E], angle: 0.0, image: std.path.join(dir, l.image) }
     }
@@ -554,25 +520,6 @@ test "no background makes the canvas the recording" {
     assert w == 1728 && h == 1080
     let c = content(l, 1.6)
     assert c.x == 0.0 && c.y == 0.0 && c.w == 1.0 && c.h == 1.0
-}
-
-test "a fixed size is the canvas, whatever the height or aspect" {
-    let l = Look { size: 4, aspect: .Tall }
-    assert canvas_size(l, 3024, 1964, 2160) == (1200, 630)
-    assert canvas_size(l, 800, 1200, 0) == (1200, 630)
-    for i in 1..SIZES.len() {
-        let (w, h) = canvas_size(Look { size: i }, 1920, 1080, 1080)
-        assert w == SIZES[i].w && h == SIZES[i].h && w % 2 == 0 && h % 2 == 0
-    }
-    // The content keeps its shape inside the padding of a fixed canvas.
-    let c = content(Look { size: 6, padding: 0.1 }, 16.0 / 9.0)
-    let ratio = 1080.0 / 1920.0
-    assert reel.math.abs(c.w * ratio / c.h - 16.0 / 9.0) < 1e-9
-    assert reel.math.abs(c.x - 0.1) < 1e-9
-    // No background ignores the size: the canvas is the recording.
-    assert canvas_size(Look { size: 4, none: true }, 1600, 1000, 0) == (1600, 1000)
-    // A size out of range is no size.
-    assert canvas_size(Look { size: 99, aspect: .Square }, 1600, 1000, 1080) == (1080, 1080)
 }
 
 test "hex colors print and parse" {

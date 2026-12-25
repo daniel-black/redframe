@@ -29,8 +29,8 @@ thin Objective-C layer for the macOS media APIs.
 - Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
 - Trim, cut, and speed up slow stretches (or let Bloodshot find the quiet parts).
 - Frame the video on a background with padding, rounded corners and a shadow: a preset, a blur
-  of the content itself, or your own color, gradient or image. Pick a canvas shape or an exact
-  output size (1920×1080, 1200×630 and more).
+  of the content itself, or your own color or image. Pick a canvas shape (16:9, 4:3, 1:1,
+  9:16).
 - A live mic level meter shows on Home and in the recording controls; the timeline clip shows the
   recording's waveform.
 - Export MP4 (H.264 + AAC) or GIF.

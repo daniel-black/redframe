@@ -74,7 +74,7 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
         out.push(tip(acts.child("lang"), if name.len() > 0 { "Spoken language: $name" } else { "Spoken language" }))
         out.push(tip(acts.child("redo"), "Make the captions again (your fixes are cleared)"))
     }
-    if s.tab == reel.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif && s.doc.project.look.fixed_size() is .None {
+    if s.tab == reel.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif {
         let body = main.child("mid").child("inspector").child("body")
         let res = body.child("res")
         let m = s.doc.rec.meta

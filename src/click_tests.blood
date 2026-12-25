@@ -923,7 +923,7 @@ test "the background grid is two full rows of seven inside the inspector" {
     assert tiles[n].y > first.y && tiles[tiles.len() - 1].y == tiles[n].y
 }
 
-test "Custom… opens a panel with colors and a hex field, gradient stops and an image button" {
+test "Custom… opens a panel with colors and a hex field, and an image button" {
     let s = reel.app.State {}
     s.custom_open = true
     let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 900.0)
@@ -939,31 +939,7 @@ test "Custom… opens a panel with colors and a hex field, gradient stops and an
     s.custom_tab = 1
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    assert has(w, cp.child("from").child("c0")) && has(w, cp.child("to").child("c0")) && has(w, cp.child("ang"))
-    let ang = rect_of(w, cp.child("ang").child("v"))
-    assert ang.x + ang.w <= card.x + card.w - 11.0
-    s.custom_tab = 2
-    w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert has(w, cp.child("pick")) && !has(w, cp.child("hexrow"))
-}
-
-test "canvas size buttons fit, and a fixed size shows in the export summary" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1000.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let sizes = look_body().child("aspect").child("sizes")
-    let body = rect_of(w, look_body())
-    for i in 1..reel.project.SIZES.len() {
-        let r = rect_of(w, sizes.child("z$i"))
-        assert r.x >= body.x + 15.0 && r.x + r.w <= body.x + body.w - 15.0
-    }
-    s.doc.project.look.size = 1
-    s.tab = reel.app.TAB_EXPORT
-    w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    assert has(w, look_body().child("res").child("fixed")) && !has(w, look_body().child("res").child("seg"))
 }
 
 priv fn rename_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {

@@ -152,6 +152,8 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
             }
         }
     }
+    // Custom gradients are gone: such a project shows its preset.
+    if project.look.custom == .Gradient { project.look.custom = .Off }
     if !project.auto_zoomed && !still {
         project.edits.zooms = reel.camera.refresh_auto(project.edits.zooms, reel.camera.auto_zooms(rec, project.zoom.scale))
         project.auto_zoomed = true

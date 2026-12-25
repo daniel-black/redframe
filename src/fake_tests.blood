@@ -1100,8 +1100,8 @@ test "Custom… image: the chosen file is copied into the project and drawn as t
         send(mut s, .CustomOpen)
         assert s.custom_open
         // The Image tab alone changes nothing until an image is chosen.
-        send(mut s, .CustomMode { i: 2 })
-        assert s.doc.project.look.custom == .Off && s.custom_tab == 2
+        send(mut s, .CustomMode { i: 1 })
+        assert s.doc.project.look.custom == .Off && s.custom_tab == 1
         send(mut s, .ChooseBgImage)
         assert called("choose_image")
         event(mut s, "bg-image /pics/Wall Paper.JPG")
@@ -1123,7 +1123,7 @@ test "Custom… image: the chosen file is copied into the project and drawn as t
     }
 }
 
-test "Custom… color and gradient: hex input, swatches and the angle" {
+test "Custom… color: hex input and swatches; old custom gradients show the preset" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
         let s = reel.app.State {}
@@ -1137,39 +1137,32 @@ test "Custom… color and gradient: hex input, swatches and the angle" {
         assert s.doc.project.look.color == 0x30D158 && s.hex_text == "#12"
         send(mut s, .CustomHex { value: "#123abc" })
         assert s.doc.project.look.color == 0x123ABC
-        send(mut s, .CustomMode { i: 1 })
-        assert s.doc.project.look.custom == .Gradient
-        send(mut s, .GradFrom { c: 0xFFFFFF })
-        send(mut s, .GradAngle { v: 45.0 })
         let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
-        assert st.bg_kind == reel.project.BG_LINEAR && st.bg_colors[0] == 0xFFFFFF && st.bg_angle == 45.0
+        assert st.bg_kind == reel.project.BG_SOLID && st.bg_colors[0] == 0x123ABC
+        // A project saved with a custom gradient loads, showing its preset.
+        make_rec("/lib/g")
+        write("/lib/g/project.json", "{\"look\":{\"background\":2,\"none\":false,\"custom\":\"Gradient\",\"grad_from\":16777215,\"grad_to\":0,\"grad_angle\":45.0}}")
+        s.open_doc("/lib/g")
+        assert s.has_doc && s.doc.project.look.custom == .Off && s.doc.project.look.background == 2
     }
 }
 
-test "a fixed canvas size sets the export size of videos and screenshots" {
+test "an aspect sets the export size of videos and screenshots" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
         let s = reel.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/a")
-        send(mut s, .CanvasSize { i: 4 })
-        assert s.doc.project.look.size == 4
+        send(mut s, .Aspect { i: reel.project.Aspect.Square.index() })
         send(mut s, .Export)
-        assert called("export_size 1200x630")
-        // The preview takes the same shape.
-        assert reel.math.abs(s.canvas_aspect() - 1200.0 / 630.0) < 1e-9
-        // Picking it again clears it; a ratio also clears it.
-        send(mut s, .CanvasSize { i: 4 })
-        assert s.doc.project.look.size == 0
-        send(mut s, .CanvasSize { i: 6 })
-        send(mut s, .Aspect { i: 1 })
-        assert s.doc.project.look.size == 0
+        assert called("export_size 1080x1080")
+        s.export = .Idle
         make_still("/lib/s")
         s.open_doc("/lib/s")
         s.doc.project.look.none = false
-        send(mut s, .CanvasSize { i: 3 })
+        send(mut s, .Aspect { i: reel.project.Aspect.Square.index() })
         send(mut s, .Export)
-        assert called("still_size 1080x1080")
+        assert called("still_size 800x800")
     }
 }
 
@@ -1181,7 +1174,12 @@ test "projects saved before custom backgrounds and sizes still load" {
         s.open_doc("/lib/a")
         let l = s.doc.project.look
         assert s.has_doc && l.background == 7 && l.padding == 0.1 && l.aspect == .Wide
-        assert l.custom == .Off && l.size == 0 && l.image == "" && l.color == reel.project.Look {}.color
+        assert l.custom == .Off && l.image == "" && l.color == reel.project.Look {}.color
+        // A project from when canvases had fixed sizes loads with its aspect.
+        make_rec("/lib/b")
+        write("/lib/b/project.json", "{\"look\":{\"aspect\":\"Square\",\"size\":4}}")
+        s.open_doc("/lib/b")
+        assert s.has_doc && s.doc.project.look.aspect == .Square
     }
 }
 

@@ -124,8 +124,6 @@ pub enum Msg {
     // Timeline view
     /// Zoom the timeline by `factor` around `at` (a fraction of the visible span; -1 = the playhead).
     TimelineZoom { factor: f64, at: f64 }
-    /// Set the timeline zoom (slider), keeping the playhead in view.
-    TimelineZoomTo { v: f64 }
     TimelineFit
     /// Scroll the timeline by a fraction of the visible span.
     TimelineScroll { by: f64 }
@@ -230,8 +228,6 @@ pub enum Msg {
     Radius { v: f64 }
     Shadow { v: f64 }
     Aspect { i: u64 }
-    /// A fixed output size (an index into `reel.project.SIZES`; picking the current one clears it).
-    CanvasSize { i: u64 }
     /// Shows or hides the custom background panel.
     CustomOpen
     /// The custom panel's tab: 0 color, 1 gradient, 2 image.
@@ -239,9 +235,6 @@ pub enum Msg {
     CustomColor { c: u32 }
     /// The hex field changed.
     CustomHex { value: str }
-    GradFrom { c: u32 }
-    GradTo { c: u32 }
-    GradAngle { v: f64 }
     /// Opens a panel to choose a wallpaper image.
     ChooseBgImage
     CursorShow
@@ -1683,7 +1676,7 @@ priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, reel.native.Na
     s.doc.project.look.image = name
     s.doc.project.look.custom = .Image
     s.doc.project.look.none = false
-    s.custom_tab = 2
+    s.custom_tab = 1
     changed(mut s)
 }
 
@@ -2826,11 +2819,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             let t = if at < 0.0 { s.t_src } else { s.tl_start + reel.math.clamp01(at) * s.tl_span() }
             zoom_view(mut s, s.tl_zoom * factor, t)
         }
-        .TimelineZoomTo { v } => {
-            if !s.has_doc { return }
-            zoom_view(mut s, v, s.t_src)
-            reveal_playhead(mut s)
-        }
         .TimelineFit => {
             s.tl_zoom = 1.0
             s.tl_start = 0.0
@@ -3187,29 +3175,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.custom_open = false
             changed(mut s)
         }
-        .CanvasSize { i } => {
-            begin_edit(mut s, 0)
-            let l = s.doc.project.look
-            s.doc.project.look.size = if i == l.size || i >= reel.project.SIZES.len() { 0 } else { i }
-            changed(mut s)
-        }
         .CustomOpen => {
             s.custom_open = !s.custom_open
             if s.custom_open {
                 let l = s.doc.project.look
-                s.custom_tab = match l.custom {
-                    .Gradient => 1
-                    .Image => 2
-                    _ => 0
-                }
+                s.custom_tab = if l.custom == .Image { 1 } else { 0 }
                 s.hex_text = reel.project.hex(l.color)
             }
         }
         .CustomMode { i } => {
-            s.custom_tab = std.num.min<u64>(i, 2)
-            // Color and gradient show at once; an image waits until one is chosen.
+            s.custom_tab = std.num.min<u64>(i, 1)
+            // The color shows at once; an image waits until one is chosen.
             let has_image = s.doc.project.look.image.len() > 0
-            if i < 2 || has_image { set_custom(mut s, if i == 0 { .Solid } else if i == 1 { .Gradient } else { .Image }) }
+            if i == 0 || has_image { set_custom(mut s, if i == 0 { .Solid } else { .Image }) }
         }
         .CustomColor { c } => {
             begin_edit(mut s, 0)
@@ -3225,9 +3203,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 set_custom(mut s, .Solid)
             }
         }
-        .GradFrom { c } => { begin_edit(mut s, 0); s.doc.project.look.grad_from = c; set_custom(mut s, .Gradient) }
-        .GradTo { c } => { begin_edit(mut s, 0); s.doc.project.look.grad_to = c; set_custom(mut s, .Gradient) }
-        .GradAngle { v } => { begin_edit(mut s, 20); s.doc.project.look.grad_angle = v; set_custom(mut s, .Gradient) }
         .ChooseBgImage => {
             if s.has_doc { reel.native.Native.choose_image(bytes(std.path.join(s.home_dir(), "Pictures"))) }
         }
@@ -3238,8 +3213,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Aspect { i } => {
             begin_edit(mut s, 0)
             s.doc.project.look.aspect = reel.project.Aspect.from_index(i)
-            // A ratio replaces a fixed size.
-            s.doc.project.look.size = 0
             changed(mut s)
         }
         .CursorShow => { begin_edit(mut s, 0); s.doc.project.cursor.show = !s.doc.project.cursor.show; changed(mut s) }

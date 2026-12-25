@@ -1,0 +1,144 @@
+/// Backgrounds that match the picture: the native renderer finds the picture's main colors, and
+/// this turns them into a few gradients and fills that go with it.
+namespace reel.palette
+
+/// One of the picture's main colors and its share of the picture (0 to 1).
+@derive(Copy, Eq, Show)
+pub struct Swatch {
+    pub color: u32
+    pub share: f64
+}
+
+/// A color as hue (0 to 360), saturation and lightness (0 to 1).
+@derive(Copy, Show)
+pub struct Hsl {
+    pub h: f64
+    pub s: f64
+    pub l: f64
+}
+
+/// The number of matched backgrounds, and their names.
+pub const COUNT: u64 = 7
+pub const NAMES: [str; 7] = ["Mesh", "Pastel", "Gradient", "Deep", "Glow", "Dark", "Light"]
+/// How the renderer paints each one, and the gradient angle.
+pub const KINDS: [u64; 7] = [1, 1, 0, 0, 1, 2, 2]
+pub const ANGLES: [f64; 7] = [135.0, 135.0, 135.0, 90.0, 135.0, 0.0, 0.0]
+
+priv fn channel(c: u32, shift: u64) -> f64 { ((c.to_u64() >> shift) & 255).to_f64() / 255.0 }
+
+pub fn to_hsl(c: u32) -> Hsl {
+    let r = channel(c, 16)
+    let g = channel(c, 8)
+    let b = channel(c, 0)
+    let hi = reel.math.max(r, reel.math.max(g, b))
+    let lo = reel.math.min(r, reel.math.min(g, b))
+    let l = (hi + lo) / 2.0
+    let d = hi - lo
+    if d < 1e-9 { return Hsl { h: 0.0, s: 0.0, l } }
+    let s = d / (1.0 - reel.math.abs(2.0 * l - 1.0))
+    let h = if hi == r { 60.0 * (((g - b) / d) + (if g < b { 6.0 } else { 0.0 })) } else if hi == g { 60.0 * ((b - r) / d + 2.0) } else { 60.0 * ((r - g) / d + 4.0) }
+    Hsl { h, s: reel.math.clamp01(s), l }
+}
+
+priv fn byte(x: f64) -> u32 { std.f64.round(reel.math.clamp01(x) * 255.0).to_u64().to_u32() }
+
+/// The hue as a 0..360 angle, whatever the input.
+pub fn wrap(h: f64) -> f64 {
+    let x = h - 360.0 * std.f64.floor(h / 360.0)
+    if x >= 360.0 { 0.0 } else { x }
+}
+
+pub fn from_hsl(x: Hsl) -> u32 {
+    let s = reel.math.clamp01(x.s)
+    let l = reel.math.clamp01(x.l)
+    let c = (1.0 - reel.math.abs(2.0 * l - 1.0)) * s
+    let hp = wrap(x.h) / 60.0
+    let m2 = hp - 2.0 * std.f64.floor(hp / 2.0)
+    let xx = c * (1.0 - reel.math.abs(m2 - 1.0))
+    let z: f64 = 0.0
+    let (r, g, b) = if hp < 1.0 { (c, xx, z) } else if hp < 2.0 { (xx, c, z) } else if hp < 3.0 { (z, c, xx) } else if hp < 4.0 { (z, xx, c) } else if hp < 5.0 { (xx, z, c) } else { (c, z, xx) }
+    let m = l - c / 2.0
+    (byte(r + m) << 16u32) | (byte(g + m) << 8u32) | byte(b + m)
+}
+
+/// The distance between two hues around the color wheel (0 to 180).
+pub fn hue_gap(a: f64, b: f64) -> f64 {
+    let d = reel.math.abs(wrap(a) - wrap(b))
+    if d > 180.0 { 360.0 - d } else { d }
+}
+
+/// Three accent colors for the picture: its most colorful main colors with distinct hues. A
+/// picture with little color gets neighbors of its strongest hue (or a quiet slate blue).
+pub fn accents(colors: [Swatch]) -> Vec<Hsl> {
+    let cand: Vec<Hsl> = []
+    let score: Vec<f64> = []
+    for c in colors {
+        let x = to_hsl(c.color)
+        // Colorful, not near black or white, and not a speck.
+        cand.push(x)
+        score.push(x.s * (1.0 - reel.math.min(reel.math.abs(x.l - 0.5) * 1.6, 0.95)) * std.f64.sqrt(c.share + 0.02))
+    }
+    let out: Vec<Hsl> = []
+    let used: Vec<bool> = []
+    for _ in 0..cand.len() { used.push(false) }
+    while out.len() < 3 {
+        let best: u64 = cand.len()
+        for i in 0..cand.len() {
+            if used[i] { continue }
+            if best == cand.len() || score[i] > score[best] { best = i }
+        }
+        if best == cand.len() { break }
+        used[best] = true
+        let x = cand[best]
+        if x.s < 0.12 || score[best] < 0.02 { continue }
+        let distinct = true
+        for o in out { if hue_gap(o.h, x.h) < 25.0 { distinct = false } }
+        if distinct { out.push(Hsl { h: x.h, s: x.s, l: x.l }) }
+    }
+    if out.len() == 0 {
+        // Almost no color: the strongest hue, if any, else slate.
+        let h = 225.0
+        let top = 0.0
+        for x in cand { if x.s > 0.05 && x.s > top { top = x.s; h = x.h } }
+        out.push(Hsl { h, s: 0.4, l: 0.5 })
+    }
+    let a = out[0].h
+    let s0 = out[0].s
+    if out.len() == 1 { out.push(Hsl { h: wrap(a + 40.0), s: s0, l: 0.5 }) }
+    if out.len() == 2 { out.push(Hsl { h: wrap(a - 40.0), s: s0, l: 0.5 }) }
+    // Rich but not loud.
+    for i in 0..out.len() { out[i].s = reel.math.clamp(out[i].s, 0.45, 0.85) }
+    out
+}
+
+priv fn at(x: Hsl, s: f64, l: f64) -> u32 { from_hsl(Hsl { h: x.h, s, l }) }
+
+/// The four colors of matched background `i` (see `NAMES`) for the picture's main colors.
+pub fn colors(pic: [Swatch], i: u64) -> [u32; 4] {
+    let a = accents(pic)
+    let a0 = a[0]
+    let a1 = a[1]
+    let a2 = a[2]
+    match i {
+        0 => [at(a0, reel.math.min(a0.s, 0.7), 0.14), at(a0, a0.s, 0.55), at(a1, a1.s, 0.6), at(a2, a2.s, 0.5)]
+        1 => [at(a0, 0.45, 0.9), at(a1, 0.6, 0.8), at(a2, 0.55, 0.84), at(a0, 0.6, 0.78)]
+        2 => [at(a0, a0.s, 0.58), at(a1, a1.s, 0.45), 0, 0]
+        3 => [at(a0, 0.55, 0.24), at(a1, 0.6, 0.08), 0, 0]
+        4 => {
+            // One blob in the base color, so only two glow.
+            let base = at(a0, 0.35, 0.07)
+            [base, at(a0, a0.s, 0.5), base, at(a1, a1.s, 0.38)]
+        }
+        5 => [at(a0, 0.3, 0.13), 0, 0, 0]
+        _ => [at(a0, 0.35, 0.93), 0, 0, 0]
+    }
+}
+
+/// Matched background `i` as a preset.
+pub fn background(pic: [Swatch], i: u64) -> reel.project.Background {
+    let k = std.num.min<u64>(i, COUNT - 1)
+    reel.project.Background { name: NAMES[k].clone(), kind: KINDS[k], colors: colors(pic, k), angle: ANGLES[k] }
+}
+
+/// How light a color looks, 0 to 1.
+pub fn luma(c: u32) -> f64 { 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0) }

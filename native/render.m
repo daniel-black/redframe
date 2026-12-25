@@ -255,6 +255,89 @@ static CIImage *background(NSDictionary *j, double W, double H) {
     return img;
 }
 
+static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+// One tile of a texture pattern, `n` pixels square: 2 dots, 3 grid lines, 4 diagonal lines. The
+// ink is white (`light`) or black at `alpha`.
+static CIImage *pattern_tile(int kind, int n, BOOL light, double alpha) {
+    CGContextRef g = CGBitmapContextCreate(NULL, (size_t)n, (size_t)n, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    if (!g) return nil;
+    CGFloat v = light ? 1 : 0;
+    CGContextSetRGBFillColor(g, v, v, v, alpha);
+    CGContextSetRGBStrokeColor(g, v, v, v, alpha);
+    if (kind == 2) {
+        double r = MAX(n * 0.07, 1.0);
+        CGContextFillEllipseInRect(g, CGRectMake(n / 2.0 - r, n / 2.0 - r, 2 * r, 2 * r));
+    } else if (kind == 3) {
+        double w = MAX(round(n * 0.025), 1.0);
+        CGContextFillRect(g, CGRectMake(0, 0, n, w));
+        CGContextFillRect(g, CGRectMake(0, w, w, n - w));
+    } else {
+        // 45° lines: one across the middle and the two corner pieces, so the tiles join up.
+        CGContextSetLineWidth(g, MAX(n * 0.08, 1.0));
+        for (int k = -1; k <= 1; k++) {
+            CGContextMoveToPoint(g, k * n, 0);
+            CGContextAddLineToPoint(g, k * n + n, n);
+        }
+        CGContextStrokePath(g);
+    }
+    CGImageRef cg = CGBitmapContextCreateImage(g);
+    CGContextRelease(g);
+    if (!cg) return nil;
+    CIImage *img = [CIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    return img;
+}
+
+// A texture over the background ("tex_kind": 1 grain, 2 dots, 3 grid, 4 lines). "tex_amount"
+// (0..1) is its strength, "tex_size" the pattern's spacing in canvas pixels, "tex_light" white
+// ink (for dark backgrounds) instead of black.
+static CIImage *textured(CIImage *base, NSDictionary *j, double W, double H) {
+    int kind = [j[@"tex_kind"] intValue];
+    double amount = clampd([j[@"tex_amount"] doubleValue], 0, 1);
+    if (kind < 1 || kind > 4 || amount < 0.001) return base;
+    BOOL light = [j[@"tex_light"] boolValue];
+    CGRect canvas = CGRectMake(0, 0, W, H);
+    if (kind == 1) {
+        // Film grain: gray noise blended in soft light (it shows on mid tones), plus a little ink
+        // noise (so it also shows on black or white). About one grain per pixel at 1080p.
+        double unit = MAX(MIN(W, H) / 1080.0, 0.5);
+        CIImage *noise = [[CIFilter filterWithName:@"CIRandomGenerator"].outputImage
+            imageByApplyingTransform:CGAffineTransformMakeScale(unit, unit)];
+        double k = 0.5 * amount;
+        CIFilter *gray = [CIFilter filterWithName:@"CIColorMatrix"];
+        [gray setValue:noise forKey:kCIInputImageKey];
+        [gray setValue:[CIVector vectorWithX:k Y:0 Z:0 W:0] forKey:@"inputRVector"];
+        [gray setValue:[CIVector vectorWithX:k Y:0 Z:0 W:0] forKey:@"inputGVector"];
+        [gray setValue:[CIVector vectorWithX:k Y:0 Z:0 W:0] forKey:@"inputBVector"];
+        [gray setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputAVector"];
+        [gray setValue:[CIVector vectorWithX:0.5 - k / 2 Y:0.5 - k / 2 Z:0.5 - k / 2 W:1] forKey:@"inputBiasVector"];
+        CIImage *soft = [[gray.outputImage imageByCroppingToRect:canvas] imageByApplyingFilter:@"CISoftLightBlendMode"
+            withInputParameters:@{kCIInputBackgroundImageKey: base}];
+        double a = 0.14 * amount, v = light ? 1 : 0;
+        CIFilter *ink = [CIFilter filterWithName:@"CIColorMatrix"];
+        [ink setValue:noise forKey:kCIInputImageKey];
+        [ink setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputRVector"];
+        [ink setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputGVector"];
+        [ink setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:0] forKey:@"inputBVector"];
+        [ink setValue:[CIVector vectorWithX:0 Y:a Z:0 W:0] forKey:@"inputAVector"];
+        [ink setValue:[CIVector vectorWithX:v Y:v Z:v W:0] forKey:@"inputBiasVector"];
+        // Color matrix output is unpremultiplied; premultiply before compositing.
+        CIImage *dots = [[ink.outputImage imageByPremultiplyingAlpha] imageByCroppingToRect:canvas];
+        return [[dots imageByCompositingOverImage:soft] imageByCroppingToRect:canvas];
+    }
+    int n = (int)MAX(round(clampd([j[@"tex_size"] doubleValue], 4, 1000)), 4);
+    CIImage *tile = pattern_tile(kind, n, light, 0.42 * amount);
+    if (!tile) return base;
+    CIFilter *f = [CIFilter filterWithName:@"CIAffineTile"];
+    [f setValue:tile forKey:kCIInputImageKey];
+    [f setValue:[NSAffineTransform transform] forKey:kCIInputTransformKey];
+    // Centered, so the pattern sits evenly around the picture.
+    CGFloat ox = fmod(W / 2 - n / 2.0, n), oy = fmod(H / 2 - n / 2.0, n);
+    CIImage *pat = [[f.outputImage imageByApplyingTransform:CGAffineTransformMakeTranslation(ox, oy)] imageByCroppingToRect:canvas];
+    return [[pat imageByCompositingOverImage:base] imageByCroppingToRect:canvas];
+}
+
 static CIImage *rounded(CGRect r, double radius, CIColor *color) {
     CIFilter *f = [CIFilter filterWithName:@"CIRoundedRectangleGenerator"];
     [f setValue:[CIVector vectorWithCGRect:r] forKey:@"inputExtent"];
@@ -263,7 +346,6 @@ static CIImage *rounded(CGRect r, double radius, CIColor *color) {
     return f.outputImage;
 }
 
-static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // A number from the face object, or `def` when the key is missing (or null).
 static double face_num(NSDictionary *f, NSString *key, double def) {
@@ -384,6 +466,7 @@ static ReelStyle *parse_style(NSString *json) {
     parse_keys(s, j[@"keys"]);
     CGRect canvas = CGRectMake(0, 0, s.W, s.H);
     CIImage *base = background(j, s.W, s.H);
+    if (![j[@"bg_none"] boolValue]) base = textured(base, j, s.W, s.H);
     if (s.shadow > 0.001) {
         // Sized from the picture, not the canvas: with heavy padding a small picture keeps a
         // shadow in proportion to itself.
@@ -2280,6 +2363,81 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     shown[g_shown_next] = out;
     g_shown_next = (g_shown_next + 1) % 3;
     return (uint64_t)(uintptr_t)out;
+    }
+}
+
+// The main colors of a picture (a still, a wallpaper or one movie frame at `t`), for
+// backgrounds that match it: k-means over a small copy. Writes up to `n / 2` pairs (0xRRGGBB,
+// share of the picture from 0 to 1) to `out`, biggest share first, and returns how many.
+uint64_t reel_image_palette(const uint8_t *p, size_t pn, double t, double *out, size_t n) {
+    @autoreleasepool {
+    CIImage *img = bg_source(reel_str(p, pn), t, 1024);
+    if (!img || n < 2) return 0;
+    enum { S = 48, K = 6 };
+    CGRect e = img.extent;
+    double k = S / MAX(MAX(e.size.width, e.size.height), 1);
+    size_t w = (size_t)MAX(round(e.size.width * k), 1), h = (size_t)MAX(round(e.size.height * k), 1);
+    CIImage *small = [[img imageByApplyingTransform:CGAffineTransformMakeTranslation(-e.origin.x, -e.origin.y)]
+        imageByApplyingTransform:CGAffineTransformMakeScale(k, k)];
+    uint8_t px[S * S * 4];
+    memset(px, 0, sizeof px);
+    [ctx() render:small toBitmap:px rowBytes:w * 4 bounds:CGRectMake(0, 0, w, h) format:kCIFormatRGBA8 colorSpace:srgb()];
+    // Keep only solid pixels (a window shot has clear corners), packed to the front.
+    size_t m = 0;
+    for (size_t i = 0; i < w * h; i++) {
+        if (px[i * 4 + 3] < 128) continue;
+        memmove(&px[m * 4], &px[i * 4], 4);
+        m++;
+    }
+    if (m == 0) return 0;
+    double c[K][3], sum[K][4];
+    // Seeds: the average, then each next seed as far as possible from the ones so far.
+    double avg[3] = {0, 0, 0};
+    for (size_t i = 0; i < m; i++) for (int ch = 0; ch < 3; ch++) avg[ch] += px[i * 4 + ch];
+    for (int ch = 0; ch < 3; ch++) c[0][ch] = avg[ch] / m;
+    int kk = 1;
+    for (; kk < K; kk++) {
+        double best = -1; size_t bi = 0;
+        for (size_t i = 0; i < m; i++) {
+            double dmin = 1e18;
+            for (int q = 0; q < kk; q++) {
+                double d = 0;
+                for (int ch = 0; ch < 3; ch++) { double x = px[i * 4 + ch] - c[q][ch]; d += x * x; }
+                dmin = MIN(dmin, d);
+            }
+            if (dmin > best) { best = dmin; bi = i; }
+        }
+        if (best < 400) break; // Every pixel is already close to a seed.
+        for (int ch = 0; ch < 3; ch++) c[kk][ch] = px[bi * 4 + ch];
+    }
+    for (int it = 0; it < 10; it++) {
+        memset(sum, 0, sizeof sum);
+        for (size_t i = 0; i < m; i++) {
+            double dmin = 1e18; int bq = 0;
+            for (int q = 0; q < kk; q++) {
+                double d = 0;
+                for (int ch = 0; ch < 3; ch++) { double x = px[i * 4 + ch] - c[q][ch]; d += x * x; }
+                if (d < dmin) { dmin = d; bq = q; }
+            }
+            for (int ch = 0; ch < 3; ch++) sum[bq][ch] += px[i * 4 + ch];
+            sum[bq][3] += 1;
+        }
+        for (int q = 0; q < kk; q++) if (sum[q][3] > 0) for (int ch = 0; ch < 3; ch++) c[q][ch] = sum[q][ch] / sum[q][3];
+    }
+    // Biggest share first.
+    int order[K];
+    for (int q = 0; q < kk; q++) order[q] = q;
+    for (int a = 0; a < kk; a++) for (int b = a + 1; b < kk; b++) if (sum[order[b]][3] > sum[order[a]][3]) { int x = order[a]; order[a] = order[b]; order[b] = x; }
+    size_t got = 0;
+    for (int a = 0; a < kk && got * 2 + 1 < n; a++) {
+        int q = order[a];
+        if (sum[q][3] <= 0) continue;
+        uint32_t rgbv = ((uint32_t)lround(c[q][0]) << 16) | ((uint32_t)lround(c[q][1]) << 8) | (uint32_t)lround(c[q][2]);
+        out[got * 2] = rgbv;
+        out[got * 2 + 1] = sum[q][3] / m;
+        got++;
+    }
+    return got;
     }
 }
 

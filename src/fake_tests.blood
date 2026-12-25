@@ -300,6 +300,13 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_style ${std.text.from_utf8_lossy(json)}") })
         1
     }
+    fn image_palette(path: [u8], t: f64, mut out: [f64]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("image_palette") })
+        // A mostly white window with a blue and an orange part.
+        let pal: Vec<f64> = [15790320.0, 0.6, 3170496.0, 0.37, 16752640.0, 0.03]
+        for i in 0..std.num.min<u64>(pal.len(), out.len()) { out[i] = pal[i] }
+        3
+    }
     fn preview_minimap(w: u64, h: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_minimap ${w}x${h}") })
         1
@@ -2107,4 +2114,78 @@ test "an area recording dims the rest of the screens from the countdown until it
         reel.app.sync_area_dim(mut s)
         assert !called("area_dim 1")
     }
+}
+
+test "matched backgrounds come from the picture's colors and keep them in the project" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        assert called("image_palette") && s.pic_colors.len() == 3
+        send(mut s, .Matched { i: 0 })
+        let l = s.doc.project.look
+        assert l.custom == .Matched && !l.none && l.matched == 0 && l.matched_colors.len() == 4
+        // The picture's blue leads (the white is the biggest share, but has no color).
+        let h = reel.palette.to_hsl(l.matched_colors[1])
+        assert reel.palette.hue_gap(h.h, reel.palette.to_hsl(0x3060C0).h) < 2.0
+        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st.bg_kind == reel.project.BG_MESH && st.bg_colors[1] == l.matched_colors[1] && st.tex_light
+        // The saved colors stay, whatever the picture's colors are later.
+        s.pic_colors = []
+        let st2 = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st2.bg_colors[1] == l.matched_colors[1]
+        // The Light one is a pale solid: a texture on it uses black ink.
+        s.open_doc("/lib/s")
+        send(mut s, .Matched { i: 6 })
+        send(mut s, .Texture { i: reel.project.TEX_DOTS })
+        let st3 = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 2160, 1080)
+        assert st3.bg_kind == reel.project.BG_SOLID && !st3.tex_light && st3.tex_kind == reel.project.TEX_DOTS
+        assert (st3.tex_size - reel.project.texture_spacing(s.doc.project.look.texture_size)).abs() < 1e-9
+        send(mut s, .Undo)
+        assert s.doc.project.look.texture == reel.project.TEX_NONE
+        // A preset turns it off.
+        send(mut s, .Background { i: 3 })
+        assert s.doc.project.look.custom == .Off
+    }
+}
+
+test "texture strength and size, and the extra presets stay in view for a project that uses one" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = reel.app.State {}
+        s.open_doc("/lib/s")
+        assert !s.bg_more
+        send(mut s, .Texture { i: reel.project.TEX_GRID })
+        send(mut s, .TextureAmount { v: 0.8 })
+        send(mut s, .TextureAmount { v: 1.7 })
+        send(mut s, .TextureSize { v: -1.0 })
+        let l = s.doc.project.look
+        assert l.texture == reel.project.TEX_GRID && l.texture_amount == 1.0 && l.texture_size == 0.0
+        // One undo step for the whole drag of a slider.
+        send(mut s, .Undo)
+        assert s.doc.project.look.texture_size == 0.35
+        send(mut s, .BackgroundMore)
+        assert s.bg_more
+        make_still("/lib/t")
+        write("/lib/t/project.json", "{\"look\":{\"background\":${reel.project.MORE_BACKGROUNDS[3]},\"none\":false}}")
+        s.bg_more = false
+        s.open_doc("/lib/t")
+        assert s.bg_more && s.doc.project.look.background == reel.project.MORE_BACKGROUNDS[3]
+    }
+}
+
+test "palette colors: HSL round trips, and a gray picture still gets three accents" {
+    for c in [0x3060C0u32, 0xFF9E00u32, 0x2DC653u32, 0x7209B7u32] {
+        let back = reel.palette.from_hsl(reel.palette.to_hsl(c))
+        for sh in [0u64, 8, 16] {
+            let d = ((back.to_u64() >> sh) & 255).to_f64() - ((c.to_u64() >> sh) & 255).to_f64()
+            assert d.abs() <= 1.0
+        }
+    }
+    let gray: Vec<reel.palette.Swatch> = [reel.palette.Swatch { color: 0xF2F2F2, share: 0.7 }, reel.palette.Swatch { color: 0x333333, share: 0.3 }]
+    let a = reel.palette.accents(gray)
+    assert a.len() == 3 && a[0].s >= 0.45
+    assert reel.palette.hue_gap(a[0].h, a[1].h) >= 25.0 && reel.palette.hue_gap(a[0].h, a[2].h) >= 25.0
+    for i in 0..reel.palette.COUNT { let _ = reel.palette.background(gray, i) }
+    assert reel.palette.hue_gap(350.0, 10.0) == 20.0 && reel.palette.wrap(-30.0) == 330.0
 }

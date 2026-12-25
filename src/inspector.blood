@@ -358,6 +358,7 @@ priv fn background_name(s: reel.app.State) -> str {
     }
     match l.custom {
         .Solid => "Custom color ${reel.project.hex(l.color)}"
+        .Matched => "Matched: ${reel.palette.NAMES[std.num.min<u64>(l.matched, reel.palette.COUNT - 1)]}"
         .Image => if l.image.len() > 0 { "Custom image" } else { reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)].name.clone() }
         _ => {
             let b = reel.project.BACKGROUNDS[std.num.min<u64>(l.background, reel.project.BACKGROUNDS.len() - 1)]
@@ -481,7 +482,7 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 }
             }
             // Custom… shows the custom colors once they are in use.
-            let custom_on = !l.none && l.custom != .Off
+            let custom_on = !l.none && (l.custom == .Solid || l.custom == .Image)
             let (cf, ct) = match l.custom {
                 // 0 means "plain tile" to the swatch, so pure black draws as 0x000001.
                 .Solid => (std.num.max<u32>(l.color, 1u32), std.num.max<u32>(l.color, 1u32))
@@ -489,11 +490,59 @@ priv fn look(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
             reel.widgets.icon_swatch(mut v, "custom", if l.custom == .Image { "photo" } else { "ellipsis" }, cf, ct, custom_on || s.custom_open, .CustomOpen)
         }
+        let cap = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } })
+        // Backgrounds made from the picture's own colors.
+        if s.pic_colors.len() > 0 {
+            v.text_box("mtl", "Matched to the picture", .Fill, .Hug, cap)
+            let mcols: Vec<ui.GridTrack> = []
+            for _ in 0..SWATCH_COLS { mcols.push(.Fixed(reel.widgets.SWATCH)) }
+            v.grid("mt", ui.Box { w: .Fill, gap: SWATCH_GAP }, mcols) { mut v =>
+                for i in 0..reel.palette.COUNT {
+                    let b = reel.palette.background(s.pic_colors, i)
+                    let on = !l.none && l.custom == .Matched && l.matched == i
+                    let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[3]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    // 0 means "plain tile" to the swatch.
+                    reel.widgets.swatch(mut v, "m$i", std.num.max<u32>(from, 1u32), std.num.max<u32>(to, 1u32), on, .Matched { i })
+                }
+            }
+        }
+        if s.bg_more {
+            v.text_box("mol", "More", .Fill, .Hug, cap)
+            let ocols: Vec<ui.GridTrack> = []
+            for _ in 0..SWATCH_COLS { ocols.push(.Fixed(reel.widgets.SWATCH)) }
+            v.grid("more", ui.Box { w: .Fill, gap: SWATCH_GAP }, ocols) { mut v =>
+                for i in reel.project.MORE_BACKGROUNDS {
+                    let b = reel.project.BACKGROUNDS[i]
+                    let on = !l.none && l.custom == .Off && i == l.background
+                    let (from, to) = if b.kind == reel.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == reel.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    reel.widgets.swatch(mut v, "b$i", from, to, on, .Background { i })
+                }
+            }
+        }
         let nst = v.style(ui.Style { font: reel.theme.font(11.5), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.text_box("name", background_name(s), .Fill, .Hug, nst)
+        v.row("namerow", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("name", background_name(s), .Fill, .Hug, nst)
+            let link = v.style(ui.Style {
+                radius: 5.0, font: reel.theme.font(11.5), pad: ui.Insets.xy(6.0, 2.0)
+                bg: .Some(ui.Color.clear()), hover_bg: .Some(reel.theme.ca(0xFFFFFF, 0.06)), pressed_bg: .Some(reel.theme.ca(0xFFFFFF, 0.1))
+                color: .Some(reel.theme.c(reel.theme.TEXT2)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
+            })
+            v.button_box("more", if s.bg_more { "Fewer" } else { "More…" }, .Hug, .Hug, link, .BackgroundMore)
+        }
         if s.custom_open { custom_panel(s, mut v) }
     v.end(move g5)
     if l.none { return }
+    let gt = reel.widgets.section_open(mut v, "tex", "TEXTURE")
+        let tl: Vec<str> = []
+        for t in reel.project.TEXTURE_LABELS { tl.push(t.clone()) }
+        reel.widgets.segments(mut v, "seg", tl, l.texture, INNER_W, { i => .Texture { i } })
+        if l.texture != reel.project.TEX_NONE {
+            slider_row(mut v, "amt", "Strength", l.texture_amount, 0.0, 1.0, pct(l.texture_amount), { x => .TextureAmount { v: x } })
+            if l.texture != reel.project.TEX_GRAIN {
+                slider_row(mut v, "size", "Size", l.texture_size, 0.0, 1.0, pct(l.texture_size), { x => .TextureSize { v: x } })
+            }
+        }
+    v.end(move gt)
     let g6 = reel.widgets.section_open(mut v, "frame", "FRAME")
         slider_row(mut v, "pad", "Padding", l.padding, 0.0, 0.25, pct(l.padding / 0.25), { x => .Padding { v: x } })
         slider_row(mut v, "rad", "Corners", l.radius, 0.0, 40.0, whole(l.radius), { x => .Radius { v: x } })

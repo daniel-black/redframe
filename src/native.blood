@@ -68,6 +68,7 @@ pub extern service NativeSys {
     fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) = "reel_preview_view"
     fn preview_render(t: f64, spec: [f64]) -> u64 = "reel_preview_render"
     fn preview_minimap(w: u64, h: u64) -> u64 = "reel_preview_minimap"
+    fn image_palette(path: [u8], t: f64, mut out: [f64]) -> u64 = "reel_image_palette"
     fn player_play(rate: f64) = "reel_player_play"
     fn player_pause() = "reel_player_pause"
     fn player_playing() -> u64 = "reel_player_playing"
@@ -183,6 +184,9 @@ pub service Native {
     fn preview_render(t: f64, spec: [f64]) -> u64
     /// The whole canvas of the last preview frame, small, for the zoom minimap (a pixel buffer, or 0).
     fn preview_minimap(w: u64, h: u64) -> u64
+    /// The main colors of a still, a wallpaper or one movie frame: pairs of (0xRRGGBB, share) in
+    /// `out`, biggest share first. Returns how many.
+    fn image_palette(path: [u8], t: f64, mut out: [f64]) -> u64
     fn player_play(rate: f64)
     fn player_pause()
     fn player_playing() -> u64
@@ -284,6 +288,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) { NativeSys.preview_view(x, y, w, h, out_w, out_h) }
     fn preview_render(t: f64, spec: [f64]) -> u64 { NativeSys.preview_render(t, spec) }
     fn preview_minimap(w: u64, h: u64) -> u64 { NativeSys.preview_minimap(w, h) }
+    fn image_palette(path: [u8], t: f64, mut out: [f64]) -> u64 { NativeSys.image_palette(path, t, mut out) }
     fn player_play(rate: f64) { NativeSys.player_play(rate) }
     fn player_pause() { NativeSys.player_pause() }
     fn player_playing() -> u64 { NativeSys.player_playing() }

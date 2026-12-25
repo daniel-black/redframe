@@ -1272,7 +1272,7 @@ test "the zoom minimap shows only while zoomed in, with the view outlined where 
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<reel.app.Msg>(4096u64, 1320.0, 840.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let mini = ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zr").child("mini")
+    let mini = ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom").child("mini")
     assert !has(w, mini)
     s.pv_zoom = 4.0
     s.pv_x = 0.5
@@ -1285,7 +1285,33 @@ test "the zoom minimap shows only while zoomed in, with the view outlined where 
     let (mw, mh) = s.minimap_size()
     assert m.w == mw && m.h == mh
     assert (b.x - (m.x + 0.5 * mw)).abs() < 0.5 && (b.y - (m.y + 0.25 * mh)).abs() < 0.5 && (b.w - mw / 4.0).abs() < 0.5
-    // It sits left of the zoom pill, bottoms lined up.
-    let pill = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zr").child("zoom"))
-    assert m.x + m.w < pill.x && (m.y + m.h - (pill.y + pill.h)).abs() < 0.5
+    // It leads the zoom pill, inside it, before Fit.
+    let pill = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom"))
+    let fit = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zoom").child("fit"))
+    assert m.x >= pill.x && m.y >= pill.y && m.y + m.h <= pill.y + pill.h && m.x + m.w < fit.x
+}
+
+test "the matched row and the More presets line up with the preset grid; texture controls follow the choice" {
+    let s = still_state()
+    s.pic_colors = [reel.palette.Swatch { color: 0x3060C0, share: 0.6 }]
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let bg = look_body().child("bg")
+    assert has(w, bg.child("mt").child("m0")) && has(w, bg.child("mt").child("m6")) && !has(w, bg.child("more"))
+    assert rect_of(w, bg.child("mt").child("m0")).x == rect_of(w, bg.child("sw").child("none")).x
+    assert rect_of(w, bg.child("mt").child("m6")).x == rect_of(w, bg.child("sw").child("b5")).x
+    assert has(w, look_body().child("tex").child("seg")) && !has(w, look_body().child("tex").child("amt"))
+    s.bg_more = true
+    s.doc.project.look.texture = reel.project.TEX_GRAIN
+    let w2 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let last = reel.project.MORE_BACKGROUNDS[reel.project.MORE_BACKGROUNDS.len() - 1]
+    assert has(w2, bg.child("more").child("b$last"))
+    assert has(w2, look_body().child("tex").child("amt")) && !has(w2, look_body().child("tex").child("size"))
+    // No background: no texture section.
+    s.doc.project.look.none = true
+    let w3 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    let _ = w3.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert !has(w3, look_body().child("tex"))
 }

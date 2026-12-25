@@ -58,12 +58,32 @@ pub struct Look {
     pub color: u32 = 0x8C5CFF
     /// The custom wallpaper's file name inside the project folder.
     pub image: str = ""
+    /// A background matched to the picture (`custom` is `Matched`): which of `reel.palette.NAMES`,
+    /// and its colors (kept, so the look stays the same if the picture's colors change).
+    pub matched: u64 = 0
+    pub matched_colors: Vec<u32> = []
+    /// The texture over the background: `TEX_NONE` to `TEX_LINES`.
+    pub texture: u64 = 0
+    /// Its strength, 0 to 1.
+    pub texture_amount: f64 = 0.5
+    /// The pattern's spacing, 0 (fine) to 1 (coarse).
+    pub texture_size: f64 = 0.35
 }
+
+pub const TEX_NONE: u64 = 0
+pub const TEX_GRAIN: u64 = 1
+pub const TEX_DOTS: u64 = 2
+pub const TEX_GRID: u64 = 3
+pub const TEX_LINES: u64 = 4
+pub const TEXTURE_LABELS: [str; 5] = ["None", "Grain", "Dots", "Grid", "Lines"]
+
+/// The pattern's spacing in pixels on a 1080-pixel canvas.
+pub fn texture_spacing(size: f64) -> f64 { 14.0 + 50.0 * reel.math.clamp01(size) }
 
 /// Which custom background `Look` uses (`Off` uses the preset). `Gradient` is only read from
 /// projects made when custom gradients existed: loading turns it into `Off`.
 @derive(Copy, Eq, Show, std.Json)
-pub enum Custom { Off, Solid, Gradient, Image }
+pub enum Custom { Off, Solid, Gradient, Image, Matched }
 
 /// The canvas's width over height.
 pub fn Look.ratio(l: Look, source: f64) -> f64 {
@@ -249,7 +269,7 @@ pub struct Background {
     pub angle: f64 = 135.0
 }
 
-pub const BACKGROUNDS: [Background; 13] = [
+pub const BACKGROUNDS: [Background; 27] = [
     Background { name: "Dusk", kind: BG_MESH, colors: [0x2B1055, 0x7597DE, 0xC471ED, 0x12C2E9] }
     Background { name: "Ember", kind: BG_MESH, colors: [0x3A0CA3, 0xF72585, 0xFF9E00, 0x7209B7] }
     Background { name: "Lagoon", kind: BG_MESH, colors: [0x003049, 0x00B4D8, 0x90E0EF, 0x0077B6] }
@@ -263,7 +283,25 @@ pub const BACKGROUNDS: [Background; 13] = [
     Background { name: "Snow", kind: BG_SOLID, colors: [0xF2F2F5, 0, 0, 0] }
     Background { name: "Ink", kind: BG_SOLID, colors: [0x0B0B0F, 0, 0, 0] }
     Background { name: "Blur", kind: BG_BLUR, colors: [0x6E7FA6, 0x2A2F45, 0, 0] }
+    // More backgrounds (behind the inspector's More button).
+    Background { name: "Aurora", kind: BG_MESH, colors: [0x061A40, 0x00F5D4, 0x9B5DE5, 0x00BBF9] }
+    Background { name: "Rose", kind: BG_MESH, colors: [0x2D0A1F, 0xFF5D8F, 0xFFB3C6, 0x9D4EDD] }
+    Background { name: "Citrus", kind: BG_MESH, colors: [0xFFF3B0, 0xFFB627, 0xA7E163, 0xFF7B54] }
+    Background { name: "Twilight", kind: BG_MESH, colors: [0x10002B, 0x5A189A, 0xE0AAFF, 0x3C096C] }
+    Background { name: "Glacier", kind: BG_MESH, colors: [0xE8F1F8, 0x9AD1F5, 0xC9E4DE, 0x7FA7E8] }
+    Background { name: "Lava", kind: BG_MESH, colors: [0x1A0500, 0xFF4E00, 0xFFB000, 0x9E0031] }
+    Background { name: "Moss", kind: BG_MESH, colors: [0x0F1F14, 0x6A994E, 0xA7C957, 0x386641] }
+    Background { name: "Mint", kind: BG_LINEAR, colors: [0xA8EDEA, 0xFED6E3, 0, 0], angle: 135.0 }
+    Background { name: "Flamingo", kind: BG_LINEAR, colors: [0xFF9A8B, 0xFF6A88, 0, 0], angle: 120.0 }
+    Background { name: "Horizon", kind: BG_LINEAR, colors: [0x355C7D, 0xF67280, 0, 0], angle: 90.0 }
+    Background { name: "Steel", kind: BG_LINEAR, colors: [0x8E9EAB, 0xEEF2F3, 0, 0], angle: 90.0 }
+    Background { name: "Plum", kind: BG_LINEAR, colors: [0x41295A, 0x2F0743, 0, 0], angle: 135.0 }
+    Background { name: "Sand", kind: BG_SOLID, colors: [0xE8DCC8, 0, 0, 0] }
+    Background { name: "Navy", kind: BG_SOLID, colors: [0x0F1B33, 0, 0, 0] }
 ]
+
+/// The presets behind the inspector's More button.
+pub const MORE_BACKGROUNDS: [u64; 14] = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
 /// The presets the inspector shows, in order. Ocean (7) is no longer offered, but projects that
 /// use it keep it: indexes into `BACKGROUNDS` never change.
@@ -399,6 +437,12 @@ pub struct RenderStyle {
     pub jpeg_quality: f64 = 0.85
     /// The keyboard shortcuts, when the recording has any and they are shown (set by the caller).
     pub keys: Option<reel.keys.Style> = .None
+    /// The texture over the background (`TEX_*`), its strength, its spacing in canvas pixels, and
+    /// whether its ink is white.
+    pub tex_kind: u64 = 0
+    pub tex_amount: f64 = 0.0
+    pub tex_size: f64 = 0.0
+    pub tex_light: bool = true
 }
 
 /// How the background is painted: the renderer's kind, its colors and angle, an image path and a
@@ -411,10 +455,31 @@ pub struct Paint {
     pub time: f64 = 0.0
 }
 
+/// Whether the paint looks dark (a texture then uses white ink). Images and blurs count as dark:
+/// the blur is darkened, and white ink at low strength suits most wallpapers.
+pub fn Paint.dark(p: Paint) -> bool {
+    let c = p.colors
+    if p.kind == BG_BLUR || p.kind == BG_IMAGE || c.len() == 0 { return true }
+    let y = if p.kind == BG_SOLID || c.len() < 2 {
+        reel.palette.luma(c[0])
+    } else if p.kind == BG_LINEAR {
+        (reel.palette.luma(c[0]) + reel.palette.luma(c[1])) / 2.0
+    } else {
+        let sum = 0.4 * reel.palette.luma(c[0])
+        for i in 1..std.num.min<u64>(c.len(), 4) { sum += 0.2 * reel.palette.luma(c[i]) }
+        sum
+    }
+    y < 0.6
+}
+
 /// The background a project paints. A custom image that is not set falls back to the preset.
 pub fn paint(p: Project, meta: reel.rec.Meta, dir: str) -> Paint {
     let l = p.look
     if l.custom == .Solid { return Paint { kind: BG_SOLID, colors: [l.color], angle: 0.0 } }
+    if l.custom == .Matched && l.matched_colors.len() > 0 {
+        let k = std.num.min<u64>(l.matched, reel.palette.COUNT - 1)
+        return Paint { kind: reel.palette.KINDS[k], colors: l.matched_colors.clone(), angle: reel.palette.ANGLES[k] }
+    }
     if l.custom == .Image && l.image.len() > 0 {
         return Paint { kind: BG_IMAGE, colors: [0x1C1C1E], angle: 0.0, image: std.path.join(dir, l.image) }
     }
@@ -455,6 +520,10 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         bg_none: p.look.none
         bg_colors: bg.colors
         bg_angle: bg.angle
+        tex_kind: p.look.texture
+        tex_amount: p.look.texture_amount
+        tex_size: texture_spacing(p.look.texture_size) * unit
+        tex_light: bg.dark()
         bg_image: bg.image
         bg_time: bg.time
         src_w: sw

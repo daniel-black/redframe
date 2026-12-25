@@ -300,6 +300,10 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_style ${std.text.from_utf8_lossy(json)}") })
         1
     }
+    fn preview_minimap(w: u64, h: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_minimap ${w}x${h}") })
+        1
+    }
     fn preview_render(t: f64, spec: [f64]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_render") })
         1
@@ -1498,6 +1502,17 @@ test "preview zoom: zooms around a point, pans inside the canvas, and draws only
         assert s.pv_zoom == reel.app.PV_MAX_ZOOM
         send(mut s, .PreviewZoomTo { z: 0.5 })
         assert s.pv_zoom == 1.0 && s.pv_x == 0.0
+        // The minimap draws only while zoomed in, and centers the view where it is clicked.
+        FakeCtrl.clear_calls()
+        assert s.render_minimap() == 0 && !called("preview_minimap 336x210")
+        send(mut s, .PreviewZoomTo { z: 4.0 })
+        let (mw, mh) = s.minimap_size()
+        assert s.render_minimap() == 1 && called("preview_minimap ${std.f32.round(mw * 2.0).to_u64()}x${std.f32.round(mh * 2.0).to_u64()}")
+        send(mut s, .PreviewCenter { x: 0.6, y: 0.1 })
+        assert (s.pv_x - 0.475).abs() < 1e-9 && s.pv_y == 0.0
+        send(mut s, .PreviewCenter { x: 1.0, y: 1.0 })
+        assert (s.pv_x - 0.75).abs() < 1e-9 && (s.pv_y - 0.75).abs() < 1e-9
+        send(mut s, .PreviewFit)
         FakeCtrl.clear_calls()
         s.sync_preview()
         assert called("preview_view 0.0 0.0 1.0 1.0")

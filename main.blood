@@ -179,6 +179,17 @@ pub fn main() -> u8 {
                             s.preview_bound = true
                             r.invalidate(.Editor)
                         }
+                        // The zoom minimap shows the whole canvas of the same frame.
+                        let mp = s.render_minimap()
+                        if mp != 0 {
+                            let mslot = ui.ExternalSlot.new(reel.app.MINIMAP_SLOT) ?? ui.ExternalSlot { raw: reel.app.MINIMAP_SLOT }
+                            let mok = false
+                            let _ = r.with_window(.Editor, { mut w => mok = w.bind_external(mslot, .PixelBuffer, mp, false) })
+                            if mok && !s.minimap_bound {
+                                s.minimap_bound = true
+                                r.invalidate(.Editor)
+                            }
+                        }
                     }
                 }
             } else if !r.is_open(.Editor) {
@@ -186,6 +197,7 @@ pub fn main() -> u8 {
                 s.hot = 0
                 // The binding belongs to the window: send the look and edit again when it opens.
                 s.preview_bound = false
+                s.minimap_bound = false
                 s.preview_dirty = true
                 s.style_key = ""
                 s.timeline_key = ""

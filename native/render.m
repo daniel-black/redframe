@@ -1860,6 +1860,11 @@ static CGRect g_view = {{0, 0}, {1, 1}};
 static size_t g_view_w, g_view_h;
 // The last preview frames handed to the UI.
 static CVPixelBufferRef g_shown[3];
+// The last whole canvas the preview composed (before a zoom cuts out the view), and the
+// minimap images made from it (the UI retains the one it shows).
+static CIImage *g_last_canvas;
+static CVPixelBufferRef g_mini[2];
+static int g_mini_next;
 static int g_shown_next;
 static BOOL g_seeking;
 static double g_seek_pending = -1;
@@ -2073,6 +2078,10 @@ void reel_preview_release(void) {
     cam_preview_clear();
     g_still = nil;
     g_preview_style = nil;
+    g_last_canvas = nil;
+    for (int i = 0; i < 2; i++) {
+        if (g_mini[i]) { CVPixelBufferRelease(g_mini[i]); g_mini[i] = NULL; }
+    }
     g_view = CGRectMake(0, 0, 1, 1);
     for (int i = 0; i < 3; i++) {
         if (g_shown[i]) { CVPixelBufferRelease(g_shown[i]); g_shown[i] = NULL; }
@@ -2249,6 +2258,7 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
         cam = face_input(st, spec, g_last_cam, NULL, g_last_cam_t, g_cam_orient, st.faceBg ? g_preview_seg : nil, g_last_cam_mask, &camMask);
     }
     CIImage *frame = compose(st, src, spec, cam, camMask);
+    g_last_canvas = frame;
     size_t ow = (size_t)st.W, oh = (size_t)st.H;
     if (view_zoomed()) {
         // Cut the view out of the canvas (Core Image's origin is the bottom left) and scale it
@@ -2269,6 +2279,28 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     if (shown[g_shown_next]) CVPixelBufferRelease(shown[g_shown_next]);
     shown[g_shown_next] = out;
     g_shown_next = (g_shown_next + 1) % 3;
+    return (uint64_t)(uintptr_t)out;
+    }
+}
+
+// The whole canvas of the last preview frame at `w` x `h` pixels, for the zoom minimap. Returns
+// a CVPixelBufferRef (Bloodshot keeps the last two alive), or 0 before the first frame.
+uint64_t reel_preview_minimap(uint64_t w, uint64_t h) {
+    @autoreleasepool {
+    ReelStyle *st = g_preview_style;
+    if (!g_last_canvas || !st || w < 2 || h < 2) return 0;
+    CIImage *img = [g_last_canvas imageByCroppingToRect:CGRectMake(0, 0, st.W, st.H)];
+    CIFilter *f = [CIFilter filterWithName:@"CILanczosScaleTransform"];
+    [f setValue:img forKey:kCIInputImageKey];
+    [f setValue:@(h / st.H) forKey:kCIInputScaleKey];
+    [f setValue:@((w / st.W) / (h / st.H)) forKey:kCIInputAspectRatioKey];
+    img = f.outputImage ?: [img imageByApplyingTransform:CGAffineTransformMakeScale(w / st.W, h / st.H)];
+    CVPixelBufferRef out = NULL;
+    if (CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)bgra_attrs(), &out) != kCVReturnSuccess || !out) return 0;
+    [ctx() render:img toCVPixelBuffer:out bounds:CGRectMake(0, 0, w, h) colorSpace:srgb()];
+    if (g_mini[g_mini_next]) CVPixelBufferRelease(g_mini[g_mini_next]);
+    g_mini[g_mini_next] = out;
+    g_mini_next = (g_mini_next + 1) % 2;
     return (uint64_t)(uintptr_t)out;
     }
 }

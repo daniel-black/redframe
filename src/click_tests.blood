@@ -1266,3 +1266,26 @@ test "export: upscaled sizes get a heading badge and tooltips, not a loose note"
     assert w2.slab.shown.find(res.child("h").child("b")) is .Some(_)
     assert rect_of(w2, res.child("h")).h == h0
 }
+
+test "the zoom minimap shows only while zoomed in, with the view outlined where it is" {
+    let s = still_state()
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1320.0, 840.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let mini = ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zr").child("mini")
+    assert !has(w, mini)
+    s.pv_zoom = 4.0
+    s.pv_x = 0.5
+    s.pv_y = 0.25
+    s.minimap_bound = true
+    let w2 = ui.Scene.open<reel.app.Msg>(4096u64, 1320.0, 840.0)
+    let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let m = rect_of(w2, mini)
+    let b = rect_of(w2, mini.child("vw").child("r").child("box"))
+    let (mw, mh) = s.minimap_size()
+    assert m.w == mw && m.h == mh
+    assert (b.x - (m.x + 0.5 * mw)).abs() < 0.5 && (b.y - (m.y + 0.25 * mh)).abs() < 0.5 && (b.w - mw / 4.0).abs() < 0.5
+    // It sits left of the zoom pill, bottoms lined up.
+    let pill = rect_of(w2, ui.key("root").child("main").child("mid").child("stage").child("zoomw").child("zr").child("zoom"))
+    assert m.x + m.w < pill.x && (m.y + m.h - (pill.y + pill.h)).abs() < 0.5
+}

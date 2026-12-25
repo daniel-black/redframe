@@ -739,30 +739,23 @@ priv fn export_tab(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             reel.widgets.segments(mut v, "seg", labels, pick, INNER_W, { i => .GifFps { i } })
         v.end(move g18)
     } else {
-        let g19 = reel.widgets.section_open(mut v, "res", "RESOLUTION")
+        // Sizes above the recording's own add pixels, not detail: they read fainter (with a
+        // tooltip), and picking one puts a badge in the heading.
+        let fixed = s.doc.project.look.fixed_size() is .Some(_)
+        let rm = s.doc.rec.meta
+        let (_, own) = reel.project.canvas_size(s.doc.project.look, rm.width, rm.height, 0)
+        let picked_up = !fixed && reel.project.upscaled(s.doc.project.look, rm.width, rm.height, o.height)
+        let note = if fixed { "" } else { "Original is ${own}p" }
+        let g19 = reel.widgets.section_open_note(mut v, "res", "RESOLUTION", note, if picked_up { "Upscaled" } else { "" })
             if s.doc.project.look.fixed_size() is .Some((fw, fh)) {
                 // A fixed canvas size in Look sets the resolution.
                 text(mut v, "fixed", "$fw × $fh, set by the canvas size in Look.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
             } else {
                 let labels: Vec<str> = []
                 for h in reel.project.HEIGHT_LABELS { labels.push(h.clone()) }
-                // Sizes above the recording's own add pixels, not detail: they read fainter.
-                let rm = s.doc.rec.meta
                 let up: Vec<bool> = []
-                let names: Vec<str> = []
-                for i in 0..reel.project.HEIGHTS.len() {
-                    let u = reel.project.upscaled(s.doc.project.look, rm.width, rm.height, i)
-                    up.push(u)
-                    if u { names.push(reel.project.HEIGHT_LABELS[i].clone()) }
-                }
+                for i in 0..reel.project.HEIGHTS.len() { up.push(reel.project.upscaled(s.doc.project.look, rm.width, rm.height, i)) }
                 reel.widgets.segments_dim(mut v, "seg", labels, up, o.height, INNER_W, { i => .Height { i } })
-                if names.len() > 0 {
-                    let picked = up[std.num.min<u64>(o.height, 4)]
-                    let list = names[0].clone()
-                    for k in 1..names.len() { list.push(" and "); list.push(names[k]) }
-                    let note = if picked { "${reel.project.HEIGHT_LABELS[std.num.min<u64>(o.height, 4)]} is larger than the recording. It adds no detail, only file size." } else { "$list ${if names.len() == 1 { "is" } else { "are" }} larger than the recording and add no detail." }
-                    text(mut v, "up", note, 11.0, ui.FACE_REGULAR, if picked { reel.theme.WARN } else { reel.theme.TEXT3 })
-                }
             }
         v.end(move g19)
         let g20 = reel.widgets.section_open(mut v, "fps", "FRAME RATE")

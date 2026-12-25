@@ -1261,3 +1261,30 @@ test "a library card and a list row stay hovered while the pointer moves over th
         assert shown_fill(w, c0) == rest
     }
 }
+
+test "export: upscaled sizes get a heading badge and tooltips, not a loose note" {
+    let s = reel.app.State {}
+    s.has_doc = true
+    s.doc.rec.meta.width = 1920
+    s.doc.rec.meta.height = 1080
+    s.doc.project.look.none = true
+    s.tab = reel.app.TAB_EXPORT
+    s.doc.project.output.height = 2
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 1400.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let res = ui.key("root").child("main").child("mid").child("inspector").child("body").child("res")
+    // 1080p fits: the note, no badge, and tips only on 1440p and 4K.
+    assert w.slab.shown.find(res.child("h").child("n")) is .Some(_)
+    assert w.slab.shown.find(res.child("h").child("b")) is .None
+    let up: u64 = 0
+    for t in reel.tips.editor(s) { if t.text.starts_with("Larger than the recording (1080p)") { up += 1 } }
+    assert up == 2
+    // 4K: the badge shows, and the heading keeps its height.
+    let h0 = rect_of(w, res.child("h")).h
+    s.doc.project.output.height = 4
+    let w2 = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 1400.0)
+    let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert w2.slab.shown.find(res.child("h").child("b")) is .Some(_)
+    assert rect_of(w2, res.child("h")).h == h0
+}

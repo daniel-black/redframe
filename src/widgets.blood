@@ -302,6 +302,28 @@ pub fn section_open<Msg>(mut v: ui.View<Msg>, key: str, title: str) -> ui.Group 
     g
 }
 
+/// A section whose heading carries a quiet note on the right, and a small amber badge after it
+/// when `badge` is not empty. The heading row keeps one height, so the section never shifts.
+pub fn section_open_note<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: str, badge: str) -> ui.Group {
+    let g = v.open_col(key, ui.Box { w: .Fill, gap: 6.0 })
+    v.row("h", ui.Box { w: .Fill, h: .Fixed(18.0), align: .Center, gap: 6.0 }) { mut v =>
+        heading(mut v, "t", title)
+        v.spacer("s", .Fill, .Fixed(1.0))
+        if note.len() > 0 {
+            let nt = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            v.text("n", note, nt)
+        }
+        if badge.len() > 0 {
+            let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(reel.theme.WARN, 0.14)), radius: 4.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.22)) })
+            let bt = v.style(ui.Style { font: reel.theme.semibold(10.0), color: .Some(reel.theme.c(reel.theme.WARN)) })
+            v.row("b", ui.Box { w: .Hug, h: .Fixed(18.0), style: pill, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                v.text("t", badge, bt)
+            }
+        }
+    }
+    g
+}
+
 /// A compact button with an SF Symbol and a label.
 pub fn tool_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, disabled: bool, move msg: Msg) {
     let ink = if disabled { reel.theme.TEXT3 } else { reel.theme.TEXT2 }

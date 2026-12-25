@@ -74,6 +74,19 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
         out.push(tip(acts.child("lang"), if name.len() > 0 { "Spoken language: $name" } else { "Spoken language" }))
         out.push(tip(acts.child("redo"), "Make the captions again (your fixes are cleared)"))
     }
+    if s.tab == reel.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif && s.doc.project.look.fixed_size() is .None {
+        let body = main.child("mid").child("inspector").child("body")
+        let res = body.child("res")
+        let m = s.doc.rec.meta
+        let (_, own) = reel.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
+        let why = "Larger than the recording (${own}p): adds no detail, only file size"
+        for i in 0..reel.project.HEIGHTS.len() {
+            if reel.project.upscaled(s.doc.project.look, m.width, m.height, i) {
+                out.push(Tip { id: res.child("seg").child("s$i"), text: why.clone(), clip: body })
+            }
+        }
+        out.push(Tip { id: res.child("h").child("b"), text: "${reel.project.HEIGHT_LABELS[std.num.min<u64>(s.doc.project.output.height, 4)]} is larger than the recording (${own}p). It adds no detail, only file size. Original keeps every pixel.", clip: body })
+    }
     let tr = main.child("bottom").child("transport")
     out.push(tip(tr.child("start"), "Go to the start"))
     out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))

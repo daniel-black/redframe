@@ -36,7 +36,6 @@ pub struct Word {
 @derive(Show, std.Json)
 pub struct Transcript {
     pub version: u64 = 1
-    pub lang: str = ""
     pub words: Vec<Word> = []
 }
 
@@ -183,16 +182,7 @@ pub fn set_fix(mut fixes: Vec<Fix>, start: f64, text: str) {
 
 /// The cue showing at source time `t`, if any.
 pub fn at(cues: [Cue], t: f64) -> Option<u64> {
-    // Cues are sorted and do not overlap: find the last one that starts at or before `t`.
-    let lo: u64 = 0
-    let hi: u64 = cues.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if cues[mid].start <= t { lo = mid + 1 } else { hi = mid }
-    }
-    if lo == 0 { return .None }
-    let i = lo - 1
-    if t < cues[i].end { .Some(i) } else { .None }
+    reel.timeline.sorted_at(cues.len(), t, { i => cues[i].start }, { i => cues[i].end })
 }
 
 /// The captions' spec fields at source time `t`: the cue (-1 for none), its fade, and the word

@@ -237,10 +237,6 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     fn open_file(path: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("open_file ${std.text.from_utf8_lossy(path)}") })
     }
-    fn trash(path: [u8]) -> u64 {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("trash ${std.text.from_utf8_lossy(path)}") })
-        1
-    }
     fn activate() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("activate") })
     }
@@ -308,10 +304,6 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_render") })
         1
     }
-    fn preview_ready() -> u64 {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_ready") })
-        1
-    }
     fn player_play(rate: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_play") })
     }
@@ -342,10 +334,6 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn export_cancel() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_cancel") })
-    }
-    fn image_rgba(path: [u8], max_w: u64, max_h: u64, mut buf: [u8], mut wh: [u64]) -> u64 {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("image_rgba ${std.text.from_utf8_lossy(path)}") })
-        1
     }
     fn menubar(on: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("menubar ${on}") })
@@ -1280,10 +1268,10 @@ test "the library order is saved in the settings" {
         mkdir("/lib")
         let s = reel.app.State {}
         s.library_root = "/lib"
-        send(mut s, .SetSort { i: reel.library.SORT_NAME })
+        event(mut s, "view sort ${reel.library.SORT_NAME}")
         assert s.settings.library_sort == reel.library.SORT_NAME
         assert reel.settings.load("/lib").library_sort == reel.library.SORT_NAME
-        send(mut s, .SetSort { i: 7 })
+        event(mut s, "view sort 7")
         assert s.settings.library_sort == reel.library.SORT_NAME
         // Old settings files without the field load with the default.
         write("/lib/.settings.json", "{\"auto_copy\":true}")
@@ -1535,7 +1523,7 @@ test "the library view and card size are saved, and thumbnails follow the view" 
         assert reel.settings.load("/lib").thumb_size == 2
         send(mut s, .SetThumbSize { i: 7 })
         assert s.settings.thumb_size == 2
-        send(mut s, .SetLibraryList { on: true })
+        event(mut s, "view list")
         assert s.settings.library_list && reel.settings.load("/lib").library_list
         // The thumbnail size follows the view, so the main loop binds them again.
         assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)

@@ -36,7 +36,6 @@ pub struct Mark {
 
 /// The colors a mark can have. Red first: arrows and boxes are usually red.
 pub const COLORS: [u32; 8] = [0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0x8C5CFF, 0xFFFFFF, 0x1C1C1E]
-pub const COLOR_NAMES: [str; 8] = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "White", "Black"]
 
 /// The default color for a new mark of `kind`: highlights are yellow, redactions black.
 pub fn default_color(kind: u64, chosen: u64) -> u64 {

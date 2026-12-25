@@ -33,7 +33,6 @@ pub const ZOOM_SEL: u32 = 0x9C76FF
 pub const SPEED: u32 = 0xB86B1F
 pub const SPEED_SEL: u32 = 0xF2A03D
 pub const PLAYHEAD: u32 = 0xFF453A
-pub const SELECT: u32 = 0x8C5CFF
 
 pub fn c(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
 
@@ -45,7 +44,6 @@ pub fn medium(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_MEDIUM) }
 
 pub fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_SEMIBOLD) }
 
-pub fn bold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_BOLD) }
 
 /// Digits that do not jiggle as they change.
 /// The system font with tabular (fixed-width) digits. Use it for every number that changes

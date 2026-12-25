@@ -129,14 +129,6 @@ pub fn out_near(pieces: [Piece], t: f64) -> f64 {
     out_duration(pieces)
 }
 
-/// The speed at source time `t` (1 outside speed spans).
-pub fn speed_at(speeds: [SpeedSpan], t: f64) -> f64 {
-    for s in speeds {
-        if t >= s.start && t < s.end { return s.speed }
-    }
-    1.0
-}
-
 /// Pieces flattened for the native player: `src_start, src_end, speed` per piece.
 pub fn flat(pieces: [Piece]) -> Vec<f64> {
     let out: Vec<f64> = Vec.with_capacity(pieces.len() * 3)
@@ -149,6 +141,20 @@ pub fn flat(pieces: [Piece]) -> Vec<f64> {
 }
 
 priv fn near(a: f64, b: f64) -> bool { reel.math.abs(a - b) < 1e-9 }
+
+/// Of `n` sorted spans that do not overlap (span `i` runs from `start(i)` to `end(i)`), the one
+/// showing at `t`: the last one that starts at or before `t`, if `t` is before its end.
+pub fn sorted_at(n: u64, t: f64, start: u64 -> f64, end: u64 -> f64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi: u64 = n
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if start(mid) <= t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return .None }
+    let i = lo - 1
+    if t < end(i) { .Some(i) } else { .None }
+}
 
 test "no edits keeps the whole recording" {
     let p = build(10.0, 0.0, 10.0, [], [])

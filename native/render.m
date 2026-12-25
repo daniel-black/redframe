@@ -2273,9 +2273,6 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     }
 }
 
-// 1 when the preview has a source frame (the first decode after opening can take a moment).
-uint64_t reel_preview_ready(void) { return g_last_src ? 1 : 0; }
-
 // ---------------------------------------------------------------------------------------------
 // Export
 // ---------------------------------------------------------------------------------------------
@@ -2586,36 +2583,6 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
         }
     });
     return 1;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Images for the library
-// ---------------------------------------------------------------------------------------------
-
-// Decodes an image file into RGBA8 pixels, fitted inside `max_w` x `max_h`. Writes width and
-// height into `wh` and returns the bytes needed (call again with a big enough buffer).
-uint64_t reel_image_rgba(const uint8_t *p, size_t n, uint64_t max_w, uint64_t max_h, uint8_t *buf, size_t cap, uint64_t *wh, size_t wh_n) {
-    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
-    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
-    if (!src) return 0;
-    CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
-    CFRelease(src);
-    if (!img) return 0;
-    double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img);
-    double k = MIN(1.0, MIN(max_w / iw, max_h / ih));
-    size_t w = MAX((size_t)(iw * k), 1), h = MAX((size_t)(ih * k), 1);
-    uint64_t need = (uint64_t)w * h * 4;
-    if (wh && wh_n >= 2) { wh[0] = w; wh[1] = h; }
-    if (buf && cap >= need) {
-        CGContextRef c = CGBitmapContextCreate(buf, w, h, 8, w * 4, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-        if (c) {
-            CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
-            CGContextDrawImage(c, CGRectMake(0, 0, w, h), img);
-            CGContextRelease(c);
-        }
-    }
-    CGImageRelease(img);
-    return need;
 }
 
 // ---------------------------------------------------------------------------------------------

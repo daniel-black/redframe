@@ -13,7 +13,6 @@ namespace reel.face
 pub const SHAPE_CIRCLE: u64 = 0
 pub const SHAPE_SQUARE: u64 = 1
 pub const SHAPE_RECT: u64 = 2
-pub const SHAPE_LABELS: [str; 3] = ["Circle", "Square", "Rectangle"]
 
 pub const CORNER_TL: u64 = 0
 pub const CORNER_TR: u64 = 1
@@ -23,11 +22,7 @@ pub const CORNER_BR: u64 = 3
 pub const BG_NONE: u64 = 0
 pub const BG_BLUR: u64 = 1
 pub const BG_REMOVE: u64 = 2
-pub const BG_LABELS: [str; 3] = ["Keep", "Blur", "Remove"]
 
-/// Bubble sizes (its height, as a share of the canvas height).
-pub const SIZES: [f64; 3] = [0.2, 0.28, 0.38]
-pub const SIZE_LABELS: [str; 3] = ["S", "M", "L"]
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct Look {

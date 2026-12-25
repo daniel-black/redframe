@@ -90,15 +90,7 @@ pub fn build(shortcuts: [reel.rec.Shortcut]) -> Vec<Cue> {
 
 /// The cue showing at source time `t`, if any.
 pub fn at(cues: [Cue], t: f64) -> Option<u64> {
-    let lo: u64 = 0
-    let hi: u64 = cues.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if cues[mid].start <= t { lo = mid + 1 } else { hi = mid }
-    }
-    if lo == 0 { return .None }
-    let i = lo - 1
-    if t < cues[i].end { .Some(i) } else { .None }
+    reel.timeline.sorted_at(cues.len(), t, { i => cues[i].start }, { i => cues[i].end })
 }
 
 /// The spec fields at source time `t`: the cue (-1 for none) and its fade.

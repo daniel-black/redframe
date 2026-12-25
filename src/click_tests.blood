@@ -509,7 +509,6 @@ priv fn search_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
         .SearchClear => s.search = ""
         .OpenItem { i } => s.notice = "open $i"
         .RenameItem { i } => s.notice = "rename $i"
-        .SetSort { i } => s.settings.library_sort = i
         _ => {}
     }
     c
@@ -908,7 +907,7 @@ test "the background grid is two full rows of seven inside the inspector" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let sw = look_body().child("bg").child("sw")
-    assert reel.inspector.swatch_count() == 2 * reel.inspector.SWATCH_COLS
+    assert reel.project.SHOWN_BACKGROUNDS.len() + 2 == 2 * reel.inspector.SWATCH_COLS
     let tiles: Vec<ui.Rect> = [rect_of(w, sw.child("none"))]
     for i in reel.project.SHOWN_BACKGROUNDS { tiles.push(rect_of(w, sw.child("b$i"))) }
     tiles.push(rect_of(w, sw.child("custom")))

@@ -351,9 +351,6 @@ priv fn face(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 pub const SWATCH_COLS: u64 = 7
 pub const SWATCH_GAP: f32 = 5.0
 
-/// The number of tiles in the background grid.
-pub fn swatch_count() -> u64 { reel.project.SHOWN_BACKGROUNDS.len() + 2 }
-
 priv fn background_name(s: reel.app.State) -> str {
     let l = s.doc.project.look
     if l.none {

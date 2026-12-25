@@ -110,13 +110,11 @@ pub enum Msg {
     SearchClear
     /// ⌘F: put the keyboard focus in the search field.
     SearchFocus
-    /// The library order (reel.library.SORT_*).
-    SetSort { i: u64 }
     /// ⌘+ (1) or ⌘− (-1): a bigger or smaller card size.
     ThumbStep { by: i64 }
     /// Opens the library's View menu (cards or list, the size, the order).
     ViewMenu
-    SetLibraryList { on: bool }
+    /// ⌘0: the medium card size.
     SetThumbSize { i: u64 }
     /// Turns a card's title into a text field.
     RenameItem { i: u64 }
@@ -497,7 +495,6 @@ pub struct State {
     pub drag: Option<Drag> = .None
     pub ed_w: f32 = 1320.0
     pub ed_h: f32 = 840.0
-    pub ed_scale: f32 = 2.0
     /// Frames to keep rendering after a change (seeks decode asynchronously).
     pub hot: u64 = 0
     pub preview_bound: bool = false
@@ -628,7 +625,7 @@ priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
     screen_frame(0)
 }
 
-/// Saves the settings; a failure shows in the Settings window.
+/// Shows the library as a list (or cards).
 priv fn set_library_list(mut s: State, on: bool) needs { std.sys.Fs } {
     if on == s.settings.library_list { return }
     s.settings.library_list = on
@@ -649,6 +646,16 @@ priv fn set_sort(mut s: State, i: u64) needs { std.sys.Fs } {
     save_settings(mut s)
 }
 
+/// Opens the Settings window with fresh login-item and Input Monitoring states.
+priv fn open_settings(mut s: State) needs { reel.native.Native } {
+    s.settings_open = true
+    s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
+    s.login = reel.native.Native.login_item(9)
+    s.settings_note = ""
+    reel.native.Native.activate()
+}
+
+/// Saves the settings; a failure shows in the Settings window.
 priv fn save_settings(mut s: State) needs { std.sys.Fs } {
     if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Bloodshot could not save the settings." }
 }
@@ -656,6 +663,13 @@ priv fn save_settings(mut s: State) needs { std.sys.Fs } {
 /// Where exports go.
 pub fn State.exports_dir(s: State) -> str {
     if s.settings.export_dir.len() > 0 { s.settings.export_dir.clone() } else { std.path.join(s.library_root, "Exports") }
+}
+
+/// The exports folder, made if it is missing, or "" when it cannot be made.
+priv fn exports_folder(s: State) -> str needs { std.sys.Fs } {
+    let folder = s.exports_dir()
+    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
+    if made { folder } else { "" }
 }
 
 /// The user's home folder (the library is ~/Movies/Bloodshot).
@@ -687,10 +701,15 @@ priv fn say_long(mut s: State, text: str) needs { reel.native.Native } {
 /// project JSON from before the edit.
 priv fn commit_edit(mut s: State, before: str) {
     if std.json.encode(s.doc.project) == before { return }
+    push_undo(mut s, before)
+    s.edit_kind = 0
+}
+
+/// Adds an undo step (the project as it was) and clears redo. Past 120 steps, the oldest 20 go.
+priv fn push_undo(mut s: State, before: str) {
     s.undo.push(before.clone())
     if s.undo.len() > 120 { s.undo = s.undo.slice(s.undo.len() - 100, s.undo.len()) }
     s.redo = []
-    s.edit_kind = 0
 }
 
 /// True while something on screen moves on its own, so the runner needs a frame timer.
@@ -1072,10 +1091,9 @@ priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec
 /// Saves the frame under the playhead, with the full look, as a PNG in the Exports folder.
 priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc || s.is_still() { return }
-    let folder = s.exports_dir()
-    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
-    if !made {
-        say(mut s, "Bloodshot could not create the folder $folder.")
+    let folder = exports_folder(s)
+    if folder.len() == 0 {
+        say(mut s, "Bloodshot could not create the folder ${s.exports_dir()}.")
         return
     }
     let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
@@ -1153,7 +1171,6 @@ pub fn State.preview_size(s: State) -> (f32, f32) {
     (std.f32.floor(w), std.f32.floor(h))
 }
 
-/// The timeline's track width in points.
 /// The source seconds the timeline shows.
 pub fn State.tl_span(s: State) -> f64 {
     let d = s.duration()
@@ -1626,9 +1643,7 @@ priv fn write_srt(mut s: State) needs { std.sys.Fs } {
 priv fn begin_edit(mut s: State, kind: u64) needs { reel.native.Native } {
     let t = now()
     if kind == 0 || kind != s.edit_kind || t - s.edit_at > 1.0 {
-        s.undo.push(std.json.encode(s.doc.project))
-        if s.undo.len() > 120 { s.undo = s.undo.slice(s.undo.len() - 100, s.undo.len()) }
-        s.redo = []
+        push_undo(mut s, std.json.encode(s.doc.project))
     }
     s.edit_kind = kind
     s.edit_at = t
@@ -2133,11 +2148,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         } else if arg == "stop" {
             stop_record(mut s, false)
         } else if arg == "settings" {
-            s.settings_open = true
-            s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
-            s.login = reel.native.Native.login_item(9)
-            s.settings_note = ""
-            reel.native.Native.activate()
+            open_settings(mut s)
         } else if arg == "record-window" {
             if s.phase == .Idle { pick_window(mut s) }
         } else if arg == "quit" {
@@ -2289,11 +2300,10 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
 
 /// Saves the still, with its look, as a PNG in the Exports folder.
 priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
-    let folder = s.exports_dir()
-    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
-    if !made {
+    let folder = exports_folder(s)
+    if folder.len() == 0 {
         s.export = .Failed
-        s.export_error = "Bloodshot could not create the folder $folder."
+        s.export_error = "Bloodshot could not create the folder ${s.exports_dir()}."
         return
     }
     let o = s.doc.project.output
@@ -2351,11 +2361,10 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         s.export_error = "There is nothing to export. The edit removes the whole recording."
         return
     }
-    let folder = s.exports_dir()
-    let made = try { std.sys.Fs.make_dir_all(folder)?; true } catch { std.sys.IoError { .. } => false }
-    if !made {
+    let folder = exports_folder(s)
+    if folder.len() == 0 {
         s.export = .Failed
-        s.export_error = "Bloodshot could not create the folder $folder."
+        s.export_error = "Bloodshot could not create the folder ${s.exports_dir()}."
         return
     }
     let path = export_path_for(folder, s.export_file_stem(), if gif { "gif" } else { "mp4" })
@@ -2385,7 +2394,8 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     if !s.has_doc || !s.preview_dirty { return }
     s.preview_dirty = false
     let (pw, ph) = s.preview_size()
-    let k = s.ed_scale
+    // The preview renders at Retina size.
+    let k: f32 = 2.0
     let vw = reel.project.even((pw * k).to_f64())
     let vh = reel.project.even((ph * k).to_f64())
     // Zoomed in, the look is drawn bigger and the preview shows part of it.
@@ -2849,7 +2859,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .SearchText { value } => s.search = value
         .SearchClear => s.search = ""
         .SearchFocus => c.focus(reel.home.search_id())
-        .SetLibraryList { on } => set_library_list(mut s, on)
         .SetThumbSize { i } => set_thumb_size(mut s, i)
         .ThumbStep { by } => {
             // In the list, a size step goes back to cards (the smallest or the largest).
@@ -2861,7 +2870,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             let i = s.settings.thumb_size.to_i64() + by
             if i >= 0 && i <= 2 { set_thumb_size(mut s, i.to_u64()) }
         }
-        .SetSort { i } => set_sort(mut s, i)
         .ViewMenu => reel.native.Native.popup_menu(bytes(reel.home.view_menu(s)))
         .RenameItem { i } => {
             let .Some(it) = s.library.get_view(i) else { return }
@@ -2887,13 +2895,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             // Bloodshot keeps running in the menu bar, so the screenshot shortcuts still work.
             s.home_hidden = true
         }
-        .OpenSettings => {
-            s.settings_open = true
-            s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
-            s.login = reel.native.Native.login_item(9)
-            s.settings_note = ""
-            reel.native.Native.activate()
-        }
+        .OpenSettings => open_settings(mut s)
         .SettingsClosed => s.settings_open = false
         .SetLogin { on } => {
             s.settings_note = ""

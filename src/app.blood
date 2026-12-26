@@ -83,7 +83,6 @@ pub enum Msg {
     SetMode { i: u64 }
     PickDisplay { i: u64 }
     PickWindow { i: u64 }
-    PickArea
     ToggleMic
     ToggleSystem
     ToggleCamera
@@ -1343,7 +1342,8 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
         s.error = "There are no windows to record. Open a window, then try again."
         return
     }
-    if s.mode == 2 && s.area.len() != 4 {
+    // An area recording asks for the area each time, as a screenshot does.
+    if s.mode == 2 {
         s.phase = .PickingArea
         reel.native.Native.pick_area()
         return
@@ -2633,12 +2633,6 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .PickWindow { i } => {
             s.window = i
             reel.sources.request_preview(s)
-        }
-        .PickArea => {
-            if !(s.phase == .Idle) { return }
-            s.mode = 2
-            s.phase = .PickingArea
-            reel.native.Native.pick_area()
         }
         .ToggleMic => {
             if !s.mic {

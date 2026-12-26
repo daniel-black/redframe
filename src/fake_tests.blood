@@ -2193,3 +2193,22 @@ test "palette colors: HSL round trips, and a gray picture still gets three accen
     for i in 0..reel.palette.COUNT { let _ = reel.palette.background(gray, i) }
     assert reel.palette.hue_gap(350.0, 10.0) == 20.0 && reel.palette.wrap(-30.0) == 330.0
 }
+
+test "in Area mode, Record asks for the area every time, like Screenshot" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        s.mode = 2
+        // An area from an earlier recording is not reused.
+        s.area = [10.0, 10.0, 400.0, 300.0]
+        FakeCtrl.clear_calls()
+        send(mut s, .Record)
+        assert s.phase == .PickingArea && called("pick_area")
+        send(mut s, .TakeShot)
+        s.phase = .Idle
+        FakeCtrl.clear_calls()
+        send(mut s, .TakeShot)
+        assert s.phase == .PickingShot && called("pick_area")
+    }
+}

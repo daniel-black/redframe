@@ -229,12 +229,13 @@ priv fn sources(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             source_preview(s, mut v)
         }
     } else {
-        let has = s.area.len() == 4
-        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0 })
-        v.col("area", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.all(14.0), align: .Center }) { mut v =>
-            let label = if has { "Area ${dims(s.area[2], s.area[3])} at ${dims(s.area[0], s.area[1]).replace(" × ", ", ")}" } else { "Drag over the part of the screen you want to record." }
-            text(mut v, "t", label, 12.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT2)
-            reel.widgets.button(mut v, "pick", if has { "Choose Again and Record…" } else { "Choose Area and Record…" }, .Plain, .PickArea)
+        // Like the other modes, the area is chosen by the main buttons: Record or Screenshot
+        // asks for it each time.
+        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        v.col("area", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.xy(16.0, 18.0), align: .Center }) { mut v =>
+            v.system_symbol("i", "rectangle.dashed", 30.0, 24.0, 1, .StyleInk)
+            let st = v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Center), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+            v.text_box("t", "Press Record or Screenshot, then drag over the part of the screen you want.", .Fill, .Hug, st)
         }
     }
 }

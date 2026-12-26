@@ -1480,3 +1480,15 @@ test "the first cards of every tab get a slot ahead of time" {
     // Each tab's first cards are spares; a small library is spare in full.
     for i in 0..s.library.len() { assert spare[i] }
 }
+
+test "the update banner shows the new version with Download and close buttons" {
+    let s = dated_library()
+    s.update_version = "0.2.0"
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let b = ui.key("root").child("lib").child("update")
+    assert has(w, b.child("get")) && has(w, b.child("x"))
+    let r = rect_of(w, b.child("get"))
+    assert r.x + r.w <= redframe.home.W
+}

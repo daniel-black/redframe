@@ -1,0 +1,60 @@
+/// The update check: Redframe asks GitHub for its newest release a few times a day and shows a
+/// "new version" banner with a download link. It downloads nothing itself.
+namespace redframe.update
+
+/// The GitHub repository releases come from.
+pub const REPO: str = "daniel-black/redframe"
+
+/// How often a running Redframe asks again, in milliseconds (6 hours).
+pub const EVERY_MS: i64 = 21600000
+
+/// A version's numbers: "v1.2.3" and "1.2.3" give [1, 2, 3]. A part stops at its first
+/// non-digit ("3-beta" is 3). Empty for text with no leading number.
+pub fn numbers(v: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let t = if v.starts_with("v") || v.starts_with("V") { v[1..v.len()].clone() } else { v.clone() }
+    for part in t.split(".") {
+        let n: u64 = 0
+        let digits: u64 = 0
+        for k in 0..part.len() {
+            let b = part.byte(k)
+            if b < 48u8 || b > 57u8 { break }
+            n = n * 10 + (b - 48u8).to_u64()
+            digits += 1
+        }
+        if digits == 0 { break }
+        out.push(n)
+    }
+    out
+}
+
+/// True when release `tag` is newer than the running `current` version. A missing part counts
+/// as 0 ("1.2" is "1.2.0"). Text that is not a version is never newer.
+pub fn newer(tag: str, current: str) -> bool {
+    let a = numbers(tag)
+    let b = numbers(current)
+    if a.len() == 0 || b.len() == 0 { return false }
+    let n = if a.len() > b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        let x = a.get_cloned(i) ?? 0
+        let y = b.get_cloned(i) ?? 0
+        if x != y { return x > y }
+    }
+    false
+}
+
+/// A release page link Redframe opens: only this repository's pages on GitHub.
+pub fn trusted_url(url: str) -> bool {
+    url.starts_with("https://github.com/${REPO}/")
+}
+
+test "versions compare by their numbers" {
+    assert numbers("v1.10.2") == [1u64, 10u64, 2u64]
+    assert numbers("0.2.0-beta") == [0u64, 2u64, 0u64]
+    assert numbers("latest").len() == 0
+    assert newer("v0.2.0", "0.1.0") && newer("0.1.10", "0.1.9") && newer("1.0", "0.9.9")
+    assert !newer("v0.1.0", "0.1.0") && !newer("0.1", "0.1.0") && !newer("0.0.9", "0.1.0")
+    assert !newer("nightly", "0.1.0") && !newer("v0.2.0", "")
+    assert trusted_url("https://github.com/daniel-black/redframe/releases/tag/v0.2.0")
+    assert !trusted_url("https://example.com/daniel-black/redframe/") && !trusted_url("http://github.com/daniel-black/redframe/x")
+}

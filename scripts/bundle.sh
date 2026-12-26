@@ -12,6 +12,10 @@ export PATH="$HOME/.blood/bin:$PATH"
 
 blood build -o build/redframe
 
+# The version comes from package.blood.
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood | head -1)
+[ -n "$version" ] || { echo "No version in package.blood" >&2; exit 1; }
+
 # The build number counts commits, so each build of a new commit is newer to macOS.
 build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 
@@ -31,11 +35,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>
     <string>Redframe</string>
     <key>CFBundleIdentifier</key>
-    <string>local.bloodshot.app</string>
+    <string>io.github.daniel-black.redframe</string>
     <key>CFBundleVersion</key>
     <string>$build_number</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>$version</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>NSHumanReadableCopyright</key>
@@ -62,8 +66,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The app was called Bloodshot before: its bundle id and its certificate keep that name, so the
-# permissions macOS gave it carry over.
+# The first signing identity found: "Redframe Dev", or "Bloodshot Dev" (the app's old name).
+# Releases must always use the same one, so macOS keeps the permissions across updates.
 ident=""
 for n in "Redframe Dev" "Bloodshot Dev"; do
     if security find-identity -v -p codesigning | grep -q "\"$n\""; then ident="$n"; break; fi
@@ -76,4 +80,4 @@ else
     echo "Signed ad hoc (Screen Recording permission resets on each rebuild; see scripts/make-dev-cert.sh)"
 fi
 
-echo "Built $app"
+echo "Built $app ($version)"

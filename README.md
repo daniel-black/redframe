@@ -1,12 +1,52 @@
 # Redframe
 
-The red in the name nods to Blood, the language it is written in; the icon is a red blood cell
-that doubles as a camera lens. (It was called Bloodshot, and Reel before that. Its library moves
-from `~/Movies/Bloodshot` to `~/Movies/Redframe` the first time it runs. The bundle id stays
-`local.bloodshot.app`, so the permissions macOS gave it carry over.)
+Redframe is a free, open-source screen recorder, editor and screenshot tool for macOS. It is
+written in [Blood](https://github.com/anomalyco/blood), with a thin Objective-C layer for the
+macOS media APIs. Your recordings and screenshots stay on your Mac.
 
-Redframe is a screen recorder and editor for macOS, written in [Blood](https://blood-lang.org) with a
-thin Objective-C layer for the macOS media APIs.
+## Install
+
+Redframe needs macOS 15 or later on a Mac with Apple Silicon.
+
+### Download
+
+1. Download `Redframe-<version>.zip` from the
+   [latest release](https://github.com/daniel-black/redframe/releases/latest).
+2. Unzip it, and move **Redframe** to your **Applications** folder.
+3. Open Redframe. macOS blocks it the first time, because Apple did not check it (that needs a
+   paid Apple developer account). Click **Done**.
+4. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next
+   to Redframe. Enter your password.
+
+If you use Terminal, this command does steps 3 and 4:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Redframe.app
+```
+
+On the first recording or screenshot, macOS asks for Screen Recording permission. Turn on
+Redframe in **System Settings > Privacy & Security > Screen & System Audio Recording**, then
+quit and reopen Redframe.
+
+**Updates:** Home shows a banner when a new version is out. Download it and replace the old app.
+macOS asks you to do step 4 again for each new download, but your permissions stay.
+
+### Build from source
+
+You need the Xcode Command Line Tools (`xcode-select --install`) and
+[Blood](https://github.com/anomalyco/blood) 0.0.23. An app you build yourself opens with no
+warning.
+
+```sh
+git clone https://github.com/daniel-black/redframe.git
+cd redframe
+./scripts/bundle.sh
+mv build/Redframe.app /Applications/
+```
+
+With no signing certificate, macOS asks for permissions again after each rebuild. To keep them,
+run `./scripts/make-dev-cert.sh` once before you build. It makes a certificate that works only on
+your Mac.
 
 - Record a display, one window, or an area you drag out. Add system audio and the microphone if
   you want them.
@@ -70,32 +110,29 @@ thin Objective-C layer for the macOS media APIs.
 - Redframe lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
   Redframe window open it has no Dock icon. The menu records, captures, opens Redframe and Settings.
 - Settings (⌘,): open at login, the screenshot panel, auto-copy, hide desktop icons, the
-  pointer in screenshots, the screenshot shortcuts, and where exports go.
+  pointer in screenshots, the shortcuts, where exports go, and the update check.
+- The update check asks GitHub for the newest release a few times a day. It sends nothing else.
+  Turn it off in Settings > General.
 - Deleting moves items to the Trash, with Undo on Home for a few seconds.
 
-## Build and run
-
-Needs macOS 15 or later on Apple Silicon and the Blood toolchain in `~/.blood/bin`.
+## Develop
 
 ```sh
-export PATH="$HOME/.blood/bin:$PATH"
-./scripts/bundle.sh          # builds build/Redframe.app
-open build/Redframe.app
+blood test src/                                          # run the tests
+blood build --dev -o build/redframe-dev && ./build/redframe-dev   # run without a bundle
 ```
 
-On the first recording, macOS asks for Screen Recording permission. Allow Redframe in System
-Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Redframe.
+A development build has no version, so it never checks for updates. Its permissions belong to
+the terminal app that starts it.
 
-Each rebuild with an ad-hoc signature looks like a new app to macOS, so it asks again. To keep the
-permission across rebuilds, create a local signing certificate once:
+To publish a release:
 
-```sh
-./scripts/make-dev-cert.sh   # adds a "Redframe Dev" certificate to your login keychain
-./scripts/bundle.sh          # now signs with it
-```
+1. Raise `version` in `package.blood`, and commit.
+2. Run `./scripts/release.sh --publish`. It builds and signs `build/Redframe-<version>.zip`, tags
+   the commit and creates the GitHub release.
 
-For development, `blood build --dev -o build/redframe-dev && ./build/redframe-dev` runs without a bundle.
-Permissions then belong to the terminal app that starts it.
+Sign every release with the same certificate: macOS then keeps people's permissions when they
+update. Keep a backup of it (Keychain Access > File > Export Items).
 
 ## Use
 
@@ -163,3 +200,7 @@ click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `projec
 `thumb.jpg` and `waveform.bin` (cached audio peaks for the timeline, made on first open).
 
 Run the tests with `blood test src/`.
+
+## License
+
+[MIT](LICENSE)

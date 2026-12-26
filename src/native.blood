@@ -21,6 +21,10 @@ pub extern service NativeSys {
     fn transcribe_cancel() = "redframe_transcribe_cancel"
     fn copy_string(text: [u8]) -> u64 = "redframe_copy_string"
     fn open_privacy(which: u64) = "redframe_open_privacy"
+    // Updates (native/update.m)
+    fn app_version(mut buf: [u8]) -> u64 = "redframe_app_version"
+    fn check_update(repo: [u8]) = "redframe_check_update"
+    fn open_url(url: [u8]) = "redframe_open_url"
     fn keys_access(request: u64) -> u64 = "redframe_keys_access"
     fn sources_refresh() = "redframe_sources_refresh"
     fn sources_json(mut buf: [u8]) -> u64 = "redframe_sources_json"
@@ -141,6 +145,11 @@ pub service Native {
     /// Puts plain text on the clipboard.
     fn copy_string(text: [u8]) -> u64
     fn open_privacy(which: u64)
+    /// The app's version from its bundle ("" in a development build); ask GitHub for the newest
+    /// release of `repo` (posts `update TAG URL`); open an https page in the browser.
+    fn app_version(mut buf: [u8]) -> u64
+    fn check_update(repo: [u8])
+    fn open_url(url: [u8])
     /// Input Monitoring, for recording keyboard shortcuts: 2 allowed, 0 not. `request` 1 asks.
     fn keys_access(request: u64) -> u64
     fn sources_refresh()
@@ -254,6 +263,9 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn transcribe_cancel() { NativeSys.transcribe_cancel() }
     fn copy_string(text: [u8]) -> u64 { NativeSys.copy_string(text) }
     fn open_privacy(which: u64) { NativeSys.open_privacy(which) }
+    fn app_version(mut buf: [u8]) -> u64 { NativeSys.app_version(mut buf) }
+    fn check_update(repo: [u8]) { NativeSys.check_update(repo) }
+    fn open_url(url: [u8]) { NativeSys.open_url(url) }
     fn keys_access(request: u64) -> u64 { NativeSys.keys_access(request) }
     fn sources_refresh() { NativeSys.sources_refresh() }
     fn sources_json(mut buf: [u8]) -> u64 { NativeSys.sources_json(mut buf) }
@@ -347,6 +359,13 @@ pub fn screens() -> Vec<f64> needs { Native } {
 }
 
 /// The library folder (~/Movies/Redframe).
+/// The app's version ("" in a development build, which never checks for updates).
+pub fn app_version() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(256, 0u8)
+    let n = Native.app_version(mut buf)
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
 pub fn library_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.library_dir(mut buf)

@@ -504,6 +504,20 @@ priv fn banner(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
+/// A newer Redframe is out: its version, a Download button (opens the release page) and a close
+/// button (that version does not show again).
+priv fn update_banner(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    if s.update_version.len() == 0 { return }
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.ca(redframe.theme.ACCENT, 0.12)), radius: 9.0, border_w: 1.0, border: .Some(redframe.theme.ca(redframe.theme.ACCENT, 0.35)), color: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)) })
+    v.row("update", ui.Box { w: .Fill, style: st, align: .Center, gap: 10.0, pad: ui.Insets { left: 12.0, top: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
+        v.system_symbol("i", "arrow.down.circle.fill", 18.0, 14.0, 1, .StyleInk)
+        let t = v.style(ui.Style { font: redframe.theme.font(12.5), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
+        v.text_box("t", "Redframe ${s.update_version} is available.", .Fill, .Hug, t)
+        redframe.widgets.button_sized(mut v, "get", "Download", .Primary, .Fixed(92.0), 26.0, 12.5, .OpenUpdate)
+        redframe.widgets.icon_button(mut v, "x", "xmark", 24.0, false, false, .DismissUpdate)
+    }
+}
+
 /// The search field.
 pub fn search_id() -> ui.Id { ui.key("root").child("lib").child("bar").child("search").child("fs").child("f") }
 
@@ -813,6 +827,7 @@ priv fn library(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
         if s.library.len() > 0 { search_bar(s, mut v) }
         banner(s, mut v)
+        update_banner(s, mut v)
         trash_toast(s, mut v)
         if s.library.len() > 0 && shown_items(s).len() == 0 && s.search.trim().len() == 0 {
             // A kind with nothing in it yet.

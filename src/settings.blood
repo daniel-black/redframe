@@ -36,6 +36,10 @@ pub struct Settings {
     pub library_kind: u64 = 0
     /// Play the camera sound when a screenshot is taken.
     pub shot_sound: bool = true
+    /// Ask GitHub a few times a day whether a newer Redframe is out.
+    pub check_updates: bool = true
+    /// A version whose banner was closed: it does not show again (a newer one does).
+    pub skip_update: str = ""
 }
 
 /// True when there is a previous area to capture again.
@@ -205,6 +209,9 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             redframe.widgets.button_sized(mut v, "choose", "Choose…", .Plain, .Fixed(86.0), 28.0, 12.5, .ChooseExportDir)
         }
     v.end(move g3)
+    let g4 = card(mut v, "updates", "UPDATES")
+        switch_row(mut v, "check", "Check for new versions", "Redframe asks GitHub a few times a day. Nothing else is sent.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
+    v.end(move g4)
 }
 
 priv fn shots_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {

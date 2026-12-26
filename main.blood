@@ -73,6 +73,8 @@ priv fn shell(s: redframe.app.State, mut sh: ui.app.Shell<redframe.app.Win, redf
     if s.shot_dir.len() > 0 { sh.every("shot", std.time.millis(500), .ShotTick) }
     if s.trash_until > 0.0 || s.copied_until > 0.0 { sh.every("toast", std.time.millis(250), .ToastTick) }
     if s.quit_at > 0.0 { sh.every("quit", std.time.millis(500), .QuitTick) }
+    // Ask GitHub for a newer release a few times a day.
+    if s.settings.check_updates { sh.every("update", std.time.millis(redframe.update.EVERY_MS), .UpdateTick) }
     // A recording's card the pointer rests on: wait, then play its preview at about 30 fps.
     if s.hovering() { sh.every("hover", std.time.millis(33), .HoverTick) }
     // Home's microphone meter, while the monitor runs.

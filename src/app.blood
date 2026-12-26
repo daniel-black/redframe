@@ -155,6 +155,12 @@ pub enum Msg {
     ResetExportDir
     ShowHome
     DismissError
+    /// Time to ask GitHub for a newer release again.
+    UpdateTick
+    /// Open the newer release's download page; close its banner.
+    OpenUpdate
+    DismissUpdate
+    SetCheckUpdates { on: bool }
     // Screenshots
     TakeShot
     ShotCopy
@@ -431,6 +437,9 @@ pub struct State {
     pub settings_open: bool = false
     /// The Settings page shown (redframe.settings.PAGE_*).
     pub settings_page: u64 = 0
+    /// A newer release on GitHub (its version and page), shown as a banner on Home.
+    pub update_version: str = ""
+    pub update_url: str = ""
     /// Launch at login: 0 off, 1 on, 2 waiting for approval.
     pub login: u64 = 0
     /// A problem to show in the Settings window.
@@ -2131,6 +2140,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         let had = redframe.sources.target(s)
         s.sources = fresh
         if redframe.sources.target(s) != had { redframe.sources.request_preview(s) }
+    } else if name == "update" {
+        got_update(mut s, arg)
     } else if name == "source-preview" {
         s.src_preview_ready = arg
     } else if name == "app-inactive" {
@@ -2574,6 +2585,27 @@ pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { red
 // Update
 // ---------------------------------------------------------------------------------------------
 
+/// Asks GitHub for the newest release, when the setting is on and this is a real app (a
+/// development build has no version). The answer comes back as an `update` event.
+priv fn check_update(s: State) needs { redframe.native.Native } {
+    if !s.settings.check_updates || redframe.native.app_version().len() == 0 { return }
+    redframe.native.Native.check_update(bytes(redframe.update.REPO))
+}
+
+/// GitHub's answer: `TAG URL`. A newer version than this one, not closed before, shows its banner.
+priv fn got_update(mut s: State, arg: str) needs { redframe.native.Native } {
+    let parts = arg.split(" ")
+    if parts.len() != 2 || !s.settings.check_updates { return }
+    let tag = parts[0].clone()
+    let url = parts[1].clone()
+    let current = redframe.native.app_version()
+    if !redframe.update.newer(tag, current) || !redframe.update.trusted_url(url) { return }
+    let version = if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }
+    if version == s.settings.skip_update { return }
+    s.update_version = version
+    s.update_url = url
+}
+
 pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     s.screen_ok = redframe.native.Native.screen_access(0) == 1
     redframe.native.Native.sources_refresh()
@@ -2582,6 +2614,7 @@ pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     s.settings = redframe.settings.load(s.library_root)
     redframe.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
     redframe.native.Native.menubar(1)
+    check_update(s)
     redframe.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
     redframe.native.Native.main_screen(mut scr)
@@ -3076,6 +3109,23 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             redframe.native.Native.sources_refresh()
         }
         .DismissError => s.error = ""
+        .UpdateTick => check_update(s)
+        .OpenUpdate => if s.update_url.len() > 0 { redframe.native.Native.open_url(bytes(s.update_url)) }
+        .DismissUpdate => {
+            s.settings.skip_update = s.update_version.clone()
+            s.update_version = ""
+            s.update_url = ""
+            save_settings(mut s)
+        }
+        .SetCheckUpdates { on } => {
+            s.settings.check_updates = on
+            if !on {
+                s.update_version = ""
+                s.update_url = ""
+            }
+            save_settings(mut s)
+            if on { check_update(s) }
+        }
         .StopRecording => stop_record(mut s, false)
         .DiscardRecording => {
             // One click arms it; a second click within 3 seconds discards.

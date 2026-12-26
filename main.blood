@@ -100,6 +100,22 @@ priv fn draw(id: redframe.app.Win, s: redframe.app.State, mut v: ui.View<redfram
     }
 }
 
+/// Shows native pixel buffer `pb` in external slot `n` of window `id` (slot `fallback` when `n` is
+/// out of range). True when it bound.
+priv fn bind_pixels(mut r: ui.app.Runner<redframe.app.Win, redframe.app.Msg>, id: redframe.app.Win, n: u32, fallback: u32, pb: u64, premultiplied: bool) -> bool needs { ui.WindowHost, ui.MacUnsafeHost } {
+    let slot = ui.ExternalSlot.new(n) ?? ui.ExternalSlot { raw: fallback }
+    let ok = false
+    let _ = r.with_window(id, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, premultiplied) })
+    ok
+}
+
+/// Sends a window's tooltips to the native side when they changed. `sent` holds the last spec sent.
+priv fn send_tips(title: str, move spec: str, mut sent: str) needs { redframe.native.Native } {
+    if spec == sent { return }
+    redframe.native.Native.set_tooltips(redframe.app.bytes(title), redframe.app.bytes(spec))
+    sent = move spec
+}
+
 /// Binds app icons that Home wants and changed, and a new source preview frame.
 priv fn bind_home_images(mut s: redframe.app.State, mut r: ui.app.Runner<redframe.app.Win, redframe.app.Msg>) needs { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, redframe.native.Native } {
     let wanted = redframe.sources.wanted_icons(s)
@@ -114,11 +130,7 @@ priv fn bind_home_images(mut s: redframe.app.State, mut r: ui.app.Runner<redfram
             }
             let (bundle, name) = redframe.sources.key_parts(k)
             let pb = redframe.native.Native.app_icon(redframe.app.bytes(bundle), redframe.app.bytes(name), redframe.sources.ICON_PX)
-            let ok = false
-            if pb != 0 {
-                let slot = ui.ExternalSlot.new(redframe.sources.ICON_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: redframe.sources.ICON_SLOT }
-                let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
-            }
+            let ok = pb != 0 && bind_pixels(mut r, .Home, redframe.sources.ICON_SLOT + i.to_u32(), redframe.sources.ICON_SLOT, pb, true)
             bound.push(ok)
         }
         s.icons = wanted
@@ -127,11 +139,7 @@ priv fn bind_home_images(mut s: redframe.app.State, mut r: ui.app.Runner<redfram
     }
     if s.src_preview_ready.len() > 0 {
         let pb = redframe.native.Native.source_preview_image()
-        let ok = false
-        if pb != 0 {
-            let slot = ui.ExternalSlot.new(redframe.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: redframe.sources.PREVIEW_SLOT }
-            let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
-        }
+        let ok = pb != 0 && bind_pixels(mut r, .Home, redframe.sources.PREVIEW_SLOT, redframe.sources.PREVIEW_SLOT, pb, true)
         // A new frame for the same source shows without a redraw (the slot's image changes in
         // place); only the first frame of a new selection replaces the placeholder.
         if ok && s.src_preview_key != s.src_preview_ready {
@@ -153,7 +161,6 @@ pub fn main() -> u8 {
         defer r.close()
         r.set_quit_policy(.Explicit)
         let spec: Vec<f64> = Vec.filled(redframe.plan.SPEC, 0.0)
-        let preview_slot = ui.ExternalSlot.new(PREVIEW_SLOT) ?? ui.ExternalSlot { raw: 1u32 }
         while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => redframe.app.on(mut st, move m, mut c) }) {
             // Home's microphone meter: the monitor runs only while Home shows the switch on.
             redframe.audio.sync_monitor(mut s, r.is_open(.Home))
@@ -177,8 +184,7 @@ pub fn main() -> u8 {
                     if s.hot > 0 { s.hot -= 1 }
                     let pb = s.render_preview(mut spec)
                     if pb != 0 {
-                        let ok = false
-                        let _ = r.with_window(.Editor, { mut w => ok = w.bind_external(preview_slot, .PixelBuffer, pb, false) })
+                        let ok = bind_pixels(mut r, .Editor, PREVIEW_SLOT, PREVIEW_SLOT, pb, false)
                         if ok && !s.preview_bound {
                             s.preview_bound = true
                             r.invalidate(.Editor)
@@ -189,10 +195,7 @@ pub fn main() -> u8 {
                 // Nothing to render without the editor; a leftover count would keep the tick alive.
                 s.hot = 0
                 // The binding belongs to the window: send the look and edit again when it opens.
-                s.preview_bound = false
-                s.preview_dirty = true
-                s.style_key = ""
-                s.timeline_key = ""
+                s.reset_preview()
             }
             // Editor shortcuts step aside while a text field has focus.
             let focus = ui.Id.none()
@@ -204,10 +207,8 @@ pub fn main() -> u8 {
                     let spec = redframe.tips.spec(lw.session.scene, redframe.tips.editor(s))
                     r.restore_slot(ix, move lw)
                     if rescrolled { r.invalidate(.Editor) }
-                    if spec != s.tips_editor {
-                        redframe.native.Native.set_tooltips(redframe.app.bytes(s.editor_title()), redframe.app.bytes(spec))
-                        s.tips_editor = spec
-                    }
+                    let title = s.editor_title()
+                    send_tips(title, move spec, mut s.tips_editor)
                 }
             } else {
                 s.tips_editor = ""
@@ -220,10 +221,7 @@ pub fn main() -> u8 {
                     let spec = redframe.tips.spec(lw.session.scene, redframe.tips.shot())
                     if redframe.tips.rect(lw.session.scene, ui.key("shot").child("th")) is .Some(rc) { drag_rect = rc }
                     r.restore_slot(ix, move lw)
-                    if spec != s.tips_shot {
-                        redframe.native.Native.set_tooltips(redframe.app.bytes("Redframe Screenshot"), redframe.app.bytes(spec))
-                        s.tips_shot = spec
-                    }
+                    send_tips("Redframe Screenshot", move spec, mut s.tips_shot)
                 }
                 if s.shot_dir.len() > 0 && drag_rect.2 > 0.0 {
                     drag_key = "${drag_rect.0} ${drag_rect.1} ${drag_rect.2} ${drag_rect.3} ${s.shot_dir}"
@@ -254,10 +252,7 @@ pub fn main() -> u8 {
                         r.invalidate(.Home)
                         r.wake_now()
                     }
-                    if spec != s.tips_home {
-                        redframe.native.Native.set_tooltips(redframe.app.bytes("Redframe"), redframe.app.bytes(spec))
-                        s.tips_home = spec
-                    }
+                    send_tips("Redframe", move spec, mut s.tips_home)
                 }
             } else {
                 s.tips_home = ""
@@ -281,10 +276,7 @@ pub fn main() -> u8 {
                     s.shot_thumb_dirty = false
                     let path = std.path.join(s.shot_dir, "thumb.jpg")
                     let pb = redframe.native.Native.thumb(redframe.app.bytes(path), std.f32.round(redframe.hud.SHOT_THUMB_W * 2.0).to_u64(), std.f32.round(redframe.hud.SHOT_THUMB_H * 2.0).to_u64())
-                    let slot = ui.ExternalSlot.new(redframe.hud.SHOT_SLOT) ?? ui.ExternalSlot { raw: redframe.hud.SHOT_SLOT }
-                    let ok = false
-                    if pb != 0 { let _ = r.with_window(.Shot, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) }) }
-                    s.shot_thumb = ok
+                    s.shot_thumb = pb != 0 && bind_pixels(mut r, .Shot, redframe.hud.SHOT_SLOT, redframe.hud.SHOT_SLOT, pb, false)
                     r.invalidate(.Shot)
                 }
             } else {
@@ -319,10 +311,7 @@ pub fn main() -> u8 {
                     if path.len() == 0 { continue }
                     let pb = redframe.native.Native.thumb(redframe.app.bytes(path), w, h)
                     if pb == 0 { continue }
-                    let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: redframe.home.THUMB_SLOT }
-                    let ok = false
-                    let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
-                    if ok {
+                    if bind_pixels(mut r, .Home, s.thumb_slot[i], redframe.home.THUMB_SLOT, pb, true) {
                         s.thumbs[i] = true
                         s.thumb_key[i] = key.clone()
                         changed = true
@@ -333,10 +322,7 @@ pub fn main() -> u8 {
                 if s.hover_live && hi < s.thumb_slot.len() && s.thumb_slot[hi] != 0u32 {
                     let pb = redframe.native.Native.hover_frame()
                     if pb != 0 {
-                        let slot = ui.ExternalSlot.new(s.thumb_slot[hi]) ?? ui.ExternalSlot { raw: redframe.home.THUMB_SLOT }
-                        let ok = false
-                        let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
-                        if ok {
+                        if bind_pixels(mut r, .Home, s.thumb_slot[hi], redframe.home.THUMB_SLOT, pb, true) {
                             s.thumbs[hi] = true
                             s.thumb_key[hi] = "hover"
                             changed = true

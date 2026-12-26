@@ -379,7 +379,6 @@ pub fn screens() -> Vec<f64> needs { Native } {
     buf.slice(0, n * 4)
 }
 
-/// The library folder (~/Movies/Redframe).
 /// A fresh, empty folder for files made to be shared.
 pub fn share_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
@@ -394,6 +393,7 @@ pub fn app_version() -> str needs { Native } {
     std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
 }
 
+/// The library folder (~/Movies/Redframe).
 pub fn library_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.library_dir(mut buf)

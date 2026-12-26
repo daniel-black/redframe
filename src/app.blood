@@ -613,30 +613,56 @@ priv fn now() -> f64 needs { redframe.native.Native } { redframe.native.Native.h
 
 pub fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
 
-priv fn remove_zoom(v: [redframe.camera.Zoom], at: u64) -> Vec<redframe.camera.Zoom> {
-    let out: Vec<redframe.camera.Zoom> = []
-    for i in 0..v.len() { if i != at { out.push(v[i]) } }
-    out
+/// A region on a timeline track: a stretch of source time from `start` to `end`.
+priv trait Region {
+    fn bounds(r: Self) -> (f64, f64);
 }
 
-priv fn remove_speed(v: [redframe.timeline.SpeedSpan], at: u64) -> Vec<redframe.timeline.SpeedSpan> {
-    let out: Vec<redframe.timeline.SpeedSpan> = []
-    for i in 0..v.len() { if i != at { out.push(v[i]) } }
-    out
+impl Region for redframe.camera.Zoom { fn bounds(r: Self) -> (f64, f64) { (r.start, r.end) } }
+impl Region for redframe.timeline.SpeedSpan { fn bounds(r: Self) -> (f64, f64) { (r.start, r.end) } }
+impl Region for redframe.timeline.Span { fn bounds(r: Self) -> (f64, f64) { (r.start, r.end) } }
+impl Region for redframe.face.Span { fn bounds(r: Self) -> (f64, f64) { (r.start, r.end) } }
+
+/// Sorts regions by start.
+priv fn sort_regions<T: Region>(mut v: Vec<T>) {
+    v.sort_by { a, b =>
+        let x = a.bounds().0
+        let y = b.bounds().0
+        if x < y { .Less } else if x > y { .Greater } else { .Equal }
+    }
 }
 
-priv fn remove_span(v: [redframe.timeline.Span], at: u64) -> Vec<redframe.timeline.Span> {
-    let out: Vec<redframe.timeline.Span> = []
-    for i in 0..v.len() { if i != at { out.push(v[i]) } }
-    out
+/// Adds a region to a track, keeps the track sorted by start, and returns the region's index.
+priv fn insert_region<T: Region>(mut v: Vec<T>, move r: T) -> u64 {
+    let start = r.bounds().0
+    v.push(move r)
+    sort_regions(mut v)
+    let at = 0
+    for i in 0..v.len() { if v[i].bounds().0 == start { at = i } }
+    at
 }
 
-priv fn sort_speeds(mut v: Vec<redframe.timeline.SpeedSpan>) {
-    v.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+/// The free room around source time `t` on a track, not counting region `skip`:
+/// (previous end, next start).
+priv fn region_room<T: Region>(v: [T], skip: u64, t: f64, dur: f64) -> (f64, f64) {
+    let lo = 0.0
+    let hi = dur
+    for i in 0..v.len() {
+        if i == skip { continue }
+        let (start, end) = v[i].bounds()
+        if end <= t && end > lo { lo = end }
+        if start >= t && start < hi { hi = start }
+    }
+    (lo, hi)
 }
 
-priv fn sort_spans(mut v: Vec<redframe.timeline.Span>) {
-    v.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+/// Whether source time `t` falls inside a region of a track.
+priv fn inside_any_region<T: Region>(v: [T], t: f64) -> bool {
+    for r in v {
+        let (start, end) = r.bounds()
+        if t >= start && t < end { return true }
+    }
+    false
 }
 
 pub const PLAY_RATES: [f64; 3] = [1.0, 0.5, 0.25]
@@ -649,11 +675,17 @@ pub fn play_rate_index(rate: f64) -> u64 {
 
 priv fn next_play_rate(rate: f64) -> f64 { PLAY_RATES[(play_rate_index(rate) + 1) % PLAY_RATES.len()] }
 
-/// Shows a short message in the editor toolbar for a few seconds.
-priv fn say(mut s: State, text: str) needs { redframe.native.Native } {
+/// Shows a message in the editor toolbar for `secs` seconds.
+priv fn say_for(mut s: State, text: str, secs: f64) needs { redframe.native.Native } {
     s.notice = text.clone()
-    s.notice_until = now() + 3.5
+    s.notice_until = now() + secs
 }
+
+/// Shows a short message in the editor toolbar for a few seconds.
+priv fn say(mut s: State, text: str) needs { redframe.native.Native } { say_for(mut s, text, 3.5) }
+
+/// Shows an important message in the editor toolbar for longer.
+priv fn say_long(mut s: State, text: str) needs { redframe.native.Native } { say_for(mut s, text, 10.0) }
 
 /// Moves a library item to the Trash; Home offers Undo for a few seconds.
 priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
@@ -768,12 +800,6 @@ pub fn hotkey_label(id: u64) -> str {
         8 => "⌃⌥⇧4"
         _ => "a shortcut"
     }
-}
-
-/// Shows an important message in the editor toolbar for longer.
-priv fn say_long(mut s: State, text: str) needs { redframe.native.Native } {
-    s.notice = text.clone()
-    s.notice_until = now() + 10.0
 }
 
 /// Records an undo step for an edit already made, if it changed anything. `before` is the
@@ -1621,8 +1647,6 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     s.drag = .None
     s.undo = []
     s.redo = []
-    s.style_key = ""
-    s.timeline_key = ""
     s.marks_key = ""
     s.tool = redframe.markup.TOOL_SELECT
     s.mark_sel = NO_MARK
@@ -1631,8 +1655,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     s.pv_x = 0.0
     s.pv_y = 0.0
     s.view_key = ""
-    s.preview_dirty = true
-    s.preview_bound = false
+    s.reset_preview()
     s.hot = 90
     s.export = .Idle
     s.error = ""
@@ -1646,12 +1669,10 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     s.tl_start = 0.0
     // The window title changes with the document: send the tooltips again.
     s.tips_editor = ""
-    if d_damaged(s) {
+    if s.doc.damaged {
         say_long(mut s, "Redframe could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
     }
 }
-
-priv fn d_damaged(s: State) -> bool { s.doc.damaged }
 
 /// A new inspector tab starts at the top. The tabs share one scroll view, and an offset left
 /// over from a longer tab could not be scrolled back. True when the scroll moved.
@@ -1903,43 +1924,28 @@ priv fn seek_out(mut s: State, t: f64) needs { redframe.native.Native } {
     s.hot = std.num.max<u64>(s.hot, 30)
 }
 
-/// The free room around source time `t` on a track: (previous end, next start).
-priv fn zoom_room(zs: [redframe.camera.Zoom], skip: u64, t: f64, dur: f64) -> (f64, f64) {
-    let lo = 0.0
-    let hi = dur
-    for i in 0..zs.len() {
-        if i == skip { continue }
-        let z = zs[i]
-        if z.end <= t && z.end > lo { lo = z.end }
-        if z.start >= t && z.start < hi { hi = z.start }
-    }
-    (lo, hi)
-}
-
-priv fn speed_room(sp: [redframe.timeline.SpeedSpan], skip: u64, t: f64, dur: f64) -> (f64, f64) {
-    let lo = 0.0
-    let hi = dur
-    for i in 0..sp.len() {
-        if i == skip { continue }
-        let z = sp[i]
-        if z.end <= t && z.end > lo { lo = z.end }
-        if z.start >= t && z.start < hi { hi = z.start }
-    }
-    (lo, hi)
-}
-
-priv fn inside_any_zoom(zs: [redframe.camera.Zoom], t: f64) -> bool {
-    for z in zs { if t >= z.start && t < z.end { return true } }
-    false
-}
-
-priv fn inside_any_speed(sp: [redframe.timeline.SpeedSpan], t: f64) -> bool {
-    for z in sp { if t >= z.start && t < z.end { return true } }
-    false
-}
-
 /// The shortest region a drag makes.
 const MIN_REGION: f64 = 0.25
+
+/// The latest trim start: it leaves the shortest clip before the trim end.
+priv fn trim_start_max(s: State) -> f64 { s.doc.project.trim_end(s.duration()) - MIN_REGION * 2.0 }
+
+/// Moves the trim start to source time `t` (kept in range) and seeks there.
+priv fn set_trim_start(mut s: State, t: f64) needs { redframe.native.Native } {
+    s.doc.project.edits.trim_start = redframe.math.clamp(t, 0.0, redframe.math.max(trim_start_max(s), 0.0))
+    changed(mut s)
+    seek_src(mut s, s.doc.project.edits.trim_start)
+}
+
+/// Moves the trim end to source time `t` (kept in range; the very end means no trim) and seeks
+/// just before it.
+priv fn set_trim_end(mut s: State, t: f64) needs { redframe.native.Native } {
+    let dur = s.duration()
+    let v = redframe.math.clamp(t, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
+    s.doc.project.edits.trim_end = if v >= dur - 1e-3 { -1.0 } else { v }
+    changed(mut s)
+    seek_src(mut s, v - 0.001)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Timeline gestures
@@ -2026,17 +2032,11 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
         .Seek => seek_src(mut s, t)
         .TrimStart => {
             if first { begin_edit(mut s, 0) }
-            let hi = s.doc.project.trim_end(dur) - MIN_REGION * 2.0
-            s.doc.project.edits.trim_start = redframe.math.clamp(t, 0.0, redframe.math.max(hi, 0.0))
-            changed(mut s)
-            seek_src(mut s, s.doc.project.edits.trim_start)
+            set_trim_start(mut s, t)
         }
         .TrimEnd => {
             if first { begin_edit(mut s, 0) }
-            let v = redframe.math.clamp(t, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
-            s.doc.project.edits.trim_end = if v >= dur - 1e-3 { -1.0 } else { v }
-            changed(mut s)
-            seek_src(mut s, v - 0.001)
+            set_trim_end(mut s, t)
         }
         .New => {
             let a = redframe.math.min(d.anchor, t)
@@ -2045,12 +2045,12 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
             d.moved = false
             if b - a < MIN_REGION { s.drag = .Some(d); return }
             if d.track == TRACK_ZOOM {
-                if inside_any_zoom(s.doc.project.edits.zooms, d.anchor) { s.drag = .Some(d); return }
-                let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
+                if inside_any_region(s.doc.project.edits.zooms, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = region_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
                 if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             } else if d.track == TRACK_SPEED {
-                if inside_any_speed(s.doc.project.edits.speeds, d.anchor) { s.drag = .Some(d); return }
-                let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
+                if inside_any_region(s.doc.project.edits.speeds, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = region_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
                 if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             } else if d.track == TRACK_FACE {
                 if redframe.face.inside_any(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
@@ -2060,35 +2060,23 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
             d.moved = true
             begin_edit(mut s, 0)
             if d.track == TRACK_CLIP {
-                s.doc.project.edits.cuts.push(redframe.timeline.Span { start: a, end: b })
-                sort_spans(mut s.doc.project.edits.cuts)
-                for i in 0..s.doc.project.edits.cuts.len() {
-                    if s.doc.project.edits.cuts[i].start == a { s.sel = .Cut { i } }
-                }
+                let i = insert_region(mut s.doc.project.edits.cuts, redframe.timeline.Span { start: a, end: b })
+                s.sel = .Cut { i }
             } else if d.track == TRACK_ZOOM {
-                let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
+                let (lo, hi) = region_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
                 let z = redframe.camera.Zoom { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), scale: s.doc.project.zoom.scale, manual: true }
-                s.doc.project.edits.zooms.push(z)
-                redframe.camera.sort(mut s.doc.project.edits.zooms)
-                for i in 0..s.doc.project.edits.zooms.len() {
-                    if s.doc.project.edits.zooms[i].start == z.start { s.sel = .Zoom { i } }
-                }
+                let i = insert_region(mut s.doc.project.edits.zooms, z)
+                s.sel = .Zoom { i }
             } else if d.track == TRACK_SPEED {
-                let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
+                let (lo, hi) = region_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
                 let z = redframe.timeline.SpeedSpan { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), speed: 3.0 }
-                s.doc.project.edits.speeds.push(z)
-                sort_speeds(mut s.doc.project.edits.speeds)
-                for i in 0..s.doc.project.edits.speeds.len() {
-                    if s.doc.project.edits.speeds[i].start == z.start { s.sel = .Speed { i } }
-                }
+                let i = insert_region(mut s.doc.project.edits.speeds, z)
+                s.sel = .Speed { i }
             } else if d.track == TRACK_FACE {
                 let (lo, hi) = redframe.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
                 let z = redframe.face.Span { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), mode: .Hidden }
-                s.doc.project.edits.faces.push(z)
-                redframe.face.sort(mut s.doc.project.edits.faces)
-                for i in 0..s.doc.project.edits.faces.len() {
-                    if s.doc.project.edits.faces[i].start == z.start { s.sel = .Face { i } }
-                }
+                let i = insert_region(mut s.doc.project.edits.faces, z)
+                s.sel = .Face { i }
                 s.tab = TAB_FACE
             }
             // The new region is now an ordinary resize of its far edge.
@@ -2111,9 +2099,9 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
             if first { begin_edit(mut s, 0) }
             let delta = t - d.anchor
             let room: (f64, f64) = if d.track == TRACK_ZOOM {
-                zoom_room(s.doc.project.edits.zooms, i, (d.start + d.end) * 0.5, dur)
+                region_room(s.doc.project.edits.zooms, i, (d.start + d.end) * 0.5, dur)
             } else if d.track == TRACK_SPEED {
-                speed_room(s.doc.project.edits.speeds, i, (d.start + d.end) * 0.5, dur)
+                region_room(s.doc.project.edits.speeds, i, (d.start + d.end) * 0.5, dur)
             } else if d.track == TRACK_FACE {
                 redframe.face.room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
             } else {
@@ -2590,6 +2578,15 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, redframe.native.Native } 
 // ---------------------------------------------------------------------------------------------
 // Keeping the native preview in step
 // ---------------------------------------------------------------------------------------------
+
+/// Forgets the preview's window binding and what the native player has, so the next sync sends
+/// the look and the edit again.
+pub fn State.reset_preview(mut s: State) {
+    s.preview_bound = false
+    s.preview_dirty = true
+    s.style_key = ""
+    s.timeline_key = ""
+}
 
 /// Sends the preview look and the edit to the native player when they change.
 pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
@@ -3263,22 +3260,14 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if s.playing { redframe.native.Native.player_play(s.play_rate) }
         }
         .TrimIn => {
-            let dur = s.duration()
-            let hi = s.doc.project.trim_end(dur) - MIN_REGION * 2.0
-            if hi <= 0.0 { return }
+            if trim_start_max(s) <= 0.0 { return }
             begin_edit(mut s, 0)
-            s.doc.project.edits.trim_start = redframe.math.clamp(s.t_src, 0.0, hi)
-            changed(mut s)
-            seek_src(mut s, s.doc.project.edits.trim_start)
+            set_trim_start(mut s, s.t_src)
             reveal_playhead(mut s)
         }
         .TrimOut => {
-            let dur = s.duration()
-            let v = redframe.math.clamp(s.t_src, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
             begin_edit(mut s, 0)
-            s.doc.project.edits.trim_end = if v >= dur - 1e-3 { -1.0 } else { v }
-            changed(mut s)
-            seek_src(mut s, v - 0.001)
+            set_trim_end(mut s, s.t_src)
             reveal_playhead(mut s)
         }
         .JumpStart => {
@@ -3311,19 +3300,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 .Zoom { i } => {
                     if i < s.doc.project.edits.zooms.len() {
                         begin_edit(mut s, 0)
-                        s.doc.project.edits.zooms = remove_zoom(s.doc.project.edits.zooms, i)
+                        let _ = s.doc.project.edits.zooms.remove(i) ?? redframe.camera.Zoom { start: 0.0, end: 0.0 }
                     }
                 }
                 .Speed { i } => {
                     if i < s.doc.project.edits.speeds.len() {
                         begin_edit(mut s, 0)
-                        s.doc.project.edits.speeds = remove_speed(s.doc.project.edits.speeds, i)
+                        let _ = s.doc.project.edits.speeds.remove(i) ?? redframe.timeline.SpeedSpan { start: 0.0, end: 0.0 }
                     }
                 }
                 .Cut { i } => {
                     if i < s.doc.project.edits.cuts.len() {
                         begin_edit(mut s, 0)
-                        s.doc.project.edits.cuts = remove_span(s.doc.project.edits.cuts, i)
+                        let _ = s.doc.project.edits.cuts.remove(i) ?? redframe.timeline.Span { start: 0.0, end: 0.0 }
                     }
                 }
                 .Face { i } => {
@@ -3340,11 +3329,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .AddZoom => {
             let dur = s.duration()
             let t = s.t_src
-            if inside_any_zoom(s.doc.project.edits.zooms, t) {
+            if inside_any_region(s.doc.project.edits.zooms, t) {
                 say(mut s, "The playhead is already inside a zoom. Move it to a free spot first.")
                 return
             }
-            let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, t, dur)
+            let (lo, hi) = region_room(s.doc.project.edits.zooms, u64.MAX, t, dur)
             let a = redframe.math.max(t, lo)
             let b = redframe.math.min(t + 3.0, hi)
             if b - a < MIN_REGION {
@@ -3354,22 +3343,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             begin_edit(mut s, 0)
             // Center the view where the pointer is at the playhead.
             let z = redframe.camera.Zoom { start: a, end: b, scale: s.doc.project.zoom.scale, manual: true }
-            s.doc.project.edits.zooms.push(z)
-            redframe.camera.sort(mut s.doc.project.edits.zooms)
-            for i in 0..s.doc.project.edits.zooms.len() {
-                if s.doc.project.edits.zooms[i].start == a { s.sel = .Zoom { i } }
-            }
+            let i = insert_region(mut s.doc.project.edits.zooms, z)
+            s.sel = .Zoom { i }
             s.tab = TAB_CAMERA
             changed(mut s)
         }
         .AddSpeed => {
             let dur = s.duration()
             let t = s.t_src
-            if inside_any_speed(s.doc.project.edits.speeds, t) {
+            if inside_any_region(s.doc.project.edits.speeds, t) {
                 say(mut s, "The playhead is already inside a speed-up. Move it to a free spot first.")
                 return
             }
-            let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, t, dur)
+            let (lo, hi) = region_room(s.doc.project.edits.speeds, u64.MAX, t, dur)
             let a = redframe.math.max(t, lo)
             let b = redframe.math.min(t + 3.0, hi)
             if b - a < MIN_REGION {
@@ -3377,11 +3363,8 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 return
             }
             begin_edit(mut s, 0)
-            s.doc.project.edits.speeds.push(redframe.timeline.SpeedSpan { start: a, end: b, speed: 3.0 })
-            sort_speeds(mut s.doc.project.edits.speeds)
-            for i in 0..s.doc.project.edits.speeds.len() {
-                if s.doc.project.edits.speeds[i].start == a { s.sel = .Speed { i } }
-            }
+            let i = insert_region(mut s.doc.project.edits.speeds, redframe.timeline.SpeedSpan { start: a, end: b, speed: 3.0 })
+            s.sel = .Speed { i }
             changed(mut s)
         }
         .AddCut => {
@@ -3392,11 +3375,8 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 return
             }
             begin_edit(mut s, 0)
-            s.doc.project.edits.cuts.push(redframe.timeline.Span { start: t, end: b })
-            sort_spans(mut s.doc.project.edits.cuts)
-            for i in 0..s.doc.project.edits.cuts.len() {
-                if s.doc.project.edits.cuts[i].start == t { s.sel = .Cut { i } }
-            }
+            let i = insert_region(mut s.doc.project.edits.cuts, redframe.timeline.Span { start: t, end: b })
+            s.sel = .Cut { i }
             changed(mut s)
         }
         .AutoZoom => {
@@ -3423,7 +3403,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                     added += 1
                 }
             }
-            sort_speeds(mut s.doc.project.edits.speeds)
+            sort_regions(mut s.doc.project.edits.speeds)
             s.sel = .None
             say(mut s, if added == 0 { "No quiet stretches to speed up." } else { "Sped up $added quiet stretches." })
             commit_edit(mut s, before)

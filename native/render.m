@@ -1569,8 +1569,25 @@ static BOOL spans_have(NSArray<NSValue *> *spans, CMTime t) {
     return NO;
 }
 
-// 1 when the facecam has a frame at recording time `t`.
-static BOOL cam_has(CMTime t) { return spans_have(g_cam_spans, t); }
+// The camera starts a moment after the screen: it takes a few frames to turn on (about 40-60
+// ms). Its first frame stands in for that short gap, so the face shows from the first frame.
+// Longer gaps (the camera was really off) stay empty.
+static const double CAM_LEAD_MAX = 0.5;
+
+// The gap before the facecam's first frame, in recording time; 0 when there is none, or when
+// it is too long to fill.
+static CMTime cam_lead(void) {
+    if (!g_cam_spans.count) return kCMTimeZero;
+    CMTime first = g_cam_spans.firstObject.CMTimeRangeValue.start;
+    double s = CMTimeGetSeconds(first);
+    return s > 1e-6 && s <= CAM_LEAD_MAX ? first : kCMTimeZero;
+}
+
+// 1 when the facecam has a frame at recording time `t` (its first frame covers the lead).
+static BOOL cam_has(CMTime t) {
+    if (CMTimeCompare(t, cam_lead()) < 0 && CMTimeGetSeconds(t) >= 0 && cam_lead().value > 0) return YES;
+    return spans_have(g_cam_spans, t);
+}
 
 // Uses the audio file at `path` in place of the open recording's microphone track in the preview
 // and exports (it starts where the microphone track starts). An empty path uses the microphone
@@ -1632,6 +1649,14 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
     NSArray<NSValue *> *camSpans = g_cam_spans;
     AVMutableCompositionTrack *cam = srcCam ? [comp addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid] : nil;
     BOOL camUsed = NO;
+    // The lead before the camera's first frame, and that frame's length (it is held over the lead).
+    CMTime lead = srcCam ? cam_lead() : kCMTimeZero;
+    CMTime leadFrame = kCMTimeZero;
+    if (lead.value > 0) {
+        leadFrame = CMTIME_IS_NUMERIC(srcCam.minFrameDuration) && srcCam.minFrameDuration.value > 0 ? srcCam.minFrameDuration : CMTimeMake(1, 30);
+        CMTime spanLen = camSpans.firstObject.CMTimeRangeValue.duration;
+        if (CMTimeCompare(leadFrame, spanLen) > 0) leadFrame = spanLen;
+    }
     const int32_t TS = 600000;
     CMTime at = kCMTimeZero;
     NSMutableArray<NSValue *> *mutes = [NSMutableArray array];
@@ -1662,6 +1687,17 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
             // The camera may start late, end early or have holes. Empty edits fill the rest of
             // the piece, so the track stays exactly in step with the screen and scales with it.
             CMTime filled = kCMTimeZero; // into the piece
+            // The lead before the camera's first frame: that frame, held.
+            CMTimeRange gap = CMTimeRangeGetIntersection(src, CMTimeRangeMake(kCMTimeZero, lead));
+            if (lead.value > 0 && gap.duration.value > 0) {
+                CMTime off = CMTimeSubtract(gap.start, src.start);
+                CMTimeRange first = CMTimeRangeMake(camSpans.firstObject.CMTimeRangeValue.start, leadFrame);
+                if ([cam insertTimeRange:first ofTrack:srcCam atTime:CMTimeAdd(at, off) error:nil]) {
+                    [cam scaleTimeRange:CMTimeRangeMake(CMTimeAdd(at, off), leadFrame) toDuration:gap.duration];
+                    camUsed = YES;
+                    filled = CMTimeAdd(off, gap.duration);
+                }
+            }
             for (NSValue *span in camSpans) {
                 CMTimeRange clip = CMTimeRangeGetIntersection(src, span.CMTimeRangeValue);
                 if (clip.duration.value <= 0) continue;
@@ -2307,7 +2343,9 @@ uint64_t redframe_frame_export(double src_t, const uint8_t *jp, size_t jn, const
         cgen.requestedTimeToleranceAfter = kCMTimeZero;
         // Stored orientation: face_input turns the frame (and its mask) upright itself.
         cgen.appliesPreferredTrackTransform = NO;
-        camFrame = [cgen copyCGImageAtTime:at actualTime:NULL error:nil];
+        // Before the camera's first frame (the moment it took to turn on): that frame.
+        CMTime ct = CMTimeCompare(at, cam_lead()) < 0 ? cam_lead() : at;
+        camFrame = [cgen copyCGImageAtTime:ct actualTime:NULL error:nil];
     }
     CIImage *mask = nil;
     CIImage *cam = face_input(st, spec, NULL, camFrame, src_t, g_cam_orient, st.faceBg ? seg_new(YES) : nil, nil, &mask);

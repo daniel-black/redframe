@@ -1,6 +1,6 @@
 /// The camera on Home: the Camera switch, which camera, its permission, and the live bubble
 /// that shows the presenter while they get ready and while they record.
-namespace reel.webcam
+namespace redframe.webcam
 
 @derive(Eq, Show, std.Json)
 pub struct Camera {
@@ -16,19 +16,19 @@ pub fn parse(text: str) -> Vec<Camera> {
 }
 
 /// Reads the camera list again.
-pub fn refresh(mut s: reel.app.State) needs { reel.native.Native } {
-    s.cameras = parse(reel.native.cameras_json())
+pub fn refresh(mut s: redframe.app.State) needs { redframe.native.Native } {
+    s.cameras = parse(redframe.native.cameras_json())
 }
 
 /// The camera to use: the one chosen in Settings when it is connected, else the first.
-pub fn current(s: reel.app.State) -> Option<Camera> {
+pub fn current(s: redframe.app.State) -> Option<Camera> {
     for c in s.cameras { if c.id == s.settings.camera_id { return .Some(Camera { id: c.id.clone(), name: c.name.clone() }) } }
     if s.cameras.len() == 0 { return .None }
     .Some(Camera { id: s.cameras[0].id.clone(), name: s.cameras[0].name.clone() })
 }
 
 /// The camera's name for Home ("No camera" when none is connected).
-pub fn name(s: reel.app.State) -> str {
+pub fn name(s: redframe.app.State) -> str {
     match current(s) {
         .Some(c) => c.name
         .None => "No camera"
@@ -36,8 +36,8 @@ pub fn name(s: reel.app.State) -> str {
 }
 
 /// What the record config asks for: the camera's id, or "" for none.
-pub fn record_id(s: reel.app.State) -> str needs { reel.native.Native } {
-    if !s.camera || reel.native.Native.camera_access(0) != 2 { return "" }
+pub fn record_id(s: redframe.app.State) -> str needs { redframe.native.Native } {
+    if !s.camera || redframe.native.Native.camera_access(0) != 2 { return "" }
     match current(s) {
         .Some(c) => c.id
         .None => ""
@@ -46,7 +46,7 @@ pub fn record_id(s: reel.app.State) -> str needs { reel.native.Native } {
 
 /// The live bubble shows while the Camera switch is on and allowed: on Home before recording,
 /// through the countdown, and while recording (not while saving).
-pub fn wants_bubble(s: reel.app.State, home_open: bool) -> bool {
+pub fn wants_bubble(s: redframe.app.State, home_open: bool) -> bool {
     if !s.camera || !s.camera_ok || s.cameras.len() == 0 { return false }
     let getting_ready = home_open && !s.home_hidden && s.phase == .Idle
     let recording = s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording
@@ -55,7 +55,7 @@ pub fn wants_bubble(s: reel.app.State, home_open: bool) -> bool {
 
 /// Shows, moves or hides the bubble to follow `wants_bubble`. Call after each turn; it only
 /// talks to the native side when something changed.
-pub fn sync_bubble(mut s: reel.app.State, home_open: bool) needs { reel.native.Native } {
+pub fn sync_bubble(mut s: redframe.app.State, home_open: bool) needs { redframe.native.Native } {
     if wants_bubble(s, home_open) {
         let id = match current(s) {
             .Some(c) => c.id
@@ -63,21 +63,21 @@ pub fn sync_bubble(mut s: reel.app.State, home_open: bool) needs { reel.native.N
         }
         let key = "$id|${s.settings.face_shape}|${s.settings.face_corner}"
         if key == s.bubble_key { return }
-        reel.native.Native.camera_bubble(reel.app.bytes(id), 1, s.settings.face_shape, s.settings.face_corner, BUBBLE_PT)
+        redframe.native.Native.camera_bubble(redframe.app.bytes(id), 1, s.settings.face_shape, s.settings.face_corner, BUBBLE_PT)
         s.bubble_key = key
     } else if s.bubble_key.len() > 0 {
-        reel.native.Native.camera_bubble(reel.app.bytes(""), 0, 0, 0, BUBBLE_PT)
+        redframe.native.Native.camera_bubble(redframe.app.bytes(""), 0, 0, 0, BUBBLE_PT)
         s.bubble_key = ""
     }
 }
 
 /// The Camera switch. Turning it on asks for permission the first time.
-pub fn toggle(mut s: reel.app.State) needs { reel.native.Native } {
+pub fn toggle(mut s: redframe.app.State) needs { redframe.native.Native } {
     if s.camera {
         s.camera = false
         return
     }
-    let st = reel.native.Native.camera_access(1)
+    let st = redframe.native.Native.camera_access(1)
     if st == 1 {
         s.camera_ok = false
         s.error = "Redframe cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
@@ -90,7 +90,7 @@ pub fn toggle(mut s: reel.app.State) needs { reel.native.Native } {
 }
 
 /// Handles `camera-access 0|1`.
-pub fn access_answer(mut s: reel.app.State, ok: bool) needs { reel.native.Native } {
+pub fn access_answer(mut s: redframe.app.State, ok: bool) needs { redframe.native.Native } {
     s.camera_ok = ok
     if ok {
         refresh(mut s)
@@ -100,8 +100,8 @@ pub fn access_answer(mut s: reel.app.State, ok: bool) needs { reel.native.Native
     }
 }
 
-/// The camera menu (see reel_popup_menu for the format). Each choice posts `camera ID`.
-pub fn menu(s: reel.app.State) -> str {
+/// The camera menu (see redframe_popup_menu for the format). Each choice posts `camera ID`.
+pub fn menu(s: redframe.app.State) -> str {
     let out = "#Camera\n"
     let cur = match current(s) {
         .Some(c) => c.id
@@ -115,7 +115,7 @@ pub fn menu(s: reel.app.State) -> str {
 }
 
 test "the camera list parses, and the chosen camera wins when connected" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.cameras = parse("[{\"id\":\"a\",\"name\":\"FaceTime HD Camera\"},{\"id\":\"b\",\"name\":\"Desk\"}]")
     assert s.cameras.len() == 2 && name(s) == "FaceTime HD Camera"
     s.settings.camera_id = "b"

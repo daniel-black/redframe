@@ -1,16 +1,16 @@
 /// Redframe: a screen recorder and editor for macOS.
 ///
-/// The runner loop declares the windows the state needs, routes messages to `reel.app.on`, and
+/// The runner loop declares the windows the state needs, routes messages to `redframe.app.on`, and
 /// after each turn pushes fresh pixels (the editor preview, library thumbnails) to the windows.
-namespace reel
+namespace redframe
 
 pub const PREVIEW_SLOT: u32 = 1u32
 
-priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg>, fd: i32) {
+priv fn shell(s: redframe.app.State, mut sh: ui.app.Shell<redframe.app.Win, redframe.app.Msg>, fd: i32) {
     let recording = s.recording()
     if !recording && !s.home_hidden {
         sh.window_with(.Home, "Redframe", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.app.Size { w: reel.home.W, h: reel.home.H }, min: .Some(ui.app.Size { w: 860.0, h: 540.0 }) }
+            kind: .Standard { initial_size: ui.app.Size { w: redframe.home.W, h: redframe.home.H }, min: .Some(ui.app.Size { w: 860.0, h: 540.0 }) }
         })
         sh.on_close(.HomeClosed)
         sh.on_change({ info => .HomeResized { w: info.w, h: info.h } })
@@ -24,7 +24,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     }
     if s.settings_open {
         sh.window_with(.Settings, "Redframe Settings", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.app.Size { w: reel.settings.W, h: reel.settings.H }, min: .Some(ui.app.Size { w: 620.0, h: 400.0 }) }
+            kind: .Standard { initial_size: ui.app.Size { w: redframe.settings.W, h: redframe.settings.H }, min: .Some(ui.app.Size { w: 620.0, h: 400.0 }) }
         })
         sh.on_close(.SettingsClosed)
     }
@@ -42,8 +42,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     if s.phase == .Starting || s.phase == .Recording || s.phase == .Saving {
         sh.window_with(.Hud, "Redframe Recording", ui.app.WindowSpec {
             kind: .FloatingPanel {
-                size: ui.app.Size { w: reel.hud.HUD_W, h: reel.hud.HUD_H }
-                origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.HUD_W) * 0.5, y: vy + 28.0 })
+                size: ui.app.Size { w: redframe.hud.HUD_W, h: redframe.hud.HUD_H }
+                origin: .Some(ui.app.Point { x: vx + (vw - redframe.hud.HUD_W) * 0.5, y: vy + 28.0 })
                 focus: .NonActivating
             }
             screen_share_private: true
@@ -52,8 +52,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     if s.phase == .Countdown {
         sh.window_with(.Countdown, "Redframe Countdown", ui.app.WindowSpec {
             kind: .OverlayHud {
-                size: ui.app.Size { w: reel.hud.COUNT_W, h: reel.hud.COUNT_H }
-                origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.COUNT_W) * 0.5, y: vy + (vh - reel.hud.COUNT_H) * 0.5 })
+                size: ui.app.Size { w: redframe.hud.COUNT_W, h: redframe.hud.COUNT_H }
+                origin: .Some(ui.app.Point { x: vx + (vw - redframe.hud.COUNT_W) * 0.5, y: vy + (vh - redframe.hud.COUNT_H) * 0.5 })
                 ignores_mouse: true
             }
             screen_share_private: true
@@ -63,8 +63,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         // The quick-actions panel sits in the bottom-right corner of the screen it captured.
         sh.window_with(.Shot, "Redframe Screenshot", ui.app.WindowSpec {
             kind: .FloatingPanel {
-                size: ui.app.Size { w: reel.hud.SHOT_W, h: reel.hud.SHOT_H }
-                origin: .Some(ui.app.Point { x: px + pw - reel.hud.SHOT_W - 20.0, y: py + ph - reel.hud.SHOT_H - 20.0 })
+                size: ui.app.Size { w: redframe.hud.SHOT_W, h: redframe.hud.SHOT_H }
+                origin: .Some(ui.app.Point { x: px + pw - redframe.hud.SHOT_W - 20.0, y: py + ph - redframe.hud.SHOT_H - 20.0 })
                 focus: .NonActivating
             }
             screen_share_private: true
@@ -76,10 +76,10 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     // A recording's card the pointer rests on: wait, then play its preview at about 30 fps.
     if s.hovering() { sh.every("hover", std.time.millis(33), .HoverTick) }
     // Home's microphone meter, while the monitor runs.
-    if s.mic_monitor == reel.audio.MON_ON { sh.every("meter", std.time.millis(reel.audio.METER_MS), .MeterTick) }
+    if s.mic_monitor == redframe.audio.MON_ON { sh.every("meter", std.time.millis(redframe.audio.METER_MS), .MeterTick) }
     // Home's source list keeps itself fresh, and its preview updates about once a second.
-    if reel.sources.wants_poll(s) { sh.every("sources", std.time.millis(3000), .SourcesTick) }
-    if reel.sources.wants_preview(s) { sh.every("preview", std.time.millis(1000), .PreviewTick) }
+    if redframe.sources.wants_poll(s) { sh.every("sources", std.time.millis(3000), .SourcesTick) }
+    if redframe.sources.wants_preview(s) { sh.every("preview", std.time.millis(1000), .PreviewTick) }
     if fd >= 0 { sh.fd(fd, .Wake) }
     // Tick only while something moves; an idle window costs nothing.
     if s.needs_tick() {
@@ -87,20 +87,20 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     }
 }
 
-priv fn draw(id: reel.app.Win, s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn draw(id: redframe.app.Win, s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     match id {
-        .Home => reel.home.draw(s, mut v)
-        .Editor => reel.editor.draw(s, mut v)
-        .Hud => reel.hud.draw_hud(s, mut v)
-        .Countdown => reel.hud.draw_countdown(s, mut v)
-        .Shot => reel.hud.draw_shot(s, mut v)
-        .Settings => reel.settings.draw(s, mut v)
+        .Home => redframe.home.draw(s, mut v)
+        .Editor => redframe.editor.draw(s, mut v)
+        .Hud => redframe.hud.draw_hud(s, mut v)
+        .Countdown => redframe.hud.draw_countdown(s, mut v)
+        .Shot => redframe.hud.draw_shot(s, mut v)
+        .Settings => redframe.settings.draw(s, mut v)
     }
 }
 
 /// Binds app icons that Home wants and changed, and a new source preview frame.
-priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Win, reel.app.Msg>) needs { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.Native } {
-    let wanted = reel.sources.wanted_icons(s)
+priv fn bind_home_images(mut s: redframe.app.State, mut r: ui.app.Runner<redframe.app.Win, redframe.app.Msg>) needs { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, redframe.native.Native } {
+    let wanted = redframe.sources.wanted_icons(s)
     if wanted != s.icons {
         let bound: Vec<bool> = []
         for i in 0..wanted.len() {
@@ -110,11 +110,11 @@ priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Wi
                 bound.push(s.icons_bound[i])
                 continue
             }
-            let (bundle, name) = reel.sources.key_parts(k)
-            let pb = reel.native.Native.app_icon(reel.app.bytes(bundle), reel.app.bytes(name), reel.sources.ICON_PX)
+            let (bundle, name) = redframe.sources.key_parts(k)
+            let pb = redframe.native.Native.app_icon(redframe.app.bytes(bundle), redframe.app.bytes(name), redframe.sources.ICON_PX)
             let ok = false
             if pb != 0 {
-                let slot = ui.ExternalSlot.new(reel.sources.ICON_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: reel.sources.ICON_SLOT }
+                let slot = ui.ExternalSlot.new(redframe.sources.ICON_SLOT + i.to_u32()) ?? ui.ExternalSlot { raw: redframe.sources.ICON_SLOT }
                 let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
             }
             bound.push(ok)
@@ -124,10 +124,10 @@ priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Wi
         r.invalidate(.Home)
     }
     if s.src_preview_ready.len() > 0 {
-        let pb = reel.native.Native.source_preview_image()
+        let pb = redframe.native.Native.source_preview_image()
         let ok = false
         if pb != 0 {
-            let slot = ui.ExternalSlot.new(reel.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: reel.sources.PREVIEW_SLOT }
+            let slot = ui.ExternalSlot.new(redframe.sources.PREVIEW_SLOT) ?? ui.ExternalSlot { raw: redframe.sources.PREVIEW_SLOT }
             let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
         }
         // A new frame for the same source shows without a redraw (the slot's image changes in
@@ -141,32 +141,32 @@ priv fn bind_home_images(mut s: reel.app.State, mut r: ui.app.Runner<reel.app.Wi
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, reel.native.NativeSys, reel.native.Native.Live } {
-        let fd = reel.native.Native.event_fd()
-        let s = reel.app.State {}
-        reel.app.init(mut s)
+    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, redframe.native.NativeSys, redframe.native.Native.Live } {
+        let fd = redframe.native.Native.event_fd()
+        let s = redframe.app.State {}
+        redframe.app.init(mut s)
         let args = std.os.args()
-        reel.app.apply_args(mut s, args)
-        let r = ui.app.Runner.open<reel.app.Win, reel.app.Msg>()
+        redframe.app.apply_args(mut s, args)
+        let r = ui.app.Runner.open<redframe.app.Win, redframe.app.Msg>()
         defer r.close()
         r.set_quit_policy(.Explicit)
-        let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
+        let spec: Vec<f64> = Vec.filled(redframe.plan.SPEC, 0.0)
         let preview_slot = ui.ExternalSlot.new(PREVIEW_SLOT) ?? ui.ExternalSlot { raw: 1u32 }
-        while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => reel.app.on(mut st, move m, mut c) }) {
+        while r.next(mut s, { st, mut sh => shell(st, mut sh, fd) }, { id, st, mut v => draw(id, st, mut v) }, { mut st, move m, mut c => redframe.app.on(mut st, move m, mut c) }) {
             // Home's microphone meter: the monitor runs only while Home shows the switch on.
-            reel.audio.sync_monitor(mut s, r.is_open(.Home))
+            redframe.audio.sync_monitor(mut s, r.is_open(.Home))
             // The live camera bubble follows the Camera switch, Home and the recording.
-            reel.webcam.sync_bubble(mut s, r.is_open(.Home))
+            redframe.webcam.sync_bubble(mut s, r.is_open(.Home))
             // The menu bar item turns red while recording.
-            reel.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
+            redframe.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
             // An area recording dims the rest of the screens.
-            reel.app.sync_area_dim(mut s)
+            redframe.app.sync_area_dim(mut s)
             // With no Redframe window open, Redframe lives in the menu bar only (no Dock icon).
             let windowless = !r.is_open(.Home) && !r.is_open(.Editor) && !r.is_open(.Settings) && s.home_hidden && !s.has_doc && !s.settings_open
             if windowless != s.accessory {
                 s.accessory = windowless
-                reel.native.Native.set_accessory(if windowless { 1 } else { 0 })
-                if !windowless { reel.native.Native.activate() }
+                redframe.native.Native.set_accessory(if windowless { 1 } else { 0 })
+                if !windowless { redframe.native.Native.activate() }
             }
             // The editor preview: render while playing and for a few frames after any change.
             if s.has_doc && r.is_open(.Editor) {
@@ -197,13 +197,13 @@ pub fn main() -> u8 {
             if r.find_slot(.Editor) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     focus = lw.session.scene.focused()
-                    let rescrolled = reel.app.tab_scroll(mut s, mut lw.session.scene)
+                    let rescrolled = redframe.app.tab_scroll(mut s, mut lw.session.scene)
                     // Tooltips follow the layout; send them only when they change.
-                    let spec = reel.tips.spec(lw.session.scene, reel.tips.editor(s))
+                    let spec = redframe.tips.spec(lw.session.scene, redframe.tips.editor(s))
                     r.restore_slot(ix, move lw)
                     if rescrolled { r.invalidate(.Editor) }
                     if spec != s.tips_editor {
-                        reel.native.Native.set_tooltips(reel.app.bytes(s.editor_title()), reel.app.bytes(spec))
+                        redframe.native.Native.set_tooltips(redframe.app.bytes(s.editor_title()), redframe.app.bytes(spec))
                         s.tips_editor = spec
                     }
                 }
@@ -215,11 +215,11 @@ pub fn main() -> u8 {
             let drag_rect = (0.0f32, 0.0f32, 0.0f32, 0.0f32)
             if r.find_slot(.Shot) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
-                    let spec = reel.tips.spec(lw.session.scene, reel.tips.shot())
-                    if reel.tips.rect(lw.session.scene, ui.key("shot").child("th")) is .Some(rc) { drag_rect = rc }
+                    let spec = redframe.tips.spec(lw.session.scene, redframe.tips.shot())
+                    if redframe.tips.rect(lw.session.scene, ui.key("shot").child("th")) is .Some(rc) { drag_rect = rc }
                     r.restore_slot(ix, move lw)
                     if spec != s.tips_shot {
-                        reel.native.Native.set_tooltips(reel.app.bytes("Redframe Screenshot"), reel.app.bytes(spec))
+                        redframe.native.Native.set_tooltips(redframe.app.bytes("Redframe Screenshot"), redframe.app.bytes(spec))
                         s.tips_shot = spec
                     }
                 }
@@ -231,11 +231,11 @@ pub fn main() -> u8 {
             }
             if drag_key != s.shot_drag_key {
                 s.shot_drag_key = drag_key.clone()
-                let png = if drag_key.len() > 0 { reel.app.still_png(s.shot_dir) } else { "" }
-                reel.native.Native.shot_drag(reel.app.bytes("Redframe Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), reel.app.bytes(png))
+                let png = if drag_key.len() > 0 { redframe.app.still_png(s.shot_dir) } else { "" }
+                redframe.native.Native.shot_drag(redframe.app.bytes("Redframe Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), redframe.app.bytes(png))
             }
             // Home: a new day changes the card dates and groups.
-            let today = reel.library.local_now()[0..10].clone()
+            let today = redframe.library.local_now()[0..10].clone()
             if today != s.today {
                 s.today = today
                 r.invalidate(.Home)
@@ -244,8 +244,8 @@ pub fn main() -> u8 {
             if r.find_slot(.Home) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     let home_focus = lw.session.scene.focused()
-                    let spec = reel.tips.spec(lw.session.scene, reel.tips.home(s))
-                    wanted_thumbs = reel.home.visible_thumbs(lw.session.scene, s)
+                    let spec = redframe.tips.spec(lw.session.scene, redframe.tips.home(s))
+                    wanted_thumbs = redframe.home.visible_thumbs(lw.session.scene, s)
                     r.restore_slot(ix, move lw)
                     // A focused card shows its buttons; leaving the rename field saves the name.
                     if s.set_home_focus(home_focus) {
@@ -253,14 +253,14 @@ pub fn main() -> u8 {
                         r.wake_now()
                     }
                     if spec != s.tips_home {
-                        reel.native.Native.set_tooltips(reel.app.bytes("Redframe"), reel.app.bytes(spec))
+                        redframe.native.Native.set_tooltips(redframe.app.bytes("Redframe"), redframe.app.bytes(spec))
                         s.tips_home = spec
                     }
                 }
             } else {
                 s.tips_home = ""
             }
-            let typing = reel.app.is_editor_field(focus)
+            let typing = redframe.app.is_editor_field(focus)
             if typing != s.typing {
                 s.typing = typing
                 r.invalidate(.Editor)
@@ -268,18 +268,18 @@ pub fn main() -> u8 {
             }
             // The recording controls: no rectangular window shadow behind the rounded pill.
             if r.is_open(.Hud) {
-                if !s.hud_styled { s.hud_styled = reel.native.Native.style_panel(reel.app.bytes("Redframe Recording"), reel.hud.HUD_RADIUS.to_f64()) == 1 }
+                if !s.hud_styled { s.hud_styled = redframe.native.Native.style_panel(redframe.app.bytes("Redframe Recording"), redframe.hud.HUD_RADIUS.to_f64()) == 1 }
             } else {
                 s.hud_styled = false
             }
             // The quick-actions panel: rounded look and its thumbnail.
             if r.is_open(.Shot) {
-                if !s.shot_styled { s.shot_styled = reel.native.Native.style_panel(reel.app.bytes("Redframe Screenshot"), reel.hud.SHOT_RADIUS.to_f64()) == 1 }
+                if !s.shot_styled { s.shot_styled = redframe.native.Native.style_panel(redframe.app.bytes("Redframe Screenshot"), redframe.hud.SHOT_RADIUS.to_f64()) == 1 }
                 if s.shot_thumb_dirty {
                     s.shot_thumb_dirty = false
                     let path = std.path.join(s.shot_dir, "thumb.jpg")
-                    let pb = reel.native.Native.thumb(reel.app.bytes(path), std.f32.round(reel.hud.SHOT_THUMB_W * 2.0).to_u64(), std.f32.round(reel.hud.SHOT_THUMB_H * 2.0).to_u64())
-                    let slot = ui.ExternalSlot.new(reel.hud.SHOT_SLOT) ?? ui.ExternalSlot { raw: reel.hud.SHOT_SLOT }
+                    let pb = redframe.native.Native.thumb(redframe.app.bytes(path), std.f32.round(redframe.hud.SHOT_THUMB_W * 2.0).to_u64(), std.f32.round(redframe.hud.SHOT_THUMB_H * 2.0).to_u64())
+                    let slot = ui.ExternalSlot.new(redframe.hud.SHOT_SLOT) ?? ui.ExternalSlot { raw: redframe.hud.SHOT_SLOT }
                     let ok = false
                     if pb != 0 { let _ = r.with_window(.Shot, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, false) }) }
                     s.shot_thumb = ok
@@ -300,11 +300,11 @@ pub fn main() -> u8 {
             // Library thumbnails: cards on or near the screen get a slot, and a thumbnail at the
             // size they show. Decoding runs in the background; "thumb-ready" brings us back here.
             if r.is_open(.Home) {
-                let changed = reel.home.assign_slots(mut s, wanted_thumbs, reel.home.spare_thumbs(s))
+                let changed = redframe.home.assign_slots(mut s, wanted_thumbs, redframe.home.spare_thumbs(s))
                 // Cards stretch to fill the row: render in steps of a quarter of the chosen size,
                 // so a window resize does not decode every thumbnail again at each point.
-                let (bw, bh) = reel.home.base_thumb_size(s)
-                let (tw, _) = reel.home.thumb_size(s)
+                let (bw, bh) = redframe.home.base_thumb_size(s)
+                let (tw, _) = redframe.home.thumb_size(s)
                 let k = std.f32.ceil(tw / bw * 4.0) / 4.0
                 let w = std.f32.round(bw * k * 2.0).to_u64()
                 let h = std.f32.round(bh * k * 2.0).to_u64()
@@ -315,9 +315,9 @@ pub fn main() -> u8 {
                     if s.hover_live && i == s.hover_item { continue }
                     let path = s.library[i].thumb.clone()
                     if path.len() == 0 { continue }
-                    let pb = reel.native.Native.thumb(reel.app.bytes(path), w, h)
+                    let pb = redframe.native.Native.thumb(redframe.app.bytes(path), w, h)
                     if pb == 0 { continue }
-                    let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
+                    let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: redframe.home.THUMB_SLOT }
                     let ok = false
                     let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
                     if ok {
@@ -329,9 +329,9 @@ pub fn main() -> u8 {
                 // The hover preview: its newest frame goes into the card's own thumbnail slot.
                 let hi = s.hover_item
                 if s.hover_live && hi < s.thumb_slot.len() && s.thumb_slot[hi] != 0u32 {
-                    let pb = reel.native.Native.hover_frame()
+                    let pb = redframe.native.Native.hover_frame()
                     if pb != 0 {
-                        let slot = ui.ExternalSlot.new(s.thumb_slot[hi]) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
+                        let slot = ui.ExternalSlot.new(s.thumb_slot[hi]) ?? ui.ExternalSlot { raw: redframe.home.THUMB_SLOT }
                         let ok = false
                         let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
                         if ok {
@@ -344,11 +344,11 @@ pub fn main() -> u8 {
                 if changed { r.invalidate(.Home) }
             } else if s.thumb_slot.len() > 0 && s.thumb_slot[0] != 0u32 || s.thumbs.contains(true) {
                 // Bindings belong to the window; bind again when it opens.
-                reel.home.reset_thumbs(mut s)
+                redframe.home.reset_thumbs(mut s)
             }
         }
         // Save pending edits before quitting.
-        reel.app.shutdown(mut s)
+        redframe.app.shutdown(mut s)
         0
     }
 }

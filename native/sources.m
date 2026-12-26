@@ -7,7 +7,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <Cocoa/Cocoa.h>
 #import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -22,7 +22,7 @@ static NSDictionary *pixel_buffer_attrs(void) {
 
 // Icons by "bundle|name|px". A failed lookup stores NSNull, so it is not tried again.
 static NSMutableDictionary<NSString *, id> *g_icons;
-static const NSUInteger REEL_ICON_MAX = 256;
+static const NSUInteger REDFRAME_ICON_MAX = 256;
 
 // An app bundle with this display name: a running app first, then the usual folders.
 static NSString *app_path_named(NSString *name) {
@@ -87,17 +87,17 @@ static CVPixelBufferRef icon_pixels(NSImage *img, size_t px) CF_RETURNS_RETAINED
 // The icon of the app with bundle id `bundle` (or, without one, the app named `name`) as a
 // BGRA CVPixelBufferRef of `px` x `px` pixels with premultiplied alpha. Cached; Redframe keeps
 // it alive. 0 when no such app is found.
-uint64_t reel_app_icon(const uint8_t *bp, size_t bn, const uint8_t *np, size_t nn, uint64_t px) {
+uint64_t redframe_app_icon(const uint8_t *bp, size_t bn, const uint8_t *np, size_t nn, uint64_t px) {
     @autoreleasepool {
     if (px == 0 || px > 512) return 0;
-    NSString *bundle = reel_str(bp, bn), *name = reel_str(np, nn);
+    NSString *bundle = redframe_str(bp, bn), *name = redframe_str(np, nn);
     if (!bundle.length && !name.length) return 0;
     NSString *key = [NSString stringWithFormat:@"%@|%@|%llu", bundle, name, px];
     if (!g_icons) g_icons = [NSMutableDictionary dictionary];
     id known = g_icons[key];
     if (known == [NSNull null]) return 0;
     if (known) return (uint64_t)(uintptr_t)(__bridge void *)known;
-    if (g_icons.count >= REEL_ICON_MAX) [g_icons removeAllObjects];
+    if (g_icons.count >= REDFRAME_ICON_MAX) [g_icons removeAllObjects];
     NSImage *img = app_icon_image(bundle, name);
     CVPixelBufferRef pb = img ? icon_pixels(img, (size_t)px) : NULL;
     if (!pb) { g_icons[key] = [NSNull null]; return 0; }
@@ -137,7 +137,7 @@ static void peek_finish(uint64_t token, CVPixelBufferRef pb, uint64_t kind, uint
     if (!pb) return;
     if (g_peek) CVPixelBufferRelease(g_peek);
     g_peek = pb;
-    reel_post([NSString stringWithFormat:@"source-preview %llu %llu", kind, sid]);
+    redframe_post([NSString stringWithFormat:@"source-preview %llu %llu", kind, sid]);
 }
 
 static void peek_capture(SCShareableContent *content, uint64_t token, uint64_t kind, uint64_t sid, uint64_t max_w, uint64_t max_h) API_AVAILABLE(macos(14.0)) {
@@ -172,9 +172,9 @@ static void peek_capture(SCShareableContent *content, uint64_t token, uint64_t k
 
 // Starts grabbing a small picture of a display (`kind` 0) or a window (`kind` 1), fitted inside
 // `max_w` x `max_h` pixels, off the main thread. Posts `source-preview KIND ID` when
-// `reel_source_preview_image` has it. Returns 0 when it did not start (one is running, no
+// `redframe_source_preview_image` has it. Returns 0 when it did not start (one is running, no
 // permission, macOS older than 14).
-uint64_t reel_source_preview_start(uint64_t kind, uint64_t sid, uint64_t max_w, uint64_t max_h) {
+uint64_t redframe_source_preview_start(uint64_t kind, uint64_t sid, uint64_t max_w, uint64_t max_h) {
     if (@available(macOS 14.0, *)) {
         if (max_w < 2 || max_h < 2 || max_w > 2048 || max_h > 2048 || sid == 0) return 0;
         if (g_peek_busy && now_seconds() - g_peek_started < 5.0) return 0;
@@ -208,15 +208,15 @@ uint64_t reel_source_preview_start(uint64_t kind, uint64_t sid, uint64_t max_w, 
 
 // The latest preview frame as a CVPixelBufferRef (0 = none yet). Valid until the next frame
 // arrives; bind it right away.
-uint64_t reel_source_preview_image(void) { return (uint64_t)(uintptr_t)g_peek; }
+uint64_t redframe_source_preview_image(void) { return (uint64_t)(uintptr_t)g_peek; }
 
 // ---------------------------------------------------------------------------------------------
 // Window and app state
 // ---------------------------------------------------------------------------------------------
 
 // 1 when a window titled `title` is on screen and not covered completely.
-uint64_t reel_window_visible(const uint8_t *tp, size_t tn) {
-    NSString *title = reel_str(tp, tn);
+uint64_t redframe_window_visible(const uint8_t *tp, size_t tn) {
+    NSString *title = redframe_str(tp, tn);
     for (NSWindow *w in NSApp.windows) {
         if (![w.title isEqualToString:title]) continue;
         if (w.isVisible && !w.isMiniaturized && (w.occlusionState & NSWindowOcclusionStateVisible)) return 1;
@@ -226,11 +226,11 @@ uint64_t reel_window_visible(const uint8_t *tp, size_t tn) {
 
 // Posts `app-active` each time Redframe becomes the active app, and `app-inactive` each time
 // another app does. Call once.
-void reel_watch_active(void) {
+void redframe_watch_active(void) {
     static id observer, resign;
     if (observer || resign) return;
     observer = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { reel_post(@"app-active"); }];
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { redframe_post(@"app-active"); }];
     resign = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { reel_post(@"app-inactive"); }];
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { redframe_post(@"app-inactive"); }];
 }

@@ -12,7 +12,7 @@
 /// - `d T B X Y`: button B (0 left, 1 right, 2 other) went down at (X, Y).
 /// - `u T B X Y`: button B came up.
 /// - `k T`: a key went down (which key is not recorded).
-namespace reel.rec
+namespace redframe.rec
 
 /// One cursor shape image saved during recording. Sizes are in points.
 @derive(Show, std.Json)
@@ -72,7 +72,7 @@ pub struct Click {
     pub button: u8
 }
 
-/// A keyboard shortcut pressed while recording: modifier bits (see reel.keys) and the key's name.
+/// A keyboard shortcut pressed while recording: modifier bits (see redframe.keys) and the key's name.
 @derive(Eq, Show, std.Json)
 pub struct Shortcut {
     pub t: f64
@@ -88,7 +88,7 @@ pub struct Recording {
     /// Keyboard shortcuts (only when the recording logged them).
     pub shortcuts: Vec<Shortcut> = []
     /// The spoken words, once captions are made (captions.json).
-    pub words: Vec<reel.captions.Word> = []
+    pub words: Vec<redframe.captions.Word> = []
 }
 
 /// Width over height of the video.
@@ -148,7 +148,7 @@ pub fn Recording.pos_at(r: Recording, t: f64, mut hint: u64) -> (f64, f64) {
     let span = b.t - a.t
     if span <= 1e-9 { return (b.x, b.y) }
     let f = (t - a.t) / span
-    (reel.math.lerp(a.x, b.x, f), reel.math.lerp(a.y, b.y, f))
+    (redframe.math.lerp(a.x, b.x, f), redframe.math.lerp(a.y, b.y, f))
 }
 
 /// The cursor shape at time `t` (the latest move at or before `t`).
@@ -168,9 +168,9 @@ test "parse events relative to t0" {
     assert r.moves.len() == 2
     assert r.moves[1].t == 0.5 && r.moves[1].cursor == 1
     assert r.clicks.len() == 2
-    assert reel.math.abs(r.clicks[0].up - 0.75) < 1e-9
+    assert redframe.math.abs(r.clicks[0].up - 0.75) < 1e-9
     assert r.clicks[1].button == 1
-    assert reel.math.abs(r.clicks[1].up - (1.0 + TAP)) < 1e-9
+    assert redframe.math.abs(r.clicks[1].up - (1.0 + TAP)) < 1e-9
     assert r.keys.len() == 1
 }
 
@@ -178,7 +178,7 @@ test "position interpolates between moves" {
     let r = Recording { meta: Meta {}, moves: [Move { t: 0.0, x: 0.0, y: 0.0, cursor: 1 }, Move { t: 1.0, x: 1.0, y: 0.5, cursor: 2 }] }
     let hint: u64 = 0
     let p = r.pos_at(0.5, mut hint)
-    assert reel.math.abs(p.0 - 0.5) < 1e-12 && reel.math.abs(p.1 - 0.25) < 1e-12
+    assert redframe.math.abs(p.0 - 0.5) < 1e-12 && redframe.math.abs(p.1 - 0.25) < 1e-12
     assert r.pos_at(9.0, mut hint) == (1.0, 0.5)
     assert r.pos_at(-1.0, mut hint) == (0.0, 0.0)
     assert r.cursor_at(0.99, mut hint) == 1 && r.cursor_at(1.0, mut hint) == 2

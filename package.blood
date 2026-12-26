@@ -1,15 +1,15 @@
-/// Reel: a screen recorder and editor for macOS.
+/// Redframe: a screen recorder and editor for macOS.
 Package {
-    name: "reel"
+    name: "redframe"
     version: "0.1.0"
-    entry: "reel.main"
+    entry: "redframe.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
     ffi: Ffi {
-        symbols: ["reel_*"]
+        symbols: ["redframe_*"]
         macos: Link {
             c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m", "native/audio.m", "native/sources.m", "native/facecam.m", "native/speech.m"]
             include_dirs: ["native"]

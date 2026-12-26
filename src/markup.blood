@@ -3,7 +3,7 @@
 /// Each mark is stored in the project in fractions of the full image (before the crop), so it
 /// stays on the same pixels when the crop or the framing changes. The native renderer draws the
 /// marks onto the image before it crops and frames it.
-namespace reel.markup
+namespace redframe.markup
 
 /// What a mark is.
 pub const ARROW: u64 = 0
@@ -122,15 +122,15 @@ pub fn worth_keeping(m: Mark, px_w: f64, px_h: f64) -> bool {
 /// The size of a step circle's radius and a text's height, in image pixels, for the image's
 /// pixel size. The native renderer uses the same numbers.
 pub fn step_radius(m: Mark, px_w: f64, px_h: f64) -> f64 {
-    let unit = reel.math.max(px_w, px_h) / 1000.0
+    let unit = redframe.math.max(px_w, px_h) / 1000.0
     let k = if m.size == 0 { 11.0 } else if m.size == 2 { 22.0 } else { 15.0 }
-    k * reel.math.max(unit, 1.0)
+    k * redframe.math.max(unit, 1.0)
 }
 
 pub fn text_height(m: Mark, px_w: f64, px_h: f64) -> f64 {
-    let unit = reel.math.max(px_w, px_h) / 1000.0
+    let unit = redframe.math.max(px_w, px_h) / 1000.0
     let k = if m.size == 0 { 16.0 } else if m.size == 2 { 40.0 } else { 26.0 }
-    k * reel.math.max(unit, 1.0)
+    k * redframe.math.max(unit, 1.0)
 }
 
 /// A rough text width in image pixels (bold system font: about 0.6 of the height per character).
@@ -148,7 +148,7 @@ priv fn seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax
     let dy = by - ay
     let l2 = dx * dx + dy * dy
-    let t = if l2 <= 0.0 { 0.0 } else { reel.math.clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0.0, 1.0) }
+    let t = if l2 <= 0.0 { 0.0 } else { redframe.math.clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0.0, 1.0) }
     let cx = ax + t * dx - px
     let cy = ay + t * dy - py
     std.f64.sqrt(cx * cx + cy * cy)
@@ -176,10 +176,10 @@ pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: boo
         let h = text_height(m, px_w, px_h)
         return px >= ax - tol && px <= ax + w + tol && py >= ay - tol && py <= ay + h * 1.25 + tol
     }
-    let l = reel.math.min(ax, bx)
-    let r = reel.math.max(ax, bx)
-    let t = reel.math.min(ay, by)
-    let b = reel.math.max(ay, by)
+    let l = redframe.math.min(ax, bx)
+    let r = redframe.math.max(ax, bx)
+    let t = redframe.math.min(ay, by)
+    let b = redframe.math.max(ay, by)
     let within = px >= l - tol && px <= r + tol && py >= t - tol && py <= b + tol
     if !within { return false }
     // Filled marks count anywhere inside; a box too when `inside`, else by its outline.
@@ -245,12 +245,12 @@ pub fn grab_at(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64) -> u64 {
 pub fn dragged(start: Mark, grab: u64, dx: f64, dy: f64) -> Mark {
     let m = start.clone()
     if grab == GRAB_MOVE {
-        let lo_x = reel.math.min(start.x0, start.x1)
-        let hi_x = reel.math.max(start.x0, start.x1)
-        let lo_y = reel.math.min(start.y0, start.y1)
-        let hi_y = reel.math.max(start.y0, start.y1)
-        let mx = reel.math.clamp(dx, -lo_x, 1.0 - hi_x)
-        let my = reel.math.clamp(dy, -lo_y, 1.0 - hi_y)
+        let lo_x = redframe.math.min(start.x0, start.x1)
+        let hi_x = redframe.math.max(start.x0, start.x1)
+        let lo_y = redframe.math.min(start.y0, start.y1)
+        let hi_y = redframe.math.max(start.y0, start.y1)
+        let mx = redframe.math.clamp(dx, -lo_x, 1.0 - hi_x)
+        let my = redframe.math.clamp(dy, -lo_y, 1.0 - hi_y)
         m.x0 = start.x0 + mx
         m.x1 = start.x1 + mx
         m.y0 = start.y0 + my
@@ -264,7 +264,7 @@ pub fn dragged(start: Mark, grab: u64, dx: f64, dy: f64) -> Mark {
     m
 }
 
-priv fn clamp01(x: f64) -> f64 { reel.math.clamp(x, 0.0, 1.0) }
+priv fn clamp01(x: f64) -> f64 { redframe.math.clamp(x, 0.0, 1.0) }
 
 // ---------------------------------------------------------------------------------------------
 // Mapping between the preview and the image
@@ -286,15 +286,15 @@ pub struct View {
 
 /// A canvas point (fractions) to an image point (fractions of the full image).
 pub fn View.to_image(v: View, x: f64, y: f64) -> (f64, f64) {
-    let u = (x - v.cx) / reel.math.max(v.cw, 0.0001)
-    let w = (y - v.cy) / reel.math.max(v.ch, 0.0001)
+    let u = (x - v.cx) / redframe.math.max(v.cw, 0.0001)
+    let w = (y - v.cy) / redframe.math.max(v.ch, 0.0001)
     (v.kx + u * v.kw, v.ky + w * v.kh)
 }
 
 /// An image point (fractions) to a canvas point (fractions).
 pub fn View.to_canvas(v: View, x: f64, y: f64) -> (f64, f64) {
-    let u = (x - v.kx) / reel.math.max(v.kw, 0.0001)
-    let w = (y - v.ky) / reel.math.max(v.kh, 0.0001)
+    let u = (x - v.kx) / redframe.math.max(v.kw, 0.0001)
+    let w = (y - v.ky) / redframe.math.max(v.kh, 0.0001)
     (v.cx + u * v.cw, v.cy + w * v.ch)
 }
 

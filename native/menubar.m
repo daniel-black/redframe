@@ -2,17 +2,17 @@
 //   "menu record", "menu stop", "menu home", "menu settings", "menu quit",
 //   and "shot display|area|window|previous" (the same events the screenshot shortcuts post).
 #import <Cocoa/Cocoa.h>
-#import "reel.h"
+#import "redframe.h"
 
-@interface ReelMenuTarget : NSObject
+@interface RedframeMenuTarget : NSObject
 @end
 
-@implementation ReelMenuTarget
-- (void)choose:(NSMenuItem *)item { reel_post(item.representedObject); }
+@implementation RedframeMenuTarget
+- (void)choose:(NSMenuItem *)item { redframe_post(item.representedObject); }
 @end
 
 static NSStatusItem *g_status;
-static ReelMenuTarget *g_target;
+static RedframeMenuTarget *g_target;
 static NSMenuItem *g_record_item;
 static NSMenuItem *g_previous_item;
 static BOOL g_previous_on;
@@ -43,7 +43,7 @@ static NSImage *status_image(BOOL recording) {
 }
 
 // Shows (on = 1) or removes (on = 0) the menu bar item.
-void reel_menubar(uint64_t on) {
+void redframe_menubar(uint64_t on) {
     if (!on) {
         if (g_status) [[NSStatusBar systemStatusBar] removeStatusItem:g_status];
         g_status = nil;
@@ -52,7 +52,7 @@ void reel_menubar(uint64_t on) {
         return;
     }
     if (g_status) return;
-    g_target = [ReelMenuTarget new];
+    g_target = [RedframeMenuTarget new];
     g_status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
     g_status.button.image = status_image(NO);
     g_status.button.toolTip = @"Redframe";
@@ -78,16 +78,16 @@ void reel_menubar(uint64_t on) {
 // The system's quit request (Quit & Reopen after a permission change, Dock > Quit, log out).
 // The UI toolkit turns it into window closes, and Redframe keeps running when its windows close,
 // so Redframe answers it itself: it posts "menu quit" and Blood ends the app.
-@interface ReelQuitHandler : NSObject
+@interface RedframeQuitHandler : NSObject
 @end
 
-@implementation ReelQuitHandler
+@implementation RedframeQuitHandler
 - (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
-    reel_post(@"menu quit");
+    redframe_post(@"menu quit");
 }
 @end
 
-static ReelQuitHandler *g_quit_handler;
+static RedframeQuitHandler *g_quit_handler;
 
 // Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it, points Quit (⌘Q) at
 // Redframe's own quit, and takes over the system's quit request.
@@ -99,10 +99,10 @@ static void add_app_menu_settings(void) {
     NSMenu *app = [main itemAtIndex:0].submenu;
     if (!app) return;
     g_app_menu_done = YES;
-    if (!g_target) g_target = [ReelMenuTarget new];
+    if (!g_target) g_target = [RedframeMenuTarget new];
     // AppKit installs its quit handler while launching, before the toolkit builds the menu, so
     // this one replaces it.
-    g_quit_handler = [ReelQuitHandler new];
+    g_quit_handler = [RedframeQuitHandler new];
     [[NSAppleEventManager sharedAppleEventManager] setEventHandler:g_quit_handler andSelector:@selector(quit:reply:)
         forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
     BOOL has_settings = NO;
@@ -124,7 +124,7 @@ static void add_app_menu_settings(void) {
 }
 
 // Switches the item between idle and recording (a red icon and a Stop command).
-void reel_menubar_recording(uint64_t on) {
+void redframe_menubar_recording(uint64_t on) {
     add_app_menu_settings();
     if (!g_status || g_recording == (int)on) return;
     g_recording = (int)on;
@@ -137,7 +137,7 @@ void reel_menubar_recording(uint64_t on) {
 
 // Enables (on = 1) or greys out (on = 0) Capture Previous Area: it is off until the first area
 // screenshot. Kept for a menu built later.
-void reel_menubar_previous(uint64_t on) {
+void redframe_menubar_previous(uint64_t on) {
     g_previous_on = on != 0;
     g_previous_item.enabled = g_previous_on;
 }
@@ -150,7 +150,7 @@ void reel_menubar_previous(uint64_t on) {
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 // Asks for a folder with the standard panel. Posts "folder PATH", or nothing on Cancel.
-void reel_choose_folder(const uint8_t *start, size_t start_len) {
+void redframe_choose_folder(const uint8_t *start, size_t start_len) {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.canChooseFiles = NO;
     p.canChooseDirectories = YES;
@@ -158,16 +158,16 @@ void reel_choose_folder(const uint8_t *start, size_t start_len) {
     p.allowsMultipleSelection = NO;
     p.prompt = @"Choose";
     p.message = @"Choose where Redframe saves exports.";
-    NSString *dir = reel_str(start, start_len);
+    NSString *dir = redframe_str(start, start_len);
     if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
     [NSApp activateIgnoringOtherApps:YES];
     [p beginWithCompletionHandler:^(NSModalResponse r) {
-        if (r == NSModalResponseOK && p.URL.path) reel_post([@"folder " stringByAppendingString:p.URL.path]);
+        if (r == NSModalResponseOK && p.URL.path) redframe_post([@"folder " stringByAppendingString:p.URL.path]);
     }];
 }
 
 // Opens a panel to choose a PNG or JPEG wallpaper. Posts "bg-image PATH" when one is chosen.
-void reel_choose_image(const uint8_t *start, size_t start_len) {
+void redframe_choose_image(const uint8_t *start, size_t start_len) {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.canChooseFiles = YES;
     p.canChooseDirectories = NO;
@@ -175,23 +175,23 @@ void reel_choose_image(const uint8_t *start, size_t start_len) {
     p.allowedContentTypes = @[UTTypePNG, UTTypeJPEG];
     p.prompt = @"Use Image";
     p.message = @"Choose a background image. Redframe copies it into the project.";
-    NSString *dir = reel_str(start, start_len);
+    NSString *dir = redframe_str(start, start_len);
     if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
     [NSApp activateIgnoringOtherApps:YES];
     [p beginWithCompletionHandler:^(NSModalResponse r) {
-        if (r == NSModalResponseOK && p.URL.path) reel_post([@"bg-image " stringByAppendingString:p.URL.path]);
+        if (r == NSModalResponseOK && p.URL.path) redframe_post([@"bg-image " stringByAppendingString:p.URL.path]);
     }];
 }
 
 // Launch at login. `set`: 0 turns it off, 1 on, anything else only reads it.
 // Returns 1 when on, 2 when it waits for approval in System Settings, else 0.
 // A failure posts "login-error MESSAGE".
-uint64_t reel_login_item(uint64_t set) {
+uint64_t redframe_login_item(uint64_t set) {
     SMAppService *svc = [SMAppService mainAppService];
     if (set == 0 || set == 1) {
         NSError *err = nil;
         BOOL ok = set ? [svc registerAndReturnError:&err] : [svc unregisterAndReturnError:&err];
-        if (!ok) reel_post([@"login-error " stringByAppendingString:err.localizedDescription ?: @"unknown error"]);
+        if (!ok) redframe_post([@"login-error " stringByAppendingString:err.localizedDescription ?: @"unknown error"]);
     }
     switch (svc.status) {
         case SMAppServiceStatusEnabled: return 1;
@@ -200,9 +200,9 @@ uint64_t reel_login_item(uint64_t set) {
     }
 }
 
-// The visible frame (x, y, w, h in the coordinates reel_main_screen uses) of a screen:
+// The visible frame (x, y, w, h in the coordinates redframe_main_screen uses) of a screen:
 // display_id 0 is the screen under the pointer, else the screen of that CGDirectDisplayID.
-void reel_screen_frame(uint64_t display_id, double *out, size_t n) {
+void redframe_screen_frame(uint64_t display_id, double *out, size_t n) {
     if (n < 4) return;
     NSScreen *pick = nil;
     if (display_id) {
@@ -231,20 +231,20 @@ void reel_screen_frame(uint64_t display_id, double *out, size_t n) {
 static NSURL *g_trashed_at;
 static NSString *g_trashed_from;
 
-// Moves a file or folder to the Trash and remembers where it went, for reel_untrash.
+// Moves a file or folder to the Trash and remembers where it went, for redframe_untrash.
 // Returns 1 on success.
-uint64_t reel_trash_undoable(const uint8_t *p, size_t n) {
-    NSString *path = reel_str(p, n);
+uint64_t redframe_trash_undoable(const uint8_t *p, size_t n) {
+    NSString *path = redframe_str(p, n);
     NSURL *at = nil;
     if (![[NSFileManager defaultManager] trashItemAtURL:[NSURL fileURLWithPath:path] resultingItemURL:&at error:nil]) return 0;
     g_trashed_at = at;
     g_trashed_from = path;
-    reel_thumbs_forget_prefix(path);
+    redframe_thumbs_forget_prefix(path);
     return 1;
 }
 
 // Puts the last trashed item back where it was. Returns 1 on success.
-uint64_t reel_untrash(void) {
+uint64_t redframe_untrash(void) {
     if (!g_trashed_at || !g_trashed_from) return 0;
     BOOL ok = [[NSFileManager defaultManager] moveItemAtURL:g_trashed_at toURL:[NSURL fileURLWithPath:g_trashed_from] error:nil];
     g_trashed_at = nil;
@@ -260,10 +260,10 @@ uint64_t reel_untrash(void) {
 // heading, or "EVENT<TAB>Title<TAB>FLAGS" an item, where FLAGS may hold "c" (checked) and "d"
 // (disabled). Choosing an item posts EVENT. The menu opens after the current turn returns, so
 // the click that asked for it finishes first.
-void reel_popup_menu(const uint8_t *p, size_t n) {
-    NSString *spec = reel_str(p, n);
+void redframe_popup_menu(const uint8_t *p, size_t n) {
+    NSString *spec = redframe_str(p, n);
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!g_target) g_target = [ReelMenuTarget new];
+        if (!g_target) g_target = [RedframeMenuTarget new];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
         menu.autoenablesItems = NO;
         for (NSString *line in [spec componentsSeparatedByString:@"\n"]) {

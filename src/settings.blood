@@ -1,6 +1,6 @@
 /// App settings: what happens after a screenshot, the shortcuts, where exports go, and launch at
 /// login. Saved as `.settings.json` in the library folder. The window has a sidebar of pages.
-namespace reel.settings
+namespace redframe.settings
 
 @derive(Eq, Show, std.Json)
 pub struct Settings {
@@ -16,7 +16,7 @@ pub struct Settings {
     pub hide_desktop: bool = false
     /// Include the pointer in screenshots.
     pub shot_cursor: bool = false
-    /// The library order on Home: reel.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
+    /// The library order on Home: redframe.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
     pub library_sort: u64 = 0
     /// The library on Home as a list (true) or as cards (false), and the card size: 0 small,
     /// 1 medium, 2 large.
@@ -32,7 +32,7 @@ pub struct Settings {
     pub face_shape: u64 = 0
     /// Log keyboard shortcuts while recording, to show them over the video.
     pub record_keys: bool = false
-    /// What the library shows: reel.library.KIND_ALL, KIND_RECS or KIND_SHOTS.
+    /// What the library shows: redframe.library.KIND_ALL, KIND_RECS or KIND_SHOTS.
     pub library_kind: u64 = 0
     /// Play the camera sound when a screenshot is taken.
     pub shot_sound: bool = true
@@ -71,36 +71,36 @@ pub fn short_path(p: str, home: str) -> str {
 pub const W: f32 = 720.0
 pub const H: f32 = 560.0
 
-priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
+priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(ink)) })
     v.text(key, value, st)
 }
 
 /// One switch with a title and an optional line of explanation. Every row has the same
 /// padding, so the spacing in a card is even with or without the note.
-priv fn switch_row(mut v: ui.View<reel.app.Msg>, key: str, title: str, note: str, on: bool, move msg: reel.app.Msg) {
+priv fn switch_row(mut v: ui.View<redframe.app.Msg>, key: str, title: str, note: str, on: bool, move msg: redframe.app.Msg) {
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
         v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            text(mut v, "a", title, 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
-            if note.len() > 0 { text(mut v, "b", note, 11.5, ui.FACE_REGULAR, reel.theme.TEXT3) }
+            text(mut v, "a", title, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+            if note.len() > 0 { text(mut v, "b", note, 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         }
-        reel.widgets.toggle(mut v, "sw", on, move msg)
+        redframe.widgets.toggle(mut v, "sw", on, move msg)
     }
 }
 
 /// One shortcut: what it does, and its keys.
-priv fn shortcut_row(mut v: ui.View<reel.app.Msg>, key: str, what: str, keys: str) {
+priv fn shortcut_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str) {
     // A little tighter than switch rows: one line each, in a long list.
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(0.0, ROW_PAD - 3.0) }) { mut v =>
-        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
         v.spacer("s", .Fill, .Fixed(1.0))
-        reel.widgets.keycap(mut v, "k", keys, false)
+        redframe.widgets.keycap(mut v, "k", keys, false)
     }
 }
 
 /// A line between rows in a card.
-priv fn rule(mut v: ui.View<reel.app.Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
+priv fn rule(mut v: ui.View<redframe.app.Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
     v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st })
 }
 
@@ -108,10 +108,10 @@ priv fn rule(mut v: ui.View<reel.app.Msg>, key: str) {
 const ROW_PAD: f32 = 9.0
 
 /// Opens a card: a heading, then rows with no gap between them (rows and rules set the rhythm).
-priv fn card(mut v: ui.View<reel.app.Msg>, key: str, title: str) -> ui.Group {
-    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+priv fn card(mut v: ui.View<redframe.app.Msg>, key: str, title: str) -> ui.Group {
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
     let g = v.open_col(key, ui.Box { w: .Fill, style: st, gap: 0.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 4.0 } })
-    reel.widgets.heading(mut v, "h", title)
+    redframe.widgets.heading(mut v, "h", title)
     v.spacer("hs", .Fixed(1.0), .Fixed(4.0))
     g
 }
@@ -142,34 +142,34 @@ priv fn page_symbol(i: u64) -> str {
 pub const SIDE_W: f32 = 184.0
 
 /// One page in the sidebar: its symbol and name; the open page is highlighted.
-priv fn nav_item(mut v: ui.View<reel.app.Msg>, i: u64, on: bool) {
+priv fn nav_item(mut v: ui.View<redframe.app.Msg>, i: u64, on: bool) {
     let st = v.style(ui.Style {
         radius: 7.0
-        bg: if on { .Some(reel.theme.c(0x2E2349)) } else { .None }
-        hover_bg: .Some(reel.theme.c(if on { 0x332752 } else { reel.theme.CONTROL }))
-        color: .Some(reel.theme.c(if on { reel.theme.ACCENT_HOVER } else { reel.theme.TEXT2 }))
+        bg: if on { .Some(redframe.theme.c(0x2E2349)) } else { .None }
+        hover_bg: .Some(redframe.theme.c(if on { 0x332752 } else { redframe.theme.CONTROL }))
+        color: .Some(redframe.theme.c(if on { redframe.theme.ACCENT_HOVER } else { redframe.theme.TEXT2 }))
     })
     let g = v.open_row("p$i", ui.Box { w: .Fill, h: .Fixed(32.0), style: st, align: .Center, gap: 9.0, pad: ui.Insets.xy(10.0, 0.0) })
         v.on_click(.SettingsPage { i })
         v.describe(if on { ui.SELECTED } else { 0u8 }, page_name(i))
         v.system_symbol("i", page_symbol(i), 16.0, 13.0, 1, .StyleInk)
-        text(mut v, "l", page_name(i), 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { reel.theme.TEXT } else { reel.theme.TEXT2 })
+        text(mut v, "l", page_name(i), 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { redframe.theme.TEXT } else { redframe.theme.TEXT2 })
     v.end(move g)
 }
 
-pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.BG)) })
     let page = if s.settings_page > PAGE_SHORTCUTS { PAGE_GENERAL } else { s.settings_page }
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
         // The sidebar: the pages. The window's buttons sit above it.
-        let side = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
+        let side = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)) })
         v.col("nav", ui.Box { w: .Fixed(SIDE_W), h: .Fill, style: side, gap: 2.0, pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 12.0 } }) { mut v =>
             for i in 0..(PAGE_SHORTCUTS + 1) { nav_item(mut v, i, i == page) }
         }
-        let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+        let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
         v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
         v.scroll("set", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets { left: 28.0, top: 40.0, right: 28.0, bottom: 24.0 } }) { mut v =>
-            text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
+            text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
             v.spacer("ts", .Fixed(1.0), .Fixed(2.0))
             match page {
                 1 => shots_page(s, mut v)
@@ -181,12 +181,12 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
-priv fn general_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g1 = card(mut v, "general", "STARTUP")
         let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Redframe starts in the menu bar when you log in." }
         switch_row(mut v, "login", "Open at login", login_note, s.login != 0, .SetLogin { on: s.login == 0 })
         if s.settings_note.len() > 0 {
-            text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, reel.theme.WARN)
+            text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, redframe.theme.WARN)
             v.spacer("ns", .Fixed(1.0), .Fixed(8.0))
         }
     v.end(move g1)
@@ -196,18 +196,18 @@ priv fn general_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let g3 = card(mut v, "files", "EXPORTS")
         v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
             v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, reel.theme.TEXT)
-                text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, reel.theme.TEXT3)
+                text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+                text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
             }
             if s.settings.export_dir.len() > 0 {
-                reel.widgets.button_sized(mut v, "reset", "Default", .Plain, .Fixed(76.0), 28.0, 12.5, .ResetExportDir)
+                redframe.widgets.button_sized(mut v, "reset", "Default", .Plain, .Fixed(76.0), 28.0, 12.5, .ResetExportDir)
             }
-            reel.widgets.button_sized(mut v, "choose", "Choose…", .Plain, .Fixed(86.0), 28.0, 12.5, .ChooseExportDir)
+            redframe.widgets.button_sized(mut v, "choose", "Choose…", .Plain, .Fixed(86.0), 28.0, 12.5, .ChooseExportDir)
         }
     v.end(move g3)
 }
 
-priv fn shots_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn shots_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g1 = card(mut v, "shots", "AFTER A SCREENSHOT")
         switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Pin, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
         rule(mut v, "d")
@@ -220,7 +220,7 @@ priv fn shots_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.end(move g2)
 }
 
-priv fn recording_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn recording_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g1 = card(mut v, "capture", "WHILE RECORDING")
         let keys_note = if s.settings.record_keys && !s.keys_ok {
             "Turn on Redframe in System Settings > Privacy & Security > Input Monitoring, then reopen it."
@@ -231,7 +231,7 @@ priv fn recording_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     v.end(move g1)
 }
 
-priv fn shortcuts_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn shortcuts_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g0 = card(mut v, "keys", "IN EVERY APP")
         switch_row(mut v, "on", "Turn on the shortcuts", "Turn off if another app uses these keys.", s.settings.shot_shortcuts, .SetShotShortcuts { on: !s.settings.shot_shortcuts })
     v.end(move g0)

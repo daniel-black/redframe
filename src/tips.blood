@@ -2,7 +2,7 @@
 ///
 /// The main loop looks up where each button is on screen and hands the list to native code, which
 /// attaches standard macOS tooltips (system delay and look) to the window.
-namespace reel.tips
+namespace redframe.tips
 
 pub struct Tip {
     pub id: ui.Id
@@ -31,7 +31,7 @@ pub fn rect<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<(f32, f32, f32, f32)> {
     .Some((r.x, r.y, r.w, r.h))
 }
 
-pub fn home(s: reel.app.State) -> Vec<Tip> {
+pub fn home(s: redframe.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let side = ui.key("root").child("side")
     out.push(tip(side.child("brand").child("settings"), "Settings (⌘,)"))
@@ -45,7 +45,7 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     // A card's buttons show only while the pointer is over it; `spec` skips hidden ones.
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {
-        let meta = reel.home.actions_id(s, i)
+        let meta = redframe.home.actions_id(s, i)
         if s.library[i].still { out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid }) }
         out.push(Tip { id: meta.child("rn"), text: if s.settings.library_list { "Rename" } else { "Rename (or double-click the name)" }, clip: grid })
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
@@ -54,7 +54,7 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     out
 }
 
-pub fn editor(s: reel.app.State) -> Vec<Tip> {
+pub fn editor(s: redframe.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let main = ui.key("root").child("main")
     out.push(tip(main.child("bar").child("undo"), "Undo (⌘Z)"))
@@ -62,31 +62,31 @@ pub fn editor(s: reel.app.State) -> Vec<Tip> {
     out.push(tip(main.child("bar").child("back"), "Back to Home"))
     if s.is_still() {
         out.push(tip(main.child("bar").child("copyg").child("copym"), "More ways to copy, such as the text in this screenshot"))
-        for t in reel.markup.TOOLS {
-            out.push(tip(main.child("bar").child("tools").child("t$t"), "${reel.markup.tool_name(t)} (${reel.markup.tool_key(t)})"))
+        for t in redframe.markup.TOOLS {
+            out.push(tip(main.child("bar").child("tools").child("t$t"), "${redframe.markup.tool_name(t)} (${redframe.markup.tool_key(t)})"))
         }
     }
     out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
-    if s.tab == reel.app.TAB_LOOK && s.has_doc { look_tips(s, mut out) }
-    if s.tab == reel.app.TAB_CAPTIONS {
+    if s.tab == redframe.app.TAB_LOOK && s.has_doc { look_tips(s, mut out) }
+    if s.tab == redframe.app.TAB_CAPTIONS {
         let acts = main.child("mid").child("inspector").child("body").child("tr").child("acts")
-        let lang = reel.app.caption_lang(s)
-        let name = reel.captions.lang_name(s.caption_langs, lang)
+        let lang = redframe.app.caption_lang(s)
+        let name = redframe.captions.lang_name(s.caption_langs, lang)
         out.push(tip(acts.child("lang"), if name.len() > 0 { "Spoken language: $name" } else { "Spoken language" }))
         out.push(tip(acts.child("redo"), "Make the captions again (your fixes are cleared)"))
     }
-    if s.tab == reel.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif {
+    if s.tab == redframe.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif {
         let body = main.child("mid").child("inspector").child("body")
         let res = body.child("res")
         let m = s.doc.rec.meta
-        let (_, own) = reel.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
+        let (_, own) = redframe.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
         let why = "Larger than the recording (${own}p): adds no detail, only file size"
-        for i in 0..reel.project.HEIGHTS.len() {
-            if reel.project.upscaled(s.doc.project.look, m.width, m.height, i) {
+        for i in 0..redframe.project.HEIGHTS.len() {
+            if redframe.project.upscaled(s.doc.project.look, m.width, m.height, i) {
                 out.push(Tip { id: res.child("seg").child("s$i"), text: why.clone(), clip: body })
             }
         }
-        out.push(Tip { id: res.child("h").child("b"), text: "${reel.project.HEIGHT_LABELS[std.num.min<u64>(s.doc.project.output.height, 4)]} is larger than the recording (${own}p). It adds no detail, only file size. Original keeps every pixel.", clip: body })
+        out.push(Tip { id: res.child("h").child("b"), text: "${redframe.project.HEIGHT_LABELS[std.num.min<u64>(s.doc.project.output.height, 4)]} is larger than the recording (${own}p). It adds no detail, only file size. Original keeps every pixel.", clip: body })
     }
     if s.export == .Done { out.push(tip(ui.key("root").child("sheet").child("card").child("h").child("x"), "Close (Esc)")) }
     let tr = main.child("bottom").child("transport")
@@ -133,23 +133,23 @@ pub fn spec<Msg>(w: ui.Scene<Msg>, tips: [Tip]) -> str {
 }
 
 /// The background swatches' names (the swatches have no labels).
-priv fn look_tips(s: reel.app.State, mut out: Vec<Tip>) {
+priv fn look_tips(s: redframe.app.State, mut out: Vec<Tip>) {
     let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
     let bg = body.child("bg")
     let what = if s.is_still() { "screenshot" } else { "video" }
     out.push(Tip { id: bg.child("sw").child("none"), text: "None: the $what alone, with no padding, corners or shadow", clip: body })
-    for i in reel.project.SHOWN_BACKGROUNDS {
-        let b = reel.project.BACKGROUNDS[i]
-        let text = if b.kind == reel.project.BG_BLUR { "Blur: the $what itself, blurred" } else { b.name.clone() }
+    for i in redframe.project.SHOWN_BACKGROUNDS {
+        let b = redframe.project.BACKGROUNDS[i]
+        let text = if b.kind == redframe.project.BG_BLUR { "Blur: the $what itself, blurred" } else { b.name.clone() }
         out.push(Tip { id: bg.child("sw").child("b$i"), text, clip: body })
     }
     out.push(Tip { id: bg.child("sw").child("custom"), text: "Your own color or image", clip: body })
-    for i in reel.palette.SHOWN {
-        out.push(Tip { id: bg.child("mt").child("m$i"), text: "${reel.palette.NAMES[i]}, in colors from your screenshot", clip: body })
+    for i in redframe.palette.SHOWN {
+        out.push(Tip { id: bg.child("mt").child("m$i"), text: "${redframe.palette.NAMES[i]}, in colors from your screenshot", clip: body })
     }
     if s.bg_more {
-        for i in reel.project.MORE_BACKGROUNDS {
-            out.push(Tip { id: bg.child("extra").child("b$i"), text: reel.project.BACKGROUNDS[i].name.clone(), clip: body })
+        for i in redframe.project.MORE_BACKGROUNDS {
+            out.push(Tip { id: bg.child("extra").child("b$i"), text: redframe.project.BACKGROUNDS[i].name.clone(), clip: body })
         }
     }
 }

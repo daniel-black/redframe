@@ -3,10 +3,10 @@
 ///
 /// Icons and preview frames are native pixel buffers. `main.blood` binds them to external image
 /// slots of the Home window (like library thumbnails); Home draws a slot with `v.image`.
-namespace reel.sources
+namespace redframe.sources
 
 /// Home's external image slots: the preview, then one per app icon. Library thumbnails start at
-/// `reel.home.THUMB_SLOT`.
+/// `redframe.home.THUMB_SLOT`.
 pub const PREVIEW_SLOT: u32 = 1u32
 pub const ICON_SLOT: u32 = 2u32
 pub const MAX_ICONS: u64 = 14
@@ -34,7 +34,7 @@ pub fn app_of_source(name: str) -> str {
 
 /// The icon key of a window in the source list: "b:BUNDLE", or "n:APP NAME" without a bundle
 /// id, or empty.
-pub fn window_key(w: reel.store.Window) -> str {
+pub fn window_key(w: redframe.store.Window) -> str {
     if w.bundle.len() > 0 { return "b:${w.bundle}" }
     if w.app.len() > 0 { return "n:${w.app}" }
     ""
@@ -42,7 +42,7 @@ pub fn window_key(w: reel.store.Window) -> str {
 
 /// The icon key of a library item: only window captures have one. Older items have no bundle
 /// id; their source name starts with the app name.
-pub fn item_key(it: reel.store.Item) -> str {
+pub fn item_key(it: redframe.store.Item) -> str {
     // Windows, and areas named after the app under them.
     if it.mode == "area" && it.bundle.len() > 0 { return "b:${it.bundle}" }
     if it.mode != "window" { return "" }
@@ -61,7 +61,7 @@ pub fn key_parts(key: str) -> (str, str) {
 
 /// The icons Home wants, in slot order: windows in the list first, then library items. Each
 /// app once, at most `MAX_ICONS`.
-pub fn wanted_icons(s: reel.app.State) -> Vec<str> {
+pub fn wanted_icons(s: redframe.app.State) -> Vec<str> {
     let out: Vec<str> = []
     for w in s.sources.windows {
         let k = window_key(w)
@@ -75,7 +75,7 @@ pub fn wanted_icons(s: reel.app.State) -> Vec<str> {
 }
 
 /// The Home slot that shows the icon for `key`, or 0 (draw the fallback).
-pub fn icon_slot(s: reel.app.State, key: str) -> u32 {
+pub fn icon_slot(s: redframe.app.State, key: str) -> u32 {
     if key.len() == 0 { return 0u32 }
     for i in 0..s.icons.len() {
         if s.icons[i] == key && i < s.icons_bound.len() && s.icons_bound[i] { return ICON_SLOT + i.to_u32() }
@@ -88,14 +88,14 @@ pub fn icon_slot(s: reel.app.State, key: str) -> u32 {
 // ---------------------------------------------------------------------------------------------
 
 /// The index of the window that was selected before the list changed (by window id), or 0.
-pub fn keep_window(old: [reel.store.Window], i: u64, new: [reel.store.Window]) -> u64 {
+pub fn keep_window(old: [redframe.store.Window], i: u64, new: [redframe.store.Window]) -> u64 {
     if i >= old.len() { return 0 }
     for k in 0..new.len() { if new[k].id == old[i].id { return k } }
     0
 }
 
 /// The index of the display that was selected before the list changed (by display id), or 0.
-pub fn keep_display(old: [reel.store.Display], i: u64, new: [reel.store.Display]) -> u64 {
+pub fn keep_display(old: [redframe.store.Display], i: u64, new: [redframe.store.Display]) -> u64 {
     if i >= old.len() { return 0 }
     for k in 0..new.len() { if new[k].id == old[i].id { return k } }
     0
@@ -106,10 +106,10 @@ pub fn keep_display(old: [reel.store.Display], i: u64, new: [reel.store.Display]
 // ---------------------------------------------------------------------------------------------
 
 /// Home is on screen (it hides while recording).
-pub fn home_visible(s: reel.app.State) -> bool { !s.home_hidden && !s.recording() }
+pub fn home_visible(s: redframe.app.State) -> bool { !s.home_hidden && !s.recording() }
 
 /// What the preview shows: "0 DISPLAY_ID" or "1 WINDOW_ID", or empty (no preview).
-pub fn target(s: reel.app.State) -> str {
+pub fn target(s: redframe.app.State) -> str {
     if !s.screen_ok { return "" }
     if s.mode == 0 {
         if s.sources.displays.get_view(s.display) is .Some(d) { return "0 ${d.id}" }
@@ -120,7 +120,7 @@ pub fn target(s: reel.app.State) -> str {
 }
 
 /// The preview's height in the source area (0 = no room).
-pub fn box_h(s: reel.app.State) -> f32 {
+pub fn box_h(s: redframe.app.State) -> f32 {
     let room = s.home_h - SIDE_CHROME
     let h = if s.mode == 0 {
         let n = s.sources.displays.len().to_f32()
@@ -138,7 +138,7 @@ pub fn box_h(s: reel.app.State) -> f32 {
 }
 
 /// The preview image's size: the source's shape, fitted inside the preview box.
-pub fn fit(s: reel.app.State) -> (f32, f32) {
+pub fn fit(s: redframe.app.State) -> (f32, f32) {
     let bh = box_h(s)
     let (sw, sh): (f64, f64) = if s.mode == 0 {
         if s.sources.displays.get_view(s.display) is .Some(d) { (d.w, d.h) } else { (16.0, 9.0) }
@@ -146,58 +146,58 @@ pub fn fit(s: reel.app.State) -> (f32, f32) {
         if s.sources.windows.get_view(s.window) is .Some(w) { (w.w, w.h) } else { (16.0, 9.0) }
     }
     if sw <= 0.0 || sh <= 0.0 || bh <= 0.0 { return (0.0f32, 0.0f32) }
-    let k = reel.math.min(PREVIEW_W.to_f64() / sw, bh.to_f64() / sh)
+    let k = redframe.math.min(PREVIEW_W.to_f64() / sw, bh.to_f64() / sh)
     (std.f64.floor(sw * k).to_f32(), std.f64.floor(sh * k).to_f32())
 }
 
 /// The preview updates now: Home is on screen, Redframe is idle, permission is there, and a
 /// display or window is selected with room for the preview.
-pub fn wants_preview(s: reel.app.State) -> bool {
+pub fn wants_preview(s: redframe.app.State) -> bool {
     home_visible(s) && s.app_active && s.phase == .Idle && target(s).len() > 0 && box_h(s) > 0.0
 }
 
 /// The source list refreshes by itself every few seconds (windows come and go).
-pub fn wants_poll(s: reel.app.State) -> bool {
+pub fn wants_poll(s: redframe.app.State) -> bool {
     home_visible(s) && s.app_active && s.phase == .Idle && s.screen_ok && s.mode == 1
 }
 
 /// Asks the native side for a fresh preview frame, if one is wanted and Home is not covered.
-pub fn request_preview(s: reel.app.State) needs { reel.native.Native } {
+pub fn request_preview(s: redframe.app.State) needs { redframe.native.Native } {
     if !wants_preview(s) { return }
-    if reel.native.Native.window_visible(reel.app.bytes("Redframe")) == 0 { return }
+    if redframe.native.Native.window_visible(redframe.app.bytes("Redframe")) == 0 { return }
     let t = target(s)
     let kind: u64 = if t.starts_with("1 ") { 1 } else { 0 }
     let id = std.num.parse_u64(t[2..t.len()]) ?? 0
     let (w, h) = fit(s)
     if w < 1.0 || h < 1.0 || id == 0 { return }
-    let _ = reel.native.Native.source_preview_start(kind, id, std.f32.round(w * 2.0).to_u64(), std.f32.round(h * 2.0).to_u64())
+    let _ = redframe.native.Native.source_preview_start(kind, id, std.f32.round(w * 2.0).to_u64(), std.f32.round(h * 2.0).to_u64())
 }
 
 test "an app icon comes from the bundle id, or from the app name in older items" {
-    let w = reel.store.Window { id: 3, app: "Safari", title: "Home", bundle: "com.apple.Safari" }
+    let w = redframe.store.Window { id: 3, app: "Safari", title: "Home", bundle: "com.apple.Safari" }
     assert window_key(w) == "b:com.apple.Safari"
-    assert window_key(reel.store.Window { id: 4, app: "Notes" }) == "n:Notes"
-    assert window_key(reel.store.Window { id: 5 }) == ""
-    let old = reel.store.Item { dir: "/a", name: "a", mode: "window", source: "Google Chrome — Pixel Sunrise" }
+    assert window_key(redframe.store.Window { id: 4, app: "Notes" }) == "n:Notes"
+    assert window_key(redframe.store.Window { id: 5 }) == ""
+    let old = redframe.store.Item { dir: "/a", name: "a", mode: "window", source: "Google Chrome — Pixel Sunrise" }
     assert item_key(old) == "n:Google Chrome"
-    let new = reel.store.Item { dir: "/b", name: "b", mode: "window", source: "Google Chrome — Pixel Sunrise", bundle: "com.google.Chrome" }
+    let new = redframe.store.Item { dir: "/b", name: "b", mode: "window", source: "Google Chrome — Pixel Sunrise", bundle: "com.google.Chrome" }
     assert item_key(new) == "b:com.google.Chrome"
-    assert item_key(reel.store.Item { dir: "/c", name: "c", mode: "display", source: "Built-in Display" }) == ""
-    assert item_key(reel.store.Item { dir: "/d", name: "d", mode: "window", source: "Finder" }) == "n:Finder"
+    assert item_key(redframe.store.Item { dir: "/c", name: "c", mode: "display", source: "Built-in Display" }) == ""
+    assert item_key(redframe.store.Item { dir: "/d", name: "d", mode: "window", source: "Finder" }) == "n:Finder"
     assert key_parts("b:com.apple.Safari").0 == "com.apple.Safari"
     assert key_parts("n:Google Chrome").1 == "Google Chrome"
 }
 
 test "wanted icons: each app once, windows first, at most MAX_ICONS" {
-    let s = reel.app.State {}
-    s.sources.windows.push(reel.store.Window { id: 1, app: "Safari", bundle: "com.apple.Safari" })
-    s.sources.windows.push(reel.store.Window { id: 2, app: "Safari", bundle: "com.apple.Safari" })
-    s.sources.windows.push(reel.store.Window { id: 3, app: "Notes" })
-    s.library.push(reel.store.Item { dir: "/a", name: "a", mode: "window", source: "Mail — Inbox" })
-    s.library.push(reel.store.Item { dir: "/b", name: "b", mode: "window", source: "Safari — Home", bundle: "com.apple.Safari" })
+    let s = redframe.app.State {}
+    s.sources.windows.push(redframe.store.Window { id: 1, app: "Safari", bundle: "com.apple.Safari" })
+    s.sources.windows.push(redframe.store.Window { id: 2, app: "Safari", bundle: "com.apple.Safari" })
+    s.sources.windows.push(redframe.store.Window { id: 3, app: "Notes" })
+    s.library.push(redframe.store.Item { dir: "/a", name: "a", mode: "window", source: "Mail — Inbox" })
+    s.library.push(redframe.store.Item { dir: "/b", name: "b", mode: "window", source: "Safari — Home", bundle: "com.apple.Safari" })
     let k = wanted_icons(s)
     assert k.len() == 3 && k[0] == "b:com.apple.Safari" && k[1] == "n:Notes" && k[2] == "n:Mail"
-    for i in 0..30u64 { s.sources.windows.push(reel.store.Window { id: 10 + i, app: "App $i" }) }
+    for i in 0..30u64 { s.sources.windows.push(redframe.store.Window { id: 10 + i, app: "App $i" }) }
     assert wanted_icons(s).len() == MAX_ICONS
     // Nothing is bound yet: the row falls back to its symbol.
     assert icon_slot(s, "b:com.apple.Safari") == 0u32
@@ -209,21 +209,21 @@ test "wanted icons: each app once, windows first, at most MAX_ICONS" {
 }
 
 test "the selection follows its window or display when the list changes" {
-    let old: Vec<reel.store.Window> = [reel.store.Window { id: 1 }, reel.store.Window { id: 2 }, reel.store.Window { id: 3 }]
-    let new: Vec<reel.store.Window> = [reel.store.Window { id: 3 }, reel.store.Window { id: 1 }]
+    let old: Vec<redframe.store.Window> = [redframe.store.Window { id: 1 }, redframe.store.Window { id: 2 }, redframe.store.Window { id: 3 }]
+    let new: Vec<redframe.store.Window> = [redframe.store.Window { id: 3 }, redframe.store.Window { id: 1 }]
     assert keep_window(old, 2, new) == 0
     assert keep_window(old, 0, new) == 1
     assert keep_window(old, 1, new) == 0
-    let od: Vec<reel.store.Display> = [reel.store.Display { id: 7 }, reel.store.Display { id: 9 }]
-    let nd: Vec<reel.store.Display> = [reel.store.Display { id: 9 }]
+    let od: Vec<redframe.store.Display> = [redframe.store.Display { id: 7 }, redframe.store.Display { id: 9 }]
+    let nd: Vec<redframe.store.Display> = [redframe.store.Display { id: 9 }]
     assert keep_display(od, 1, nd) == 0
 }
 
 test "the preview fits the source's shape, and needs room" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.screen_ok = true
-    s.sources.displays.push(reel.store.Display { id: 1, w: 1600.0, h: 1000.0 })
-    s.sources.windows.push(reel.store.Window { id: 5, w: 400.0, h: 800.0 })
+    s.sources.displays.push(redframe.store.Display { id: 1, w: 1600.0, h: 1000.0 })
+    s.sources.windows.push(redframe.store.Window { id: 5, w: 400.0, h: 800.0 })
     assert target(s) == "0 1"
     assert box_h(s) > 100.0
     let (w, h) = fit(s)
@@ -237,7 +237,7 @@ test "the preview fits the source's shape, and needs room" {
     s.mode = 1
     s.home_h = 540.0
     assert box_h(s) == 0.0 && !wants_preview(s)
-    s.home_h = reel.home.H
+    s.home_h = redframe.home.H
     s.screen_ok = false
     assert target(s) == "" && !wants_preview(s)
 }

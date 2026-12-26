@@ -1,6 +1,6 @@
 // Captions: on-device speech to text with Apple's Speech framework.
 //
-// `reel_transcribe` reads one audio track of a file (voice.m4a, or the microphone track of a
+// `redframe_transcribe` reads one audio track of a file (voice.m4a, or the microphone track of a
 // recording's screen.mov) as 16 kHz mono floats and feeds it to SFSpeechRecognizer in chunks of
 // at most 55 s. Each chunk ends at the quietest 100 ms between 40 s and 55 s, so no word is cut
 // in two. Chunks with no sound are skipped. Each chunk's word times are moved by the chunk's
@@ -17,7 +17,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
 #import <Speech/Speech.h>
@@ -40,7 +40,7 @@ static BOOL speech_plist_ok(void) {
 // Speech permission: 0 not asked yet, 1 denied or restricted, 2 allowed, 3 this build cannot
 // ask (no usage text). With `request` and not asked yet, shows the prompt and posts
 // `speech-access 1|0` on the main thread when the user answers.
-uint64_t reel_speech_access(uint64_t request) {
+uint64_t redframe_speech_access(uint64_t request) {
     if (!speech_plist_ok()) return 3;
     SFSpeechRecognizerAuthorizationStatus st = [SFSpeechRecognizer authorizationStatus];
     if (st == SFSpeechRecognizerAuthorizationStatusAuthorized) return 2;
@@ -49,7 +49,7 @@ uint64_t reel_speech_access(uint64_t request) {
         [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus s) {
             BOOL ok = s == SFSpeechRecognizerAuthorizationStatusAuthorized;
             dispatch_async(dispatch_get_main_queue(), ^{
-                reel_post([NSString stringWithFormat:@"speech-access %d", ok ? 1 : 0]);
+                redframe_post([NSString stringWithFormat:@"speech-access %d", ok ? 1 : 0]);
             });
         }];
     }
@@ -124,11 +124,11 @@ static NSDictionary *speech_langs(void) {
 // The on-device languages as JSON: {"default":"en-US","langs":[{"id":"en-US","name":"..."}]}.
 // The first call builds the list (slow: one recognizer for each language), later calls use the
 // cache. Does not ask for permission.
-uint64_t reel_speech_langs_json(uint8_t *buf, size_t cap) {
+uint64_t redframe_speech_langs_json(uint8_t *buf, size_t cap) {
     @autoreleasepool {
         NSData *d = [NSJSONSerialization dataWithJSONObject:speech_langs() options:0 error:nil];
         NSString *s = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
-        return reel_copy_out(s ?: @"{\"default\":\"\",\"langs\":[]}", buf, cap);
+        return redframe_copy_out(s ?: @"{\"default\":\"\",\"langs\":[]}", buf, cap);
     }
 }
 
@@ -155,7 +155,7 @@ static const double SILENT_RMS = 0.003;
 static const double CHUNK_TIMEOUT = 120;
 
 // One transcription. `cancelled` is set (under g_job_lock) by a newer job or by cancel.
-@interface ReelSpeechJob : NSObject
+@interface RedframeSpeechJob : NSObject
 @property(atomic) BOOL cancelled;
 @property(nonatomic, copy) NSString *src, *out, *lang;
 // The source time of the chunk being recognized, in seconds (for logs and tests).
@@ -164,17 +164,17 @@ static const double CHUNK_TIMEOUT = 120;
 @property(nonatomic, strong) NSOperationQueue *queue;
 @end
 
-@implementation ReelSpeechJob
+@implementation RedframeSpeechJob
 @end
 
 static NSObject *g_job_lock;
-static ReelSpeechJob *g_job;
+static RedframeSpeechJob *g_job;
 
 // Posts `line` unless the job was cancelled. Under the lock, so nothing is posted after cancel.
-static BOOL job_post(ReelSpeechJob *job, NSString *line) {
+static BOOL job_post(RedframeSpeechJob *job, NSString *line) {
     @synchronized (g_job_lock) {
         if (job.cancelled) return NO;
-        reel_post(line);
+        redframe_post(line);
         return YES;
     }
 }
@@ -188,7 +188,7 @@ static BOOL speech_no_speech_error(NSError *e) {
 // Recognizes one chunk: `n` mono float samples at `rate`. Returns the words (@{t, d, w}, times
 // from the chunk's start), or nil with `*err` set to a message for the user. A cancelled job
 // returns an empty list.
-static NSArray<NSDictionary *> *recognize_chunk_sf(ReelSpeechJob *job, const float *samples, int64_t n, double rate, NSString **err) {
+static NSArray<NSDictionary *> *recognize_chunk_sf(RedframeSpeechJob *job, const float *samples, int64_t n, double rate, NSString **err) {
     if (!job.recognizer) {
         SFSpeechRecognizer *r = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:job.lang]];
         if (!r || !r.supportsOnDeviceRecognition) { *err = @"This Mac cannot make captions in this language."; return nil; }
@@ -265,11 +265,11 @@ static NSArray<NSDictionary *> *recognize_chunk_sf(ReelSpeechJob *job, const flo
 }
 
 // The recognizer, replaceable by tests (the test binaries cannot use speech recognition).
-static NSArray<NSDictionary *> *(*g_recognize_chunk)(ReelSpeechJob *, const float *, int64_t, double, NSString **) = recognize_chunk_sf;
+static NSArray<NSDictionary *> *(*g_recognize_chunk)(RedframeSpeechJob *, const float *, int64_t, double, NSString **) = recognize_chunk_sf;
 
 // YES when transcription can run in `lang` now: permission given and the language on-device.
 static BOOL speech_can_default(NSString *lang) {
-    return reel_speech_access(0) == 2 && speech_lang_ok(lang);
+    return redframe_speech_access(0) == 2 && speech_lang_ok(lang);
 }
 
 // The start check, replaceable by tests.
@@ -346,7 +346,7 @@ static BOOL speech_buf_push(SpeechBuf *b, const float *src, int64_t n) {
 }
 
 // Transcribes job.src into job.out. Returns nil when done (or cancelled), else a message.
-static NSString *transcribe_now(ReelSpeechJob *job) {
+static NSString *transcribe_now(RedframeSpeechJob *job) {
     NSString *const unreadable = @"Redframe cannot read the sound in this recording.";
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:job.src] options:nil];
     AVAssetTrack *track = speech_track(asset);
@@ -462,7 +462,7 @@ static NSString *transcribe_now(ReelSpeechJob *job) {
             [fm removeItemAtPath:tmp error:nil];
             return @"Redframe cannot save the captions.";
         }
-        reel_post([@"captions-done " stringByAppendingString:job.out]);
+        redframe_post([@"captions-done " stringByAppendingString:job.out]);
     }
     return nil;
 }
@@ -476,14 +476,14 @@ static void speech_init(void) {
 // in the background. Cancels the running job. Posts `captions-progress P`, then
 // `captions-done OUT` or `captions-failed OUT\tMESSAGE`. Returns 1 when started, 0 when it
 // cannot start (no permission, language not on-device, file missing, no audio track).
-uint64_t reel_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t on, const uint8_t *lp, size_t ln) {
+uint64_t redframe_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t on, const uint8_t *lp, size_t ln) {
     @autoreleasepool {
         speech_init();
-        NSString *src = reel_str(sp, sn), *out = reel_str(op, on), *lang = reel_str(lp, ln);
+        NSString *src = redframe_str(sp, sn), *out = redframe_str(op, on), *lang = redframe_str(lp, ln);
         if (!src.length || !out.length) return 0;
         if (![NSFileManager.defaultManager fileExistsAtPath:src]) return 0;
         if (!lang.length) {
-            if (reel_speech_access(0) == 3) return 0;
+            if (redframe_speech_access(0) == 3) return 0;
             lang = speech_langs()[@"default"];
             if (!lang.length) return 0;
         }
@@ -496,7 +496,7 @@ uint64_t reel_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t
         dispatch_once(&once, ^{
             q = dispatch_queue_create("redframe.speech", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         });
-        ReelSpeechJob *job = [ReelSpeechJob new];
+        RedframeSpeechJob *job = [RedframeSpeechJob new];
         job.src = src;
         job.out = out;
         job.lang = lang;
@@ -519,7 +519,7 @@ uint64_t reel_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t
 }
 
 // Stops the running job. It posts nothing more and writes nothing.
-void reel_transcribe_cancel(void) {
+void redframe_transcribe_cancel(void) {
     speech_init();
     @synchronized (g_job_lock) {
         g_job.cancelled = YES;

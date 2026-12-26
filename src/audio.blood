@@ -5,7 +5,7 @@
 /// The native side (`native/audio.m`) measures the level and computes the peaks. It caches the
 /// peaks in `waveform.bin` in the recording folder: "BSW1", the peak rate (u16, little endian),
 /// then one byte per peak (0..255, from -48..0 dBFS).
-namespace reel.audio
+namespace redframe.audio
 
 /// The cache file's name in a recording folder.
 pub const WAVE_FILE: str = "waveform.bin"
@@ -61,17 +61,17 @@ pub fn rebucket(peaks: [u8], rate: f64, t0: f64, t1: f64, n: u64) -> Vec<f32> {
 /// How many of `n` meter bars a level (0..1) lights. Any sound lights at least one bar.
 pub fn lit_bars(level: f64, n: u64) -> u64 {
     if level <= 0.02 { return 0 }
-    let k = std.f64.ceil(reel.math.clamp01(level) * n.to_f64() - 0.25).to_u64()
+    let k = std.f64.ceil(redframe.math.clamp01(level) * n.to_f64() - 0.25).to_u64()
     std.num.min<u64>(std.num.max<u64>(k, 1), n)
 }
 
 /// A small level meter: `n` thin bars, lit from the left. The last bars warn of clipping.
-pub fn meter(mut v: ui.View<reel.app.Msg>, key: str, level: f64, n: u64) {
+pub fn meter(mut v: ui.View<redframe.app.Msg>, key: str, level: f64, n: u64) {
     let lit = lit_bars(level, n)
-    let off = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.ca(0xFFFFFF, 0.14)) })
-    let good = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.GOOD)) })
-    let warn = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.WARN)) })
-    let hot = v.style(ui.Style { radius: 1.0, bg: .Some(reel.theme.c(reel.theme.RECORD)) })
+    let off = v.style(ui.Style { radius: 1.0, bg: .Some(redframe.theme.ca(0xFFFFFF, 0.14)) })
+    let good = v.style(ui.Style { radius: 1.0, bg: .Some(redframe.theme.c(redframe.theme.GOOD)) })
+    let warn = v.style(ui.Style { radius: 1.0, bg: .Some(redframe.theme.c(redframe.theme.WARN)) })
+    let hot = v.style(ui.Style { radius: 1.0, bg: .Some(redframe.theme.c(redframe.theme.RECORD)) })
     let pass = v.style(ui.Style { blocks_input: false })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(14.0), align: .Center, gap: 2.0, style: pass }) { mut v =>
         for i in 0..n {
@@ -101,30 +101,30 @@ pub const MON_FAILED: u8 = 2u8
 
 /// True when Home shows the Microphone switch on and nothing records: the meter needs input.
 /// Checks the permission last; it never asks for it.
-pub fn wants_monitor(s: reel.app.State, home_open: bool) -> bool needs { reel.native.Native } {
-    home_open && !s.home_hidden && s.mic && s.phase == .Idle && reel.native.Native.mic_access(0) == 2
+pub fn wants_monitor(s: redframe.app.State, home_open: bool) -> bool needs { redframe.native.Native } {
+    home_open && !s.home_hidden && s.mic && s.phase == .Idle && redframe.native.Native.mic_access(0) == 2
 }
 
 /// Starts or stops the microphone monitor to follow `wants_monitor`. Call after each turn.
-pub fn sync_monitor(mut s: reel.app.State, home_open: bool) needs { reel.native.Native } {
+pub fn sync_monitor(mut s: redframe.app.State, home_open: bool) needs { redframe.native.Native } {
     let want = wants_monitor(s, home_open)
     if want && s.mic_monitor == MON_OFF {
-        s.mic_monitor = if reel.native.Native.mic_monitor(1) == 1 { MON_ON } else { MON_FAILED }
+        s.mic_monitor = if redframe.native.Native.mic_monitor(1) == 1 { MON_ON } else { MON_FAILED }
         s.mic_level = 0.0
     } else if !want && s.mic_monitor != MON_OFF {
-        if s.mic_monitor == MON_ON { let _ = reel.native.Native.mic_monitor(0) }
+        if s.mic_monitor == MON_ON { let _ = redframe.native.Native.mic_monitor(0) }
         s.mic_monitor = MON_OFF
         s.mic_level = 0.0
     }
 }
 
 /// The level Home's microphone row shows, or -1 for no meter.
-pub fn home_level(s: reel.app.State) -> f64 {
+pub fn home_level(s: redframe.app.State) -> f64 {
     if s.mic && s.mic_monitor == MON_ON && s.phase == .Idle { s.mic_level } else { -1.0 }
 }
 
 /// The level the recording controls show, or -1 for no meter.
-pub fn hud_level(s: reel.app.State) -> f64 {
+pub fn hud_level(s: redframe.app.State) -> f64 {
     if s.mic && (s.phase == .Recording || s.phase == .Starting) { s.mic_level } else { -1.0 }
 }
 
@@ -134,18 +134,18 @@ pub fn hud_level(s: reel.app.State) -> f64 {
 
 /// Loads the recording's cached waveform, or asks the native side to make it (it posts
 /// `waveform DIR` when ready).
-pub fn load_wave(mut s: reel.app.State, dir: str) needs { std.sys.Fs, reel.native.Native } {
+pub fn load_wave(mut s: redframe.app.State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
     s.wave = Wave { dir: dir.clone() }
-    if !read_wave(mut s, dir) { reel.native.Native.waveform(reel.app.bytes(dir)) }
+    if !read_wave(mut s, dir) { redframe.native.Native.waveform(redframe.app.bytes(dir)) }
 }
 
 /// Handles `waveform DIR`: loads the file if `dir` is the open recording.
-pub fn wave_ready(mut s: reel.app.State, dir: str) needs { std.sys.Fs } {
+pub fn wave_ready(mut s: redframe.app.State, dir: str) needs { std.sys.Fs } {
     if !s.has_doc || s.doc.dir != dir { return }
     let _ = read_wave(mut s, dir)
 }
 
-priv fn read_wave(mut s: reel.app.State, dir: str) -> bool needs { std.sys.Fs } {
+priv fn read_wave(mut s: redframe.app.State, dir: str) -> bool needs { std.sys.Fs } {
     let path = std.path.join(dir, WAVE_FILE)
     let data: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
     if data.len() == 0 { return false }
@@ -168,7 +168,7 @@ pub const VOICE_READY: u8 = 3
 pub const VOICE_FAILED: u8 = 4
 
 /// Notes whether the recording at `dir` has an isolated voice yet.
-pub fn open_voice(mut s: reel.app.State, dir: str, has_mic: bool) needs { std.sys.Fs } {
+pub fn open_voice(mut s: redframe.app.State, dir: str, has_mic: bool) needs { std.sys.Fs } {
     if !has_mic { s.voice = VOICE_NONE; return }
     let path = std.path.join(dir, VOICE_FILE)
     let have = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
@@ -177,18 +177,18 @@ pub fn open_voice(mut s: reel.app.State, dir: str, has_mic: bool) needs { std.sy
 
 /// The voice file the preview and exports use ("" for the microphone track as recorded). With the
 /// setting on and no file yet, starts making it; the raw track plays until it is ready.
-pub fn voice_in_use(mut s: reel.app.State) -> str needs { reel.native.Native } {
+pub fn voice_in_use(mut s: redframe.app.State) -> str needs { redframe.native.Native } {
     if !s.has_doc || s.is_still() || !s.doc.project.voice_isolation { return "" }
     let out = std.path.join(s.doc.dir, VOICE_FILE)
     if s.voice == VOICE_TODO {
         let mov = std.path.join(s.doc.dir, "screen.mov")
-        s.voice = if reel.native.Native.voice_isolate(reel.app.bytes(mov), reel.app.bytes(out)) == 1 { VOICE_BUSY } else { VOICE_NONE }
+        s.voice = if redframe.native.Native.voice_isolate(redframe.app.bytes(mov), redframe.app.bytes(out)) == 1 { VOICE_BUSY } else { VOICE_NONE }
     }
     if s.voice == VOICE_READY { out } else { "" }
 }
 
 /// Handles `voice-ready OUT` and `voice-failed OUT`.
-pub fn voice_done(mut s: reel.app.State, out: str, ok: bool) {
+pub fn voice_done(mut s: redframe.app.State, out: str, ok: bool) {
     if !s.has_doc || out != std.path.join(s.doc.dir, VOICE_FILE) { return }
     s.voice = if ok { VOICE_READY } else { VOICE_FAILED }
     s.preview_dirty = true

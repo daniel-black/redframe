@@ -1,6 +1,6 @@
 /// Redframe's controls, drawn in its own palette: buttons, icon buttons, sliders, switches,
 /// segmented pickers, swatches and section headings.
-namespace reel.widgets
+namespace redframe.widgets
 
 /// The kind of a text button.
 @derive(Copy, Eq)
@@ -10,26 +10,26 @@ priv fn button_style(kind: Kind, size: f32) -> ui.Style {
     let base = ui.Style {
         radius: 7.0
         pad: ui.Insets.xy(12.0, 6.0)
-        font: reel.theme.centered(size, ui.FACE_MEDIUM)
-        color: .Some(reel.theme.c(reel.theme.TEXT))
+        font: redframe.theme.centered(size, ui.FACE_MEDIUM)
+        color: .Some(redframe.theme.c(redframe.theme.TEXT))
         text_trim: .Cap
     }
     match kind {
         .Primary => ui.Style {
-            bg: .Some(reel.theme.c(reel.theme.ACCENT)), hover_bg: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)), pressed_bg: .Some(reel.theme.c(reel.theme.ACCENT_PRESS))
-            color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.centered(size, ui.FACE_SEMIBOLD), ..base
+            bg: .Some(redframe.theme.c(redframe.theme.ACCENT)), hover_bg: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)), pressed_bg: .Some(redframe.theme.c(redframe.theme.ACCENT_PRESS))
+            color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.centered(size, ui.FACE_SEMIBOLD), ..base
         }
         .Record => ui.Style {
-            bg: .Some(reel.theme.c(reel.theme.RECORD)), hover_bg: .Some(reel.theme.c(reel.theme.RECORD_HOVER)), pressed_bg: .Some(reel.theme.c(reel.theme.RECORD_PRESS))
-            color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.centered(size, ui.FACE_SEMIBOLD), ..base
+            bg: .Some(redframe.theme.c(redframe.theme.RECORD)), hover_bg: .Some(redframe.theme.c(redframe.theme.RECORD_HOVER)), pressed_bg: .Some(redframe.theme.c(redframe.theme.RECORD_PRESS))
+            color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.centered(size, ui.FACE_SEMIBOLD), ..base
         }
         .Plain => ui.Style {
-            bg: .Some(reel.theme.c(reel.theme.CONTROL)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER)), pressed_bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS))
-            border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), ..base
+            bg: .Some(redframe.theme.c(redframe.theme.CONTROL)), hover_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER)), pressed_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_PRESS))
+            border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), ..base
         }
         .Ghost => ui.Style {
-            hover_bg: .Some(reel.theme.c(reel.theme.CONTROL)), pressed_bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER))
-            color: .Some(reel.theme.c(reel.theme.TEXT2)), hover_color: .Some(reel.theme.c(reel.theme.TEXT)), ..base
+            hover_bg: .Some(redframe.theme.c(redframe.theme.CONTROL)), pressed_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER))
+            color: .Some(redframe.theme.c(redframe.theme.TEXT2)), hover_color: .Some(redframe.theme.c(redframe.theme.TEXT)), ..base
         }
     }
 }
@@ -48,14 +48,14 @@ pub fn button_sized<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Kind, 
 
 /// A square button showing an SF Symbol. `on` draws it highlighted.
 pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, on: bool, disabled: bool, move msg: Msg) {
-    let ink = if disabled { reel.theme.TEXT3 } else if on { 0xFFFFFF } else { reel.theme.TEXT2 }
+    let ink = if disabled { redframe.theme.TEXT3 } else if on { 0xFFFFFF } else { redframe.theme.TEXT2 }
     let st = v.style(ui.Style {
         radius: 7.0
-        bg: if on { .Some(reel.theme.c(reel.theme.ACCENT)) } else { .None }
-        hover_bg: if disabled { .None } else if on { .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) } else { .Some(reel.theme.c(reel.theme.CONTROL)) }
-        pressed_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL_HOVER)) }
-        color: .Some(reel.theme.c(ink))
-        hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
+        bg: if on { .Some(redframe.theme.c(redframe.theme.ACCENT)) } else { .None }
+        hover_bg: if disabled { .None } else if on { .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)) } else { .Some(redframe.theme.c(redframe.theme.CONTROL)) }
+        pressed_bg: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER)) }
+        color: .Some(redframe.theme.c(ink))
+        hover_color: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.TEXT)) }
     })
     let cg1 = v.open_stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style: st, align: .Center, justify: .Center })
         if !disabled { v.on_click(move msg) }
@@ -96,7 +96,7 @@ pub fn spoken_name(symbol: str) -> str {
 
 /// Opens a row with `label` on the left; add the control, then close it with `v.end(g)`.
 pub fn row_open<Msg>(mut v: ui.View<Msg>, key: str, label: str) -> ui.Group {
-    let lab = v.style(ui.Style { font: reel.theme.font(12.5), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+    let lab = v.style(ui.Style { font: redframe.theme.font(12.5), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
     let g = v.open_row(key, ui.Box { w: .Fill, align: .Center, gap: 10.0, min_h: 28.0 })
     v.text("l", label, lab)
     v.spacer("s", .Fill, .Fixed(1.0))
@@ -105,13 +105,13 @@ pub fn row_open<Msg>(mut v: ui.View<Msg>, key: str, label: str) -> ui.Group {
 
 /// A small heading over a group of controls.
 pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str) {
-    let st = v.style(ui.Style { font: reel.theme.semibold(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+    let st = v.style(ui.Style { font: redframe.theme.semibold(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
     v.text(key, text, st)
 }
 
 /// A thin divider line.
 pub fn divider<Msg>(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
     v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st })
 }
 
@@ -120,12 +120,12 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, value: f64, lo: f64, hi: f64, 
     let h: f32 = 22.0
     let thumb: f32 = 14.0
     let span = if hi > lo { hi - lo } else { 1.0 }
-    let ratio = reel.math.clamp01((value - lo) / span).to_f32()
+    let ratio = redframe.math.clamp01((value - lo) / span).to_f32()
     let travel = width - thumb
     let x = travel * ratio
-    let track = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER)), radius: 2.0 })
-    let fill = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.ACCENT)), radius: 2.0 })
-    let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xF4F4F6)), radius: thumb * 0.5, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.5 })
+    let track = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER)), radius: 2.0 })
+    let fill = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.ACCENT)), radius: 2.0 })
+    let knob = v.style(ui.Style { bg: .Some(redframe.theme.c(0xF4F4F6)), radius: thumb * 0.5, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.5 })
     let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(h) }) { mut v =>
         v.col("t", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(thumb * 0.5, 0.0) }) { mut v =>
@@ -142,7 +142,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, value: f64, lo: f64, hi: f64, 
         v.on_drag { ev =>
             if ev.kind is .Cancel { return .None }
             let r = if ev.rect.w > thumb { (ev.x - ev.rect.x - thumb * 0.5) / (ev.rect.w - thumb) } else { 0.0 }
-            let t = reel.math.clamp01(r.to_f64())
+            let t = redframe.math.clamp01(r.to_f64())
             .Some(send(lo + t * span))
         }
     }
@@ -154,11 +154,11 @@ pub fn toggle<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) {
     let h: f32 = 20.0
     let track = v.style(ui.Style {
         radius: h * 0.5
-        bg: .Some(reel.theme.c(if on { reel.theme.ACCENT } else { reel.theme.CONTROL_HOVER }))
-        hover_bg: .Some(reel.theme.c(if on { reel.theme.ACCENT_HOVER } else { reel.theme.CONTROL_PRESS }))
+        bg: .Some(redframe.theme.c(if on { redframe.theme.ACCENT } else { redframe.theme.CONTROL_HOVER }))
+        hover_bg: .Some(redframe.theme.c(if on { redframe.theme.ACCENT_HOVER } else { redframe.theme.CONTROL_PRESS }))
         transition: ui.Transition.Inherit
     })
-    let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: (h - 4.0) * 0.5, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.35 })
+    let knob = v.style(ui.Style { bg: .Some(redframe.theme.c(0xFFFFFF)), radius: (h - 4.0) * 0.5, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.35 })
     let cg2 = v.open_row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: track, pad: ui.Insets.xy(2.0, 0.0), justify: if on { .End } else { .Start } })
         v.on_click(move msg)
         v.describe(if on { ui.CHECKED } else { 0u8 }, if on { "On" } else { "Off" })
@@ -180,26 +180,26 @@ pub fn segments_dim<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], dim: [boo
     if n == 0 { return }
     // The track sits a little below the panel, so the thumb reads as lifted out of it.
     let outer = v.style(ui.Style {
-        bg: .Some(reel.theme.ca(0x000000, 0.22)), radius: 8.0, pad: ui.Insets.all(2.0)
-        border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT))
+        bg: .Some(redframe.theme.ca(0x000000, 0.22)), radius: 8.0, pad: ui.Insets.all(2.0)
+        border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT))
     })
     // Every segment sets its own fill: the button's default fill would draw dark blocks.
     let item = v.style(ui.Style {
-        radius: 6.0, font: reel.theme.centered(12.0, ui.FACE_MEDIUM)
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(reel.theme.ca(0xFFFFFF, 0.05)), pressed_bg: .Some(reel.theme.ca(0xFFFFFF, 0.08))
-        color: .Some(reel.theme.c(reel.theme.TEXT3)), hover_color: .Some(reel.theme.c(reel.theme.TEXT))
+        radius: 6.0, font: redframe.theme.centered(12.0, ui.FACE_MEDIUM)
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(redframe.theme.ca(0xFFFFFF, 0.05)), pressed_bg: .Some(redframe.theme.ca(0xFFFFFF, 0.08))
+        color: .Some(redframe.theme.c(redframe.theme.TEXT3)), hover_color: .Some(redframe.theme.c(redframe.theme.TEXT))
         pad: ui.Insets.xy(4.0, 0.0)
     })
     let sel = v.style(ui.Style {
-        radius: 6.0, font: reel.theme.centered(12.0, ui.FACE_SEMIBOLD), color: .Some(reel.theme.c(reel.theme.TEXT))
-        bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS)), hover_bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS)), pressed_bg: .Some(reel.theme.c(reel.theme.CONTROL_PRESS))
-        border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.07))
+        radius: 6.0, font: redframe.theme.centered(12.0, ui.FACE_SEMIBOLD), color: .Some(redframe.theme.c(redframe.theme.TEXT))
+        bg: .Some(redframe.theme.c(redframe.theme.CONTROL_PRESS)), hover_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_PRESS)), pressed_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_PRESS))
+        border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.07))
         shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.45, pad: ui.Insets.xy(4.0, 0.0)
     })
     let faint = v.style(ui.Style {
-        radius: 6.0, font: reel.theme.centered(12.0, ui.FACE_MEDIUM)
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(reel.theme.ca(0xFFFFFF, 0.05)), pressed_bg: .Some(reel.theme.ca(0xFFFFFF, 0.08))
-        color: .Some(reel.theme.ca(reel.theme.TEXT3, 0.5)), hover_color: .Some(reel.theme.c(reel.theme.TEXT2))
+        radius: 6.0, font: redframe.theme.centered(12.0, ui.FACE_MEDIUM)
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(redframe.theme.ca(0xFFFFFF, 0.05)), pressed_bg: .Some(redframe.theme.ca(0xFFFFFF, 0.08))
+        color: .Some(redframe.theme.ca(redframe.theme.TEXT3, 0.5)), hover_color: .Some(redframe.theme.c(redframe.theme.TEXT2))
         pad: ui.Insets.xy(4.0, 0.0)
     })
     let each = (width - 6.0) / n.to_f32()
@@ -217,8 +217,8 @@ pub const SWATCH: f32 = 36.0
 priv fn swatch_ring<Msg>(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
     v.style(ui.Style {
         radius: 10.0, border_w: 2.0, pad: ui.Insets.all(3.0)
-        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.PANEL }))
-        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+        border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.PANEL }))
+        hover_border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.TEXT3 }))
     })
 }
 
@@ -227,8 +227,8 @@ pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, from: u32, to: u32, on: bool, 
     let ring = swatch_ring(mut v, on)
     let face = v.style(ui.Style {
         radius: 7.0
-        gradient: .Some(ui.Gradient { from: reel.theme.c(from), to: reel.theme.c(to), vertical: true })
-        bg: .Some(reel.theme.c(from))
+        gradient: .Some(ui.Gradient { from: redframe.theme.c(from), to: redframe.theme.c(to), vertical: true })
+        bg: .Some(redframe.theme.c(from))
     })
     let cg3 = v.open_col(key, ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: ring })
         v.on_click(move msg)
@@ -243,10 +243,10 @@ pub fn icon_swatch<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, from: u32, t
     let plain = from == 0 && to == 0
     let face = v.style(ui.Style {
         radius: 7.0, border_w: if plain { 1.0 } else { 0.0 }
-        bg: .Some(reel.theme.c(if plain { reel.theme.RAISED } else { from }))
-        gradient: if plain { .None } else { .Some(ui.Gradient { from: reel.theme.c(from), to: reel.theme.c(to), vertical: true }) }
-        border: .Some(reel.theme.c(reel.theme.LINE))
-        color: .Some(if plain { reel.theme.c(reel.theme.TEXT3) } else { reel.theme.ca(0xFFFFFF, 0.92) })
+        bg: .Some(redframe.theme.c(if plain { redframe.theme.RAISED } else { from }))
+        gradient: if plain { .None } else { .Some(ui.Gradient { from: redframe.theme.c(from), to: redframe.theme.c(to), vertical: true }) }
+        border: .Some(redframe.theme.c(redframe.theme.LINE))
+        color: .Some(if plain { redframe.theme.c(redframe.theme.TEXT3) } else { redframe.theme.ca(0xFFFFFF, 0.92) })
     })
     let cg = v.open_col(key, ui.Box { w: .Fixed(SWATCH), h: .Fixed(SWATCH), style: ring })
         v.on_click(move msg)
@@ -265,10 +265,10 @@ pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) 
 pub fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, move msg: Msg) {
     let ring = v.style(ui.Style {
         radius: 11.0, border_w: 2.0, pad: ui.Insets.all(2.0)
-        border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.RAISED }))
-        hover_border: .Some(reel.theme.c(if on { reel.theme.TEXT } else { reel.theme.TEXT3 }))
+        border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.RAISED }))
+        hover_border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.TEXT3 }))
     })
-    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(reel.theme.c(c)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.12)) })
+    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(c)), border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.12)) })
     let g = v.open_col(key, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring })
         v.on_click(move msg)
         v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
@@ -280,10 +280,10 @@ pub fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, move msg:
 pub fn keycap<Msg>(mut v: ui.View<Msg>, key: str, text: str, on_color: bool) {
     let st = v.style(ui.Style {
         radius: 5.0, border_w: 1.0
-        border: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.35) } else { reel.theme.c(reel.theme.LINE) })
-        bg: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.12) } else { reel.theme.ca(0xFFFFFF, 0.04) })
-        font: reel.theme.centered(11.0, ui.FACE_MEDIUM)
-        color: .Some(if on_color { reel.theme.ca(0xFFFFFF, 0.9) } else { reel.theme.c(reel.theme.TEXT3) })
+        border: .Some(if on_color { redframe.theme.ca(0xFFFFFF, 0.35) } else { redframe.theme.c(redframe.theme.LINE) })
+        bg: .Some(if on_color { redframe.theme.ca(0xFFFFFF, 0.12) } else { redframe.theme.ca(0xFFFFFF, 0.04) })
+        font: redframe.theme.centered(11.0, ui.FACE_MEDIUM)
+        color: .Some(if on_color { redframe.theme.ca(0xFFFFFF, 0.9) } else { redframe.theme.c(redframe.theme.TEXT3) })
         pad: ui.Insets.xy(6.0, 2.0)
     })
     v.text(key, text, st)
@@ -291,7 +291,7 @@ pub fn keycap<Msg>(mut v: ui.View<Msg>, key: str, text: str, on_color: bool) {
 
 /// Opens a rounded card; close it with `v.end(g)`.
 pub fn card_open<Msg>(mut v: ui.View<Msg>, key: str) -> ui.Group {
-    let st = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
     v.open_col(key, ui.Box { w: .Fill, style: st, gap: 8.0, pad: ui.Insets.all(12.0) })
 }
 
@@ -310,12 +310,12 @@ pub fn section_open_note<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: s
         heading(mut v, "t", title)
         v.spacer("s", .Fill, .Fixed(1.0))
         if note.len() > 0 {
-            let nt = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let nt = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
             v.text("n", note, nt)
         }
         if badge.len() > 0 {
-            let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(reel.theme.WARN, 0.14)), radius: 4.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.22)) })
-            let bt = v.style(ui.Style { font: reel.theme.semibold(10.0), color: .Some(reel.theme.c(reel.theme.WARN)) })
+            let pill = v.style(ui.Style { bg: .Some(redframe.theme.ca(redframe.theme.WARN, 0.14)), radius: 4.0, border_w: 1.0, border: .Some(redframe.theme.ca(redframe.theme.WARN, 0.22)) })
+            let bt = v.style(ui.Style { font: redframe.theme.semibold(10.0), color: .Some(redframe.theme.c(redframe.theme.WARN)) })
             v.row("b", ui.Box { w: .Hug, h: .Fixed(18.0), style: pill, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
                 v.text("t", badge, bt)
             }
@@ -326,20 +326,20 @@ pub fn section_open_note<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: s
 
 /// A compact button with an SF Symbol and a label.
 pub fn tool_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, disabled: bool, move msg: Msg) {
-    let ink = if disabled { reel.theme.TEXT3 } else { reel.theme.TEXT2 }
+    let ink = if disabled { redframe.theme.TEXT3 } else { redframe.theme.TEXT2 }
     let st = v.style(ui.Style {
         radius: 7.0
-        hover_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL)) }
-        pressed_bg: if disabled { .None } else { .Some(reel.theme.c(reel.theme.CONTROL_HOVER)) }
-        color: .Some(reel.theme.c(ink))
-        hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
-        font: reel.theme.medium(12.0)
+        hover_bg: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.CONTROL)) }
+        pressed_bg: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER)) }
+        color: .Some(redframe.theme.c(ink))
+        hover_color: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.TEXT)) }
+        font: redframe.theme.medium(12.0)
     })
     // The label follows its own button's hover, not the toolbar's.
     let lab = v.style(ui.Style {
-        font: reel.theme.medium(12.0)
-        color: .Some(reel.theme.c(ink))
-        hover_color: if disabled { .None } else { .Some(reel.theme.c(reel.theme.TEXT)) }
+        font: redframe.theme.medium(12.0)
+        color: .Some(redframe.theme.c(ink))
+        hover_color: if disabled { .None } else { .Some(redframe.theme.c(redframe.theme.TEXT)) }
         inherit_hover: true
     })
     let cg4 = v.open_row(key, ui.Box { h: .Fixed(30.0), w: .Hug, style: st, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) })
@@ -351,9 +351,9 @@ pub fn tool_button<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, label: str, 
 
 /// A horizontal progress bar, `ratio` from 0 to 1.
 pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, ratio: f64, width: f32) {
-    let track = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.CONTROL_HOVER)), radius: 3.0 })
-    let fill = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.ACCENT)), radius: 3.0 })
-    let r = reel.math.clamp01(ratio).to_f32()
+    let track = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER)), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.ACCENT)), radius: 3.0 })
+    let r = redframe.math.clamp01(ratio).to_f32()
     v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(6.0) }) { mut v =>
         v.rect("t", ui.Box { w: .Fill, h: .Fill, style: track })
         v.rect("f", ui.Box { w: .Fixed(width * r + 0.01), h: .Fill, style: fill })

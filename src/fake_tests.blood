@@ -1,6 +1,6 @@
 /// A fake of the native layer for state-flow tests: it records every call by name, returns
 /// settable results and feeds queued events.
-namespace reel.fake
+namespace redframe.fake
 
 pub struct FakeState {
     pub calls: Vec<str> = []
@@ -51,12 +51,12 @@ priv fn put(b: [u8], mut buf: [u8]) -> u64 {
 /// "WxH" from RenderStyle JSON.
 priv fn style_size(style: [u8]) -> str {
     try {
-        let st: reel.project.RenderStyle = std.json.decode(std.text.from_utf8_lossy(style))?
+        let st: redframe.project.RenderStyle = std.json.decode(std.text.from_utf8_lossy(style))?
         "${st.out_w}x${st.out_h}"
     } catch { std.json.Bad { .. } => "?" }
 }
 
-pub layer Native.Fake: reel.native.Native, FakeCtrl {
+pub layer Native.Fake: redframe.native.Native, FakeCtrl {
     let state: std.sync.Shared<std.sync.Mutex<FakeState>> = std.sync.Shared.new_mutex<FakeState>(FakeState {})
 
     fn push_event(line: str) {
@@ -118,7 +118,7 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
     }
     fn cameras_json(mut buf: [u8]) -> u64 {
         let text = std.sync.Shared.with_mutex<FakeState, str>(state, |mut st: FakeState| -> str { st.cameras.clone() })
-        put(reel.app.bytes(text), mut buf)
+        put(redframe.app.bytes(text), mut buf)
     }
     fn camera_bubble(id: [u8], on: u64, shape: u64, corner: u64, size: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("camera_bubble ${std.text.from_utf8_lossy(id)} ${on} ${shape} ${corner}") })
@@ -127,7 +127,7 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("speech_access ${request}"); st.speech_status })
     }
     fn speech_langs_json(mut buf: [u8]) -> u64 {
-        put(reel.app.bytes("{\"default\":\"en-US\",\"langs\":[{\"id\":\"de-DE\",\"name\":\"German (Germany)\"},{\"id\":\"en-US\",\"name\":\"English (United States)\"}]}"), mut buf)
+        put(redframe.app.bytes("{\"default\":\"en-US\",\"langs\":[{\"id\":\"de-DE\",\"name\":\"German (Germany)\"},{\"id\":\"en-US\",\"name\":\"English (United States)\"}]}"), mut buf)
     }
     fn transcribe(src: [u8], out: [u8], lang: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 {
@@ -223,7 +223,7 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         let size = style_size(style)
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_export ${std.text.from_utf8_lossy(src)}") })
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_size $size") })
-        let q = try { let st: reel.project.RenderStyle = std.json.decode(std.text.from_utf8_lossy(style))?; st.jpeg_quality } catch { std.json.Bad { .. } => -1.0 }
+        let q = try { let st: redframe.project.RenderStyle = std.json.decode(std.text.from_utf8_lossy(style))?; st.jpeg_quality } catch { std.json.Bad { .. } => -1.0 }
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("still_out ${std.text.from_utf8_lossy(out)} $q") })
         1
     }
@@ -429,7 +429,7 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
 }
 
 // ---------------------------------------------------------------------------------------------
-// State-flow tests: reel.app.on with an in-memory disk and the fake native layer.
+// State-flow tests: redframe.app.on with an in-memory disk and the fake native layer.
 // ---------------------------------------------------------------------------------------------
 
 priv fn write(path: str, text: str) needs { std.sys.Fs } {
@@ -451,13 +451,13 @@ priv fn make_still(dir: str) needs { std.sys.Fs } {
     write(std.path.join(dir, "meta.json"), "{\"kind\":\"still\",\"width\":1000,\"height\":800}")
 }
 
-priv fn send(mut s: reel.app.State, move msg: reel.app.Msg) needs { std.sys.Fs, reel.native.Native } {
-    let c = ui.Cmds.new<reel.app.Msg>()
-    reel.app.on(mut s, msg, mut c)
+priv fn send(mut s: redframe.app.State, move msg: redframe.app.Msg) needs { std.sys.Fs, redframe.native.Native } {
+    let c = ui.Cmds.new<redframe.app.Msg>()
+    redframe.app.on(mut s, msg, mut c)
 }
 
 /// Delivers one native event line.
-priv fn event(mut s: reel.app.State, line: str) needs { std.sys.Fs, reel.native.Native, FakeCtrl } {
+priv fn event(mut s: redframe.app.State, line: str) needs { std.sys.Fs, redframe.native.Native, FakeCtrl } {
     FakeCtrl.push_event(line)
     send(mut s, .Wake)
 }
@@ -470,7 +470,7 @@ priv fn called(name: str) -> bool needs { FakeCtrl } {
 test "the fake opens a recording" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         assert s.has_doc && s.home_hidden
         assert called("media_open")
@@ -481,7 +481,7 @@ test "a failed open shows Home with the error" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
         FakeCtrl.set_fail_open(true)
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.home_hidden = true
         s.open_doc("/lib/a")
         assert !s.has_doc && !s.home_hidden && s.error.len() > 0
@@ -493,7 +493,7 @@ test "a failed open shows Home with the error" {
 test "trashing the open screenshot from the panel shows Home" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         assert s.has_doc && s.home_hidden
         s.shot_dir = "/lib/s"
@@ -505,7 +505,7 @@ test "trashing the open screenshot from the panel shows Home" {
 test "closing the editor cancels its export, and late export events are ignored" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/a")
         send(mut s, .Export)
@@ -519,7 +519,7 @@ test "closing the editor cancels its export, and late export events are ignored"
 
 test "the stop shortcut cancels the countdown" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.countdown = 1
         send(mut s, .Record)
         assert s.phase == .Countdown && called("hotkey 1")
@@ -532,7 +532,7 @@ test "the stop shortcut cancels the countdown" {
 test "a recording that failed midway opens its saved part with a note" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/r")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.phase = .Recording
         event(mut s, "rec-error the window closed")
         assert s.phase == .Idle
@@ -545,7 +545,7 @@ test "an unreadable project is kept as a backup, not overwritten silently" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
         write("/lib/a/project.json", "{\"look\": {\"background\": \"oops\"")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         assert s.has_doc && s.notice.contains("project.json.bak")
         let bak = std.sys.Fs.read_text("/lib/a/project.json.bak")?
@@ -553,23 +553,23 @@ test "an unreadable project is kept as a backup, not overwritten silently" {
     }
 }
 
-priv fn track(mut s: reel.app.State, kind: u8, t: f64) needs { std.sys.Fs, reel.native.Native } {
-    send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind, ratio: t / 10.0, width: 1000.0 })
+priv fn track(mut s: redframe.app.State, kind: u8, t: f64) needs { std.sys.Fs, redframe.native.Native } {
+    send(mut s, .Track { track: redframe.app.TRACK_ZOOM, kind, ratio: t / 10.0, width: 1000.0 })
 }
 
 test "a new zoom's edge follows the pointer, and a cancelled drag takes it back" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         s.doc.project.edits.zooms = []
-        track(mut s, reel.app.DRAG_START, 2.0)
-        track(mut s, reel.app.DRAG_MOVE, 3.0)
+        track(mut s, redframe.app.DRAG_START, 2.0)
+        track(mut s, redframe.app.DRAG_MOVE, 3.0)
         assert s.doc.project.edits.zooms.len() == 1
-        track(mut s, reel.app.DRAG_MOVE, 4.0)
+        track(mut s, redframe.app.DRAG_MOVE, 4.0)
         let z = s.doc.project.edits.zooms[0]
-        assert reel.math.abs(z.start - 2.0) < 1e-6 && reel.math.abs(z.end - 4.0) < 1e-6
-        track(mut s, reel.app.DRAG_CANCEL, 4.0)
+        assert redframe.math.abs(z.start - 2.0) < 1e-6 && redframe.math.abs(z.end - 4.0) < 1e-6
+        track(mut s, redframe.app.DRAG_CANCEL, 4.0)
         assert s.doc.project.edits.zooms.len() == 0 && s.drag is .None
     }
 }
@@ -577,12 +577,12 @@ test "a new zoom's edge follows the pointer, and a cancelled drag takes it back"
 test "a tiny drag inside no room makes no zoom and no undo step" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
-        s.doc.project.edits.zooms = [reel.camera.Zoom { start: 2.1, end: 5.0, scale: 2.0 }]
-        track(mut s, reel.app.DRAG_START, 2.0)
-        track(mut s, reel.app.DRAG_MOVE, 3.0)
-        track(mut s, reel.app.DRAG_END, 3.0)
+        s.doc.project.edits.zooms = [redframe.camera.Zoom { start: 2.1, end: 5.0, scale: 2.0 }]
+        track(mut s, redframe.app.DRAG_START, 2.0)
+        track(mut s, redframe.app.DRAG_MOVE, 3.0)
+        track(mut s, redframe.app.DRAG_END, 3.0)
         assert s.doc.project.edits.zooms.len() == 1 && s.undo.len() == 0
     }
 }
@@ -590,19 +590,19 @@ test "a tiny drag inside no room makes no zoom and no undo step" {
 test "crop: undo and export wait, and closing mid-crop keeps the old crop" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/s")
         send(mut s, .CropBegin)
-        send(mut s, .CropDrag { kind: reel.app.DRAG_START, x: 0.0, y: 0.0, w: 500.0, h: 400.0 })
-        send(mut s, .CropDrag { kind: reel.app.DRAG_MOVE, x: 0.5, y: 0.5, w: 500.0, h: 400.0 })
+        send(mut s, .CropDrag { kind: redframe.app.DRAG_START, x: 0.0, y: 0.0, w: 500.0, h: 400.0 })
+        send(mut s, .CropDrag { kind: redframe.app.DRAG_MOVE, x: 0.5, y: 0.5, w: 500.0, h: 400.0 })
         assert !s.doc.project.crop.is_full()
         FakeCtrl.clear_calls()
         send(mut s, .Export)
         assert !called("still_export")
         send(mut s, .EditorClosed)
         let text = std.sys.Fs.read_text("/lib/s/project.json")?
-        let p: reel.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => reel.project.Project { crop: reel.crop.Crop { w: 0.5 } } }
+        let p: redframe.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => redframe.project.Project { crop: redframe.crop.Crop { w: 0.5 } } }
         assert p.crop.is_full()
     }
 }
@@ -610,7 +610,7 @@ test "crop: undo and export wait, and closing mid-crop keeps the old crop" {
 test "speeding up quiet parts clears the selection and adds no empty undo step" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         s.sel = .Speed { i: 0 }
         send(mut s, .SpeedUpIdle)
@@ -626,7 +626,7 @@ test "speeding up quiet parts clears the selection and adds no empty undo step" 
 
 test "discarding a recording takes a second click" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.phase = .Recording
         send(mut s, .DiscardRecording)
         assert s.phase == .Recording && !called("record_stop")
@@ -637,7 +637,7 @@ test "discarding a recording takes a second click" {
 
 test "a taken shortcut says which keys" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         event(mut s, "hotkey-error 4")
         assert s.error.contains("⌥⇧4")
     }
@@ -646,7 +646,7 @@ test "a taken shortcut says which keys" {
 test "settings: the panel and auto-copy follow the switches, and a chosen folder is saved" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         send(mut s, .SetShowPanel { on: false })
         send(mut s, .SetAutoCopy { on: true })
@@ -655,7 +655,7 @@ test "settings: the panel and auto-copy follow the switches, and a chosen folder
         assert s.shot_dir.len() == 0 && called("still_export")
         event(mut s, "folder /Users/me/Desktop")
         assert s.exports_dir() == "/Users/me/Desktop"
-        let back = reel.settings.load("/lib")
+        let back = redframe.settings.load("/lib")
         assert back.export_dir == "/Users/me/Desktop" && back.auto_copy && !back.show_panel
         send(mut s, .ResetExportDir)
         assert s.exports_dir() == "/lib/Exports"
@@ -664,7 +664,7 @@ test "settings: the panel and auto-copy follow the switches, and a chosen folder
 
 test "closing Home keeps Redframe running; the menu bar opens it again" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         send(mut s, .HomeClosed)
         assert s.home_hidden
         event(mut s, "menu home")
@@ -678,7 +678,7 @@ test "closing Home keeps Redframe running; the menu bar opens it again" {
 
 test "the screenshot shortcuts switch off and on" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         send(mut s, .SetShotShortcuts { on: false })
         assert called("shot_hotkeys 0") && !s.settings.shot_shortcuts
@@ -688,7 +688,7 @@ test "the screenshot shortcuts switch off and on" {
 test "a trashed item can be put back from Home" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.refresh_library()
         let n = s.library.len()
@@ -705,19 +705,19 @@ test "a trashed item can be put back from Home" {
 test "the timeline zooms around the playhead and drags map to the visible span" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         s.doc.project.edits.zooms = []
         s.t_src = 5.0
         send(mut s, .TimelineZoom { factor: 4.0, at: -1.0 })
-        assert reel.math.abs(s.tl_span() - 2.5) < 1e-6 && reel.math.abs(s.tl_start - 3.75) < 1e-6
+        assert redframe.math.abs(s.tl_span() - 2.5) < 1e-6 && redframe.math.abs(s.tl_start - 3.75) < 1e-6
         // A drag across the middle of the zoom track now spans a quarter second per 10%.
-        send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind: reel.app.DRAG_START, ratio: 0.2, width: 1000.0 })
-        send(mut s, .Track { track: reel.app.TRACK_ZOOM, kind: reel.app.DRAG_MOVE, ratio: 0.6, width: 1000.0 })
+        send(mut s, .Track { track: redframe.app.TRACK_ZOOM, kind: redframe.app.DRAG_START, ratio: 0.2, width: 1000.0 })
+        send(mut s, .Track { track: redframe.app.TRACK_ZOOM, kind: redframe.app.DRAG_MOVE, ratio: 0.6, width: 1000.0 })
         let z = s.doc.project.edits.zooms[0]
-        assert reel.math.abs(z.start - 4.25) < 1e-6 && reel.math.abs(z.end - 5.25) < 1e-6
+        assert redframe.math.abs(z.start - 4.25) < 1e-6 && redframe.math.abs(z.end - 5.25) < 1e-6
         send(mut s, .TimelineScroll { by: 10.0 })
-        assert reel.math.abs(s.tl_start - 7.5) < 1e-6
+        assert redframe.math.abs(s.tl_start - 7.5) < 1e-6
         send(mut s, .TimelineZoom { factor: 1000.0, at: 0.5 })
         assert s.tl_zoom == s.tl_max_zoom()
         send(mut s, .TimelineFit)
@@ -728,7 +728,7 @@ test "the timeline zooms around the playhead and drags map to the visible span" 
 test "the panel pins, opens on a thumbnail click, and closes after a drag-out" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.shot_dir = "/lib/s"
         send(mut s, .ShotPin)
         assert called("pin /lib/s/still.png") && s.shot_dir.len() == 0
@@ -743,7 +743,7 @@ test "the panel pins, opens on a thumbnail click, and closes after a drag-out" {
 
 test "pause and resume a recording" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.phase = .Recording
         send(mut s, .TogglePause)
         assert called("record_pause 1")
@@ -759,7 +759,7 @@ test "pause and resume a recording" {
 
 test "screenshots and recordings carry the capture settings" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         send(mut s, .SetHideDesktop { on: true })
         send(mut s, .SetShotCursor { on: true })
@@ -784,7 +784,7 @@ test "screenshots and recordings carry the capture settings" {
 
 test "Copy on the finished export puts the file on the clipboard and closes the sheet" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.export = .Done
         s.export_path = "/lib/Exports/a.mp4"
         send(mut s, .CopyExport)
@@ -795,9 +795,9 @@ test "Copy on the finished export puts the file on the clipboard and closes the 
 test "Copy Text reads the screenshot inside its crop and reports the result" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
-        s.doc.project.crop = reel.crop.Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }
+        s.doc.project.crop = redframe.crop.Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }
         send(mut s, .CopyText)
         assert called("copy_text /lib/s/still.png 0.5")
         event(mut s, "ocr-done 42")
@@ -808,10 +808,10 @@ test "Copy Text reads the screenshot inside its crop and reports the result" {
 }
 
 /// Delivers one native event line and says whether the app asked to quit.
-priv fn event_quits(mut s: reel.app.State, line: str) -> bool needs { std.sys.Fs, reel.native.Native, FakeCtrl } {
+priv fn event_quits(mut s: redframe.app.State, line: str) -> bool needs { std.sys.Fs, redframe.native.Native, FakeCtrl } {
     FakeCtrl.push_event(line)
-    let c = ui.Cmds.new<reel.app.Msg>()
-    reel.app.on(mut s, .Wake, mut c)
+    let c = ui.Cmds.new<redframe.app.Msg>()
+    redframe.app.on(mut s, .Wake, mut c)
     let quit = false
     loop {
         let .Some(e) = c.pop() else { break }
@@ -822,7 +822,7 @@ priv fn event_quits(mut s: reel.app.State, line: str) -> bool needs { std.sys.Fs
 
 test "a quit request ends the app, even with Home closed" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         send(mut s, .HomeClosed)
         assert event_quits(mut s, "menu quit")
     }
@@ -831,7 +831,7 @@ test "a quit request ends the app, even with Home closed" {
 test "quitting during a recording saves it first" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/r")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.phase = .Recording
         assert !event_quits(mut s, "menu quit")
         assert called("record_stop 0") && s.quit_pending
@@ -842,7 +842,7 @@ test "quitting during a recording saves it first" {
 
 test "⌥⇧2 picks a window, records it after the countdown, and stops when pressed again" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.mode = 0
         s.countdown = 0
         event(mut s, "rec-hotkey")
@@ -865,7 +865,7 @@ test "⌥⇧2 picks a window, records it after the countdown, and stops when pre
 
 test "the window picker can be cancelled with Esc or by pressing ⌥⇧2 again" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         event(mut s, "rec-hotkey")
         event(mut s, "rec-hotkey")
         assert called("pick_window_cancel")
@@ -880,8 +880,8 @@ test "the window picker can be cancelled with Esc or by pressing ⌥⇧2 again" 
 test "Copy on a screenshot thumbnail copies it and shows a checkmark" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
-        s.library.push(reel.store.Item { dir: "/lib/s", name: "s", still: true })
+        let s = redframe.app.State {}
+        s.library.push(redframe.store.Item { dir: "/lib/s", name: "s", still: true })
         send(mut s, .CopyItem { i: 0 })
         let copied = false
         for c in FakeCtrl.calls() { if c.starts_with("still_export /lib/s/still.png") { copied = true } }
@@ -891,7 +891,7 @@ test "Copy on a screenshot thumbnail copies it and shows a checkmark" {
 
 test "a closed document never keeps the app ticking" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.hot = 4
         s.playing = true
         s.dirty = true
@@ -906,85 +906,85 @@ test "a closed document never keeps the app ticking" {
 
 test "the Home mic monitor runs only with Home open, the switch on, idle and permission given" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         // Switch off: no monitor.
-        reel.audio.sync_monitor(mut s, true)
-        assert s.mic_monitor == reel.audio.MON_OFF && !called("mic_monitor")
+        redframe.audio.sync_monitor(mut s, true)
+        assert s.mic_monitor == redframe.audio.MON_OFF && !called("mic_monitor")
         // Switch on but no permission: never starts, and never asks.
         s.mic = true
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         assert !called("mic_monitor") && !called("mic_access 1")
         // Permission given: starts once.
         FakeCtrl.set_mic(2, 0.5)
-        reel.audio.sync_monitor(mut s, true)
-        assert called("mic_monitor 1") && s.mic_monitor == reel.audio.MON_ON
+        redframe.audio.sync_monitor(mut s, true)
+        assert called("mic_monitor 1") && s.mic_monitor == redframe.audio.MON_ON
         FakeCtrl.clear_calls()
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         assert !called("mic_monitor")
         // Home's meter reads the level.
         send(mut s, .MeterTick)
-        assert s.mic_level == 0.5 && reel.audio.home_level(s) == 0.5
+        assert s.mic_level == 0.5 && redframe.audio.home_level(s) == 0.5
         // Home closes: stops.
-        reel.audio.sync_monitor(mut s, false)
-        assert called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+        redframe.audio.sync_monitor(mut s, false)
+        assert called("mic_monitor 0") && s.mic_monitor == redframe.audio.MON_OFF
         // A recording begins: stops while it runs, the HUD meter reads the level on each tick.
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         FakeCtrl.clear_calls()
         s.phase = .Recording
-        reel.audio.sync_monitor(mut s, true)
-        assert called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+        redframe.audio.sync_monitor(mut s, true)
+        assert called("mic_monitor 0") && s.mic_monitor == redframe.audio.MON_OFF
         send(mut s, .Tick)
-        assert called("mic_level") && reel.audio.hud_level(s) == 0.5 && reel.audio.home_level(s) == -1.0
+        assert called("mic_level") && redframe.audio.hud_level(s) == 0.5 && redframe.audio.home_level(s) == -1.0
         s.phase = .Idle
         // Home hidden (editor open): stops. The switch off: stops.
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         s.home_hidden = true
         FakeCtrl.clear_calls()
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         assert called("mic_monitor 0")
         s.home_hidden = false
-        reel.audio.sync_monitor(mut s, true)
+        redframe.audio.sync_monitor(mut s, true)
         FakeCtrl.clear_calls()
         send(mut s, .ToggleMic)
-        reel.audio.sync_monitor(mut s, true)
-        assert !s.mic && called("mic_monitor 0") && s.mic_monitor == reel.audio.MON_OFF
+        redframe.audio.sync_monitor(mut s, true)
+        assert !s.mic && called("mic_monitor 0") && s.mic_monitor == redframe.audio.MON_OFF
     }
 }
 
 test "a recording without the microphone reads no level" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.phase = .Recording
         send(mut s, .Tick)
-        assert !called("mic_level") && reel.audio.hud_level(s) == -1.0
+        assert !called("mic_level") && redframe.audio.hud_level(s) == -1.0
     }
 }
 
 test "a monitor that fails to start is not retried until the rule changes" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.mic = true
         // The last start failed: it stays failed until the rule turns false and true again.
         FakeCtrl.set_mic(2, 0.0)
-        s.mic_monitor = reel.audio.MON_FAILED
-        reel.audio.sync_monitor(mut s, true)
+        s.mic_monitor = redframe.audio.MON_FAILED
+        redframe.audio.sync_monitor(mut s, true)
         assert !called("mic_monitor")
-        reel.audio.sync_monitor(mut s, false)
-        assert s.mic_monitor == reel.audio.MON_OFF && !called("mic_monitor 0")
-        reel.audio.sync_monitor(mut s, true)
-        assert s.mic_monitor == reel.audio.MON_ON
+        redframe.audio.sync_monitor(mut s, false)
+        assert s.mic_monitor == redframe.audio.MON_OFF && !called("mic_monitor 0")
+        redframe.audio.sync_monitor(mut s, true)
+        assert s.mic_monitor == redframe.audio.MON_ON
     }
 }
 
 test "opening a recording loads its cached waveform, or asks for one and loads it when ready" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         assert called("waveform /lib/a") && s.wave.peaks.len() == 0
         // The native side writes the cache, then posts.
         let file: Vec<u8> = [66u8, 83u8, 87u8, 49u8, 50u8, 0u8, 9u8, 200u8, 0u8]
-        let _ = try { std.sys.Fs.write(std.path.join("/lib/a", reel.audio.WAVE_FILE), file)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.write(std.path.join("/lib/a", redframe.audio.WAVE_FILE), file)?; true } catch { std.sys.IoError { .. } => false }
         event(mut s, "waveform /lib/other")
         assert s.wave.peaks.len() == 0
         event(mut s, "waveform /lib/a")
@@ -1001,11 +1001,11 @@ test "opening a recording loads its cached waveform, or asks for one and loads i
 }
 
 /// A Home state with one display and one window, ready for a preview.
-priv fn home_with_sources() -> reel.app.State {
-    let s = reel.app.State {}
+priv fn home_with_sources() -> redframe.app.State {
+    let s = redframe.app.State {}
     s.screen_ok = true
-    s.sources.displays.push(reel.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
-    s.sources.windows.push(reel.store.Window { id: 7, app: "Safari", title: "Home", bundle: "com.apple.Safari", w: 900.0, h: 700.0 })
+    s.sources.displays.push(redframe.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
+    s.sources.windows.push(redframe.store.Window { id: 7, app: "Safari", title: "Home", bundle: "com.apple.Safari", w: 900.0, h: 700.0 })
     s
 }
 
@@ -1037,9 +1037,9 @@ test "the source list refreshes when Redframe becomes active and when Home shows
 
 test "init watches for app activation" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
-        reel.app.init(mut s)
+        redframe.app.init(mut s)
         assert called("watch_active") && called("sources_refresh")
     }
 }
@@ -1048,27 +1048,27 @@ test "Window mode polls the source list; other modes and a hidden Home do not" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = home_with_sources()
         s.mode = 1
-        assert reel.sources.wants_poll(s)
+        assert redframe.sources.wants_poll(s)
         send(mut s, .SourcesTick)
         assert called("sources_refresh")
         FakeCtrl.clear_calls()
         s.mode = 0
-        assert !reel.sources.wants_poll(s)
+        assert !redframe.sources.wants_poll(s)
         send(mut s, .SourcesTick)
         assert !called("sources_refresh")
         s.mode = 1
         s.home_hidden = true
-        assert !reel.sources.wants_poll(s)
+        assert !redframe.sources.wants_poll(s)
         s.home_hidden = false
         s.phase = .Recording
-        assert !reel.sources.wants_poll(s)
+        assert !redframe.sources.wants_poll(s)
     }
 }
 
 test "the preview updates while Home shows and Redframe is idle, and stops otherwise" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = home_with_sources()
-        assert reel.sources.wants_preview(s)
+        assert redframe.sources.wants_preview(s)
         send(mut s, .PreviewTick)
         assert called("source_preview_start 0 1")
         // Picking a window grabs it right away.
@@ -1081,14 +1081,14 @@ test "the preview updates while Home shows and Redframe is idle, and stops other
         // Hidden Home, a recording, missing permission, Area mode or a covered window: no grabs.
         FakeCtrl.clear_calls()
         s.home_hidden = true
-        assert !reel.sources.wants_preview(s)
+        assert !redframe.sources.wants_preview(s)
         send(mut s, .PreviewTick)
         s.home_hidden = false
         s.phase = .Recording
-        assert !reel.sources.wants_preview(s)
+        assert !redframe.sources.wants_preview(s)
         send(mut s, .PreviewTick)
         s.phase = .Countdown
-        assert !reel.sources.wants_preview(s)
+        assert !redframe.sources.wants_preview(s)
         s.phase = .Idle
         s.screen_ok = false
         send(mut s, .PreviewTick)
@@ -1111,10 +1111,10 @@ test "the library reads the window app's bundle id from meta.json" {
         write("/lib/2026-01-01 a/meta.json", "{\"kind\":\"still\",\"mode\":\"window\",\"source_name\":\"Safari — Home\",\"source_bundle\":\"com.apple.Safari\"}")
         mkdir("/lib/2026-01-02 b")
         write("/lib/2026-01-02 b/meta.json", "{\"kind\":\"still\",\"mode\":\"window\",\"source_name\":\"Google Chrome — Pixel Sunrise\"}")
-        let items = reel.store.library("/lib")
+        let items = redframe.store.library("/lib")
         assert items.len() == 2
-        assert reel.sources.item_key(items[0]) == "n:Google Chrome"
-        assert reel.sources.item_key(items[1]) == "b:com.apple.Safari"
+        assert redframe.sources.item_key(items[0]) == "n:Google Chrome"
+        assert redframe.sources.item_key(items[1]) == "b:com.apple.Safari"
     }
 }
 
@@ -1123,7 +1123,7 @@ test "Custom… image: the chosen file is copied into the project and drawn as t
         make_still("/lib/s")
         mkdir("/pics")
         write("/pics/Wall Paper.JPG", "jpeg bytes")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         send(mut s, .CustomOpen)
         assert s.custom_open
@@ -1137,8 +1137,8 @@ test "Custom… image: the chosen file is copied into the project and drawn as t
         assert l.custom == .Image && l.image == "background-1.jpg" && !l.none
         let copied = std.sys.Fs.read_text("/lib/s/background-1.jpg")?
         assert copied == "jpeg bytes"
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
-        assert st.bg_kind == reel.project.BG_IMAGE && st.bg_image == "/lib/s/background-1.jpg"
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st.bg_kind == redframe.project.BG_IMAGE && st.bg_image == "/lib/s/background-1.jpg"
         // A second image gets a new name, so undo can go back to the first.
         write("/pics/b.png", "png bytes")
         event(mut s, "bg-image /pics/b.png")
@@ -1154,7 +1154,7 @@ test "Custom… image: the chosen file is copied into the project and drawn as t
 test "Custom… color: hex input and swatches; old custom gradients show the preset" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         assert s.doc.project.look.none
         send(mut s, .CustomOpen)
@@ -1165,8 +1165,8 @@ test "Custom… color: hex input and swatches; old custom gradients show the pre
         assert s.doc.project.look.color == 0x30D158 && s.hex_text == "#12"
         send(mut s, .CustomHex { value: "#123abc" })
         assert s.doc.project.look.color == 0x123ABC
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
-        assert st.bg_kind == reel.project.BG_SOLID && st.bg_colors[0] == 0x123ABC
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st.bg_kind == redframe.project.BG_SOLID && st.bg_colors[0] == 0x123ABC
         // A project saved with a custom gradient loads, showing its preset.
         make_rec("/lib/g")
         write("/lib/g/project.json", "{\"look\":{\"background\":2,\"none\":false,\"custom\":\"Gradient\",\"grad_from\":16777215,\"grad_to\":0,\"grad_angle\":45.0}}")
@@ -1178,17 +1178,17 @@ test "Custom… color: hex input and swatches; old custom gradients show the pre
 test "an aspect sets the export size of videos and screenshots" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/a")
-        send(mut s, .Aspect { i: reel.project.Aspect.Square.index() })
+        send(mut s, .Aspect { i: redframe.project.Aspect.Square.index() })
         send(mut s, .Export)
         assert called("export_size 1080x1080")
         s.export = .Idle
         make_still("/lib/s")
         s.open_doc("/lib/s")
         s.doc.project.look.none = false
-        send(mut s, .Aspect { i: reel.project.Aspect.Square.index() })
+        send(mut s, .Aspect { i: redframe.project.Aspect.Square.index() })
         send(mut s, .Export)
         assert called("still_size 800x800")
     }
@@ -1198,11 +1198,11 @@ test "projects saved before custom backgrounds and sizes still load" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
         write("/lib/a/project.json", "{\"version\":1,\"look\":{\"background\":7,\"none\":false,\"padding\":0.1,\"radius\":14.0,\"shadow\":0.65,\"aspect\":\"Wide\"}}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         let l = s.doc.project.look
         assert s.has_doc && l.background == 7 && l.padding == 0.1 && l.aspect == .Wide
-        assert l.custom == .Off && l.image == "" && l.color == reel.project.Look {}.color
+        assert l.custom == .Off && l.image == "" && l.color == redframe.project.Look {}.color
         // A project from when canvases had fixed sizes loads with its aspect.
         make_rec("/lib/b")
         write("/lib/b/project.json", "{\"look\":{\"aspect\":\"Square\",\"size\":4}}")
@@ -1223,14 +1223,14 @@ test "rename: Return saves the name in project.json, Esc cancels, the folder kee
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.refresh_library()
         assert s.library.len() == 2
         let i: u64 = if s.library[0].dir == "/lib/a" { 0 } else { 1 }
         send(mut s, .RenameItem { i })
         assert s.renaming == "/lib/a" && s.rename_text == "Recording"
-        assert s.rename_field == reel.home.rename_id(s, i)
+        assert s.rename_field == redframe.home.rename_id(s, i)
         // Esc: nothing is written.
         send(mut s, .RenameText { value: "Nope" })
         send(mut s, .RenameCancel)
@@ -1240,7 +1240,7 @@ test "rename: Return saves the name in project.json, Esc cancels, the folder kee
         send(mut s, .RenameText { value: "  Launch demo  " })
         send(mut s, .RenameSave)
         assert s.renaming == "" && s.library[i].title == "Launch demo"
-        assert reel.store.title_of(read("/lib/a/project.json") ?? "") == "Launch demo"
+        assert redframe.store.title_of(read("/lib/a/project.json") ?? "") == "Launch demo"
         // It is still there after a refresh, and the folder did not move.
         s.refresh_library()
         assert s.library[i].dir == "/lib/a" && s.library[i].title == "Launch demo"
@@ -1254,19 +1254,19 @@ test "rename: Return saves the name in project.json, Esc cancels, the folder kee
         send(mut s, .RenameText { value: "Final cut" })
         send(mut s, .RenameSave)
         assert s.doc.project.title == "Final cut" && s.editor_title().starts_with("Final cut")
-        assert reel.store.title_of(read("/lib/a/project.json") ?? "") == "Final cut"
+        assert redframe.store.title_of(read("/lib/a/project.json") ?? "") == "Final cut"
         // An empty name goes back to the source name.
         send(mut s, .RenameItem { i: j })
         send(mut s, .RenameText { value: "   " })
         send(mut s, .RenameSave)
-        assert s.library[j].title == "" && reel.store.title_of(read("/lib/a/project.json") ?? "") == ""
+        assert s.library[j].title == "" && redframe.store.title_of(read("/lib/a/project.json") ?? "") == ""
     }
 }
 
 test "rename: a screenshot without a project gets one with its name; leaving the field saves" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.refresh_library()
         send(mut s, .RenameItem { i: 0 })
@@ -1276,7 +1276,7 @@ test "rename: a screenshot without a project gets one with its name; leaving the
         send(mut s, .RenameText { value: "Bug report" })
         assert s.set_home_focus(ui.key("root").child("side").child("m0"))
         assert s.renaming == "" && s.library[0].title == "Bug report"
-        let p: reel.project.Project = try { std.json.decode(read("/lib/s/project.json") ?? "")? } catch { std.json.Bad { .. } => reel.project.Project {} }
+        let p: redframe.project.Project = try { std.json.decode(read("/lib/s/project.json") ?? "")? } catch { std.json.Bad { .. } => redframe.project.Project {} }
         // A fresh screenshot project starts with no background, as when it is opened.
         assert p.title == "Bug report" && p.look.none
         // Focus that never reached the field does not save.
@@ -1292,17 +1292,17 @@ test "rename: a screenshot without a project gets one with its name; leaving the
 test "the library order is saved in the settings" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
-        event(mut s, "view sort ${reel.library.SORT_NAME}")
-        assert s.settings.library_sort == reel.library.SORT_NAME
-        assert reel.settings.load("/lib").library_sort == reel.library.SORT_NAME
+        event(mut s, "view sort ${redframe.library.SORT_NAME}")
+        assert s.settings.library_sort == redframe.library.SORT_NAME
+        assert redframe.settings.load("/lib").library_sort == redframe.library.SORT_NAME
         event(mut s, "view sort 7")
-        assert s.settings.library_sort == reel.library.SORT_NAME
+        assert s.settings.library_sort == redframe.library.SORT_NAME
         // Old settings files without the field load with the default.
         write("/lib/.settings.json", "{\"auto_copy\":true}")
-        let old = reel.settings.load("/lib")
-        assert old.auto_copy && old.library_sort == reel.library.SORT_NEWEST
+        let old = redframe.settings.load("/lib")
+        assert old.auto_copy && old.library_sort == redframe.library.SORT_NEWEST
         send(mut s, .SearchText { value: "demo" })
         assert s.search == "demo"
         send(mut s, .SearchClear)
@@ -1310,42 +1310,42 @@ test "the library order is saved in the settings" {
     }
 }
 
-priv fn drag(mut s: reel.app.State, ax: f64, ay: f64, bx: f64, by: f64) needs { std.sys.Fs, reel.native.Native } {
-    send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: ax, y: ay, w: 1000.0, h: 800.0 })
-    send(mut s, .MarkDrag { kind: reel.app.DRAG_MOVE, x: (ax + bx) * 0.5, y: (ay + by) * 0.5, w: 1000.0, h: 800.0 })
-    send(mut s, .MarkDrag { kind: reel.app.DRAG_END, x: bx, y: by, w: 1000.0, h: 800.0 })
+priv fn drag(mut s: redframe.app.State, ax: f64, ay: f64, bx: f64, by: f64) needs { std.sys.Fs, redframe.native.Native } {
+    send(mut s, .MarkDrag { kind: redframe.app.DRAG_START, x: ax, y: ay, w: 1000.0, h: 800.0 })
+    send(mut s, .MarkDrag { kind: redframe.app.DRAG_MOVE, x: (ax + bx) * 0.5, y: (ay + by) * 0.5, w: 1000.0, h: 800.0 })
+    send(mut s, .MarkDrag { kind: redframe.app.DRAG_END, x: bx, y: by, w: 1000.0, h: 800.0 })
 }
 
 test "markup: drawing, selecting, moving, deleting and undo" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
-        assert s.marking() && s.tool == reel.markup.TOOL_SELECT
+        assert s.marking() && s.tool == redframe.markup.TOOL_SELECT
         // An arrow drawn by a drag; it stays selected, and one undo step removes it.
-        send(mut s, .MarkTool { tool: reel.markup.ARROW })
+        send(mut s, .MarkTool { tool: redframe.markup.ARROW })
         drag(mut s, 0.1, 0.1, 0.5, 0.5)
         assert s.doc.project.marks.len() == 1 && s.mark_sel == 0
         let a = s.doc.project.marks[0]
-        assert a.kind == reel.markup.ARROW && (a.x1 - 0.5).abs() < 1e-9 && (a.y0 - 0.1).abs() < 1e-9
+        assert a.kind == redframe.markup.ARROW && (a.x1 - 0.5).abs() < 1e-9 && (a.y0 - 0.1).abs() < 1e-9
         send(mut s, .Undo)
-        assert s.doc.project.marks.len() == 0 && s.mark_sel == reel.app.NO_MARK
+        assert s.doc.project.marks.len() == 0 && s.mark_sel == redframe.app.NO_MARK
         send(mut s, .Redo)
         assert s.doc.project.marks.len() == 1
         // A click with the box tool makes nothing, and leaves no undo step.
-        send(mut s, .MarkTool { tool: reel.markup.RECT })
+        send(mut s, .MarkTool { tool: redframe.markup.RECT })
         let undos = s.undo.len()
         drag(mut s, 0.7, 0.7, 0.7, 0.7)
         assert s.doc.project.marks.len() == 1 && s.undo.len() == undos
         // Steps count up by clicks.
-        send(mut s, .MarkTool { tool: reel.markup.STEP })
+        send(mut s, .MarkTool { tool: redframe.markup.STEP })
         drag(mut s, 0.8, 0.2, 0.8, 0.2)
         drag(mut s, 0.8, 0.4, 0.8, 0.4)
         assert s.doc.project.marks.len() == 3 && s.doc.project.marks[2].n == 2
         // Select: a click on the arrow's line picks it; a drag moves it.
-        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
-        send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
-        send(mut s, .MarkDrag { kind: reel.app.DRAG_END, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
+        send(mut s, .MarkDrag { kind: redframe.app.DRAG_START, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
+        send(mut s, .MarkDrag { kind: redframe.app.DRAG_END, x: 0.3, y: 0.3, w: 1000.0, h: 800.0 })
         assert s.mark_sel == 0
         drag(mut s, 0.3, 0.3, 0.4, 0.3)
         assert (s.doc.project.marks[0].x0 - 0.2).abs() < 1e-9 && (s.doc.project.marks[0].x1 - 0.6).abs() < 1e-9
@@ -1353,23 +1353,23 @@ test "markup: drawing, selecting, moving, deleting and undo" {
         send(mut s, .MarkColor { color: 4 })
         assert s.doc.project.marks[0].color == 4 && s.mark_color == 4
         // A click on empty space lets go; Delete then does nothing.
-        send(mut s, .MarkDrag { kind: reel.app.DRAG_START, x: 0.95, y: 0.9, w: 1000.0, h: 800.0 })
-        assert s.mark_sel == reel.app.NO_MARK
+        send(mut s, .MarkDrag { kind: redframe.app.DRAG_START, x: 0.95, y: 0.9, w: 1000.0, h: 800.0 })
+        assert s.mark_sel == redframe.app.NO_MARK
         send(mut s, .MarkDelete)
         assert s.doc.project.marks.len() == 3
         // Esc with nothing selected goes back to Select.
-        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        send(mut s, .MarkTool { tool: redframe.markup.TEXT })
         send(mut s, .MarkEscape)
-        assert s.tool == reel.markup.TOOL_SELECT
+        assert s.tool == redframe.markup.TOOL_SELECT
     }
 }
 
 test "markup: text marks take typed text; marks reach the preview and the export" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
-        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        send(mut s, .MarkTool { tool: redframe.markup.TEXT })
         drag(mut s, 0.2, 0.2, 0.2, 0.2)
         assert s.doc.project.marks.len() == 1 && s.doc.project.marks[0].text == ""
         send(mut s, .MarkText { value: "Click here" })
@@ -1388,25 +1388,25 @@ test "markup: text marks take typed text; marks reach the preview and the export
         s.sync_preview()
         assert !called("preview_marks")
         // The export style carries them.
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
         assert st.marks.len() == 1
         // Other documents start with the Select tool and nothing selected.
         s.open_doc("/lib/s")
-        assert s.tool == reel.markup.TOOL_SELECT && s.mark_sel == reel.app.NO_MARK
+        assert s.tool == redframe.markup.TOOL_SELECT && s.mark_sel == redframe.app.NO_MARK
     }
 }
 
 test "an area screenshot is remembered, and ⌥⇧6 captures it again with no picker" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         event(mut s, "shot area")
         assert called("pick_area") && s.phase == .PickingShot
         FakeCtrl.clear_calls()
         event(mut s, "area 100 120 300 200")
         assert s.settings.last_area == [100.0, 120.0, 300.0, 200.0]
-        assert reel.settings.load("/lib").last_area == [100.0, 120.0, 300.0, 200.0]
+        assert redframe.settings.load("/lib").last_area == [100.0, 120.0, 300.0, 200.0]
         assert called("menubar_previous 1")
         FakeCtrl.clear_calls()
         event(mut s, "shot previous")
@@ -1422,7 +1422,7 @@ test "an area screenshot is remembered, and ⌥⇧6 captures it again with no pi
 test "⌥⇧6 with no previous area opens the area picker" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         event(mut s, "shot previous")
         assert called("pick_area") && s.phase == .PickingShot && !called("still_capture")
@@ -1432,7 +1432,7 @@ test "⌥⇧6 with no previous area opens the area picker" {
 test "⌥⇧6 fits the previous area to the screens, or picks one when it is on none" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         // The area was on a second screen that is now unplugged.
         s.settings.last_area = [1600.0, 100.0, 300.0, 200.0]
@@ -1452,25 +1452,25 @@ test "⌥⇧6 fits the previous area to the screens, or picks one when it is on 
 
 test "fit_area keeps, moves, shrinks or drops the previous area" {
     let two: Vec<f64> = [0.0, 0.0, 1440.0, 900.0, 1440.0, 0.0, 1920.0, 1080.0]
-    assert reel.app.fit_area([10.0, 10.0, 100.0, 100.0], two) == [10.0, 10.0, 100.0, 100.0]
+    assert redframe.app.fit_area([10.0, 10.0, 100.0, 100.0], two) == [10.0, 10.0, 100.0, 100.0]
     // Mostly on the second screen: it goes there.
-    assert reel.app.fit_area([1400.0, 10.0, 200.0, 100.0], two) == [1440.0, 10.0, 200.0, 100.0]
+    assert redframe.app.fit_area([1400.0, 10.0, 200.0, 100.0], two) == [1440.0, 10.0, 200.0, 100.0]
     // Larger than its screen: shrunk to it.
-    assert reel.app.fit_area([-100.0, -100.0, 2000.0, 2000.0], [0.0, 0.0, 1440.0, 900.0]) == [0.0, 0.0, 1440.0, 900.0]
-    assert reel.app.fit_area([5000.0, 0.0, 100.0, 100.0], two).len() == 0
-    assert reel.app.fit_area([], two).len() == 0
+    assert redframe.app.fit_area([-100.0, -100.0, 2000.0, 2000.0], [0.0, 0.0, 1440.0, 900.0]) == [0.0, 0.0, 1440.0, 900.0]
+    assert redframe.app.fit_area([5000.0, 0.0, 100.0, 100.0], two).len() == 0
+    assert redframe.app.fit_area([], two).len() == 0
 }
 
 test "Capture Previous Area in the menu is greyed until there is a previous area" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
-        reel.app.init(mut s)
+        redframe.app.init(mut s)
         assert called("menubar_previous 0") && !called("menubar_previous 1")
         write("/lib/.settings.json", "{\"last_area\":[1,2,300,400]}")
         FakeCtrl.clear_calls()
-        reel.app.init(mut s)
+        redframe.app.init(mut s)
         assert called("menubar_previous 1") && s.settings.has_last_area()
     }
 }
@@ -1479,20 +1479,20 @@ test "settings saved before Capture Previous Area still load" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
         write("/lib/.settings.json", "{\"auto_copy\":true,\"show_panel\":false,\"shot_shortcuts\":true,\"export_dir\":\"\",\"hide_desktop\":true,\"shot_cursor\":false,\"library_sort\":2}")
-        let old = reel.settings.load("/lib")
+        let old = redframe.settings.load("/lib")
         assert old.auto_copy && !old.show_panel && old.hide_desktop && old.library_sort == 2
         assert old.last_area.len() == 0 && !old.has_last_area()
     }
 }
 
 test "the ⌥⇧6 shortcut has a label" {
-    assert reel.app.hotkey_label(6) == "⌥⇧6"
+    assert redframe.app.hotkey_label(6) == "⌥⇧6"
 }
 
 test "preview zoom: zooms around a point, pans inside the canvas, and draws only the view" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         s.ed_w = 1300.0
         s.ed_h = 800.0
@@ -1513,14 +1513,14 @@ test "preview zoom: zooms around a point, pans inside the canvas, and draws only
         assert called("preview_view 0.5 0.5 0.5 0.5")
         // At most 8x; Fit goes back to the whole canvas.
         for _ in 0..5u64 { send(mut s, .PreviewZoom { factor: 2.0, at_x: -1.0, at_y: -1.0 }) }
-        assert s.pv_zoom == reel.app.PV_MAX_ZOOM
+        assert s.pv_zoom == redframe.app.PV_MAX_ZOOM
         send(mut s, .PreviewFit)
         assert s.pv_zoom == 1.0 && s.pv_x == 0.0 && s.pv_y == 0.0
         // The slider zooms around the middle, within 1x to 8x.
         send(mut s, .PreviewZoomTo { z: 4.0 })
         assert (s.pv_zoom - 4.0).abs() < 1e-9 && (s.pv_x - 0.375).abs() < 1e-9 && (s.pv_y - 0.375).abs() < 1e-9
         send(mut s, .PreviewZoomTo { z: 20.0 })
-        assert s.pv_zoom == reel.app.PV_MAX_ZOOM
+        assert s.pv_zoom == redframe.app.PV_MAX_ZOOM
         send(mut s, .PreviewZoomTo { z: 0.5 })
         assert s.pv_zoom == 1.0 && s.pv_x == 0.0
         send(mut s, .PreviewFit)
@@ -1538,33 +1538,33 @@ test "preview zoom: zooms around a point, pans inside the canvas, and draws only
 }
 
 test "the render scale steps by 2 and never passes the export size" {
-    assert reel.app.render_scale(1.0, 2000.0, 3000.0) == 1.0
-    assert reel.app.render_scale(1.5, 1000.0, 5000.0) == 2.0
-    assert reel.app.render_scale(3.0, 1000.0, 5000.0) == 4.0
+    assert redframe.app.render_scale(1.0, 2000.0, 3000.0) == 1.0
+    assert redframe.app.render_scale(1.5, 1000.0, 5000.0) == 2.0
+    assert redframe.app.render_scale(3.0, 1000.0, 5000.0) == 4.0
     // The export is 1.5x the preview: no more pixels than that.
-    assert reel.app.render_scale(4.0, 2000.0, 3000.0) == 1.5
+    assert redframe.app.render_scale(4.0, 2000.0, 3000.0) == 1.5
     // A tiny export never shrinks the preview.
-    assert reel.app.render_scale(4.0, 2000.0, 800.0) == 1.0
+    assert redframe.app.render_scale(4.0, 2000.0, 800.0) == 1.0
 }
 
 test "the library view and card size are saved, and thumbnails follow the view" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         send(mut s, .SetThumbSize { i: 2 })
         assert s.settings.thumb_size == 2
-        assert reel.settings.load("/lib").thumb_size == 2
+        assert redframe.settings.load("/lib").thumb_size == 2
         send(mut s, .SetThumbSize { i: 7 })
         assert s.settings.thumb_size == 2
         event(mut s, "view list")
-        assert s.settings.library_list && reel.settings.load("/lib").library_list
+        assert s.settings.library_list && redframe.settings.load("/lib").library_list
         // The thumbnail size follows the view, so the main loop binds them again.
-        assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
+        assert redframe.home.thumb_size(s) == (redframe.home.LIST_THUMB_W, redframe.home.LIST_THUMB_H)
         // Old settings files load with cards at medium size.
         mkdir("/old")
         write("/old/.settings.json", "{\"library_sort\":1}")
-        let old = reel.settings.load("/old")
+        let old = redframe.settings.load("/old")
         assert old.library_sort == 1 && !old.library_list && old.thumb_size == 1
     }
 }
@@ -1572,21 +1572,21 @@ test "the library view and card size are saved, and thumbnails follow the view" 
 test "the View menu lists the views, sizes and orders, and its choices apply" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
-        let spec = reel.home.view_menu(s)
+        let spec = redframe.home.view_menu(s)
         assert spec.contains("view cards\tAs Cards\tc\n") && spec.contains("view list\tAs List\t\n")
         assert spec.contains("view size 1\tMedium\tc\n") && spec.contains("#Sort By\n") && spec.contains("view sort 0\tNewest First\tc\n")
         send(mut s, .ViewMenu)
         assert called("popup_menu")
         event(mut s, "view sort 2")
-        assert s.settings.library_sort == reel.library.SORT_NAME
+        assert s.settings.library_sort == redframe.library.SORT_NAME
         event(mut s, "view size 2")
         assert s.settings.thumb_size == 2
         event(mut s, "view list")
-        assert s.settings.library_list && reel.settings.load("/lib").library_list
+        assert s.settings.library_list && redframe.settings.load("/lib").library_list
         // In the list, the sizes are greyed out.
-        assert reel.home.view_menu(s).contains("view size 2\tLarge\td\n")
+        assert redframe.home.view_menu(s).contains("view size 2\tLarge\td\n")
         // ⌘+ from the list goes back to cards, at the smallest size; then steps up and stops at large.
         send(mut s, .ThumbStep { by: 1 })
         assert !s.settings.library_list && s.settings.thumb_size == 0
@@ -1604,38 +1604,38 @@ test "the View menu lists the views, sizes and orders, and its choices apply" {
 test "in the background, Home's live preview and window list stop updating" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = home_with_sources()
-        s.home_h = reel.home.H
+        s.home_h = redframe.home.H
         s.mode = 1
-        assert reel.sources.wants_preview(s) && reel.sources.wants_poll(s)
+        assert redframe.sources.wants_preview(s) && redframe.sources.wants_poll(s)
         event(mut s, "app-inactive")
-        assert !s.app_active && !reel.sources.wants_preview(s) && !reel.sources.wants_poll(s)
+        assert !s.app_active && !redframe.sources.wants_preview(s) && !redframe.sources.wants_poll(s)
         event(mut s, "app-active")
-        assert s.app_active && reel.sources.wants_preview(s) && reel.sources.wants_poll(s)
+        assert s.app_active && redframe.sources.wants_preview(s) && redframe.sources.wants_poll(s)
     }
 }
 
-priv fn press(mut s: reel.app.State, x: f64, y: f64) -> bool needs { std.sys.Fs, reel.native.Native } {
+priv fn press(mut s: redframe.app.State, x: f64, y: f64) -> bool needs { std.sys.Fs, redframe.native.Native } {
     // True when the press asked for keyboard focus (the text field).
-    let c = ui.Cmds.new<reel.app.Msg>()
-    reel.app.on(mut s, .MarkDrag { kind: reel.app.DRAG_START, x, y, w: 1000.0, h: 800.0 }, mut c)
+    let c = ui.Cmds.new<redframe.app.Msg>()
+    redframe.app.on(mut s, .MarkDrag { kind: redframe.app.DRAG_START, x, y, w: 1000.0, h: 800.0 }, mut c)
     let asked = !c.is_empty()
-    let c2 = ui.Cmds.new<reel.app.Msg>()
-    reel.app.on(mut s, .MarkDrag { kind: reel.app.DRAG_END, x, y, w: 1000.0, h: 800.0 }, mut c2)
+    let c2 = ui.Cmds.new<redframe.app.Msg>()
+    redframe.app.on(mut s, .MarkDrag { kind: redframe.app.DRAG_END, x, y, w: 1000.0, h: 800.0 }, mut c2)
     asked
 }
 
 test "markup: placed marks can be picked up again with any tool, and text is typed at once" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
-        send(mut s, .MarkTool { tool: reel.markup.RECT })
+        send(mut s, .MarkTool { tool: redframe.markup.RECT })
         drag(mut s, 0.2, 0.2, 0.6, 0.6)
-        send(mut s, .MarkTool { tool: reel.markup.HIGHLIGHT })
+        send(mut s, .MarkTool { tool: redframe.markup.HIGHLIGHT })
         drag(mut s, 0.7, 0.1, 0.9, 0.3)
         assert s.doc.project.marks.len() == 2
         // With the arrow tool, a press on the box's outline picks the box up; no new arrow.
-        send(mut s, .MarkTool { tool: reel.markup.ARROW })
+        send(mut s, .MarkTool { tool: redframe.markup.ARROW })
         let _ = press(mut s, 0.2, 0.4)
         assert s.mark_sel == 0 && s.doc.project.marks.len() == 2
         // A press inside the highlight picks it up too (it is filled).
@@ -1645,22 +1645,22 @@ test "markup: placed marks can be picked up again with any tool, and text is typ
         drag(mut s, 0.35, 0.35, 0.5, 0.5)
         assert s.doc.project.marks.len() == 3
         // With Select, a press anywhere inside the box picks it.
-        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
         let _ = press(mut s, 0.3, 0.55)
         assert s.mark_sel == 0
         // A new text asks for the cursor at once.
-        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        send(mut s, .MarkTool { tool: redframe.markup.TEXT })
         assert press(mut s, 0.1, 0.8)
         let t = s.mark_sel
-        assert s.doc.project.marks[t].kind == reel.markup.TEXT && s.doc.project.marks[t].text == ""
+        assert s.doc.project.marks[t].kind == redframe.markup.TEXT && s.doc.project.marks[t].text == ""
         // Left empty, it goes away when another tool is picked.
-        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
-        assert s.doc.project.marks.len() == 3 && s.mark_sel == reel.app.NO_MARK
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
+        assert s.doc.project.marks.len() == 3 && s.mark_sel == redframe.app.NO_MARK
         // A typed text stays; a double-click on it puts the cursor back in its field.
-        send(mut s, .MarkTool { tool: reel.markup.TEXT })
+        send(mut s, .MarkTool { tool: redframe.markup.TEXT })
         let _ = press(mut s, 0.1, 0.8)
         send(mut s, .MarkText { value: "Hi" })
-        send(mut s, .MarkTool { tool: reel.markup.TOOL_SELECT })
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
         assert s.doc.project.marks.len() == 4
         FakeCtrl.advance(2.0)
         let first = press(mut s, 0.105, 0.81)
@@ -1673,22 +1673,22 @@ test "voice isolation: made in the background, used once ready, and switched off
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib/m")
         write("/lib/m/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_mic\":true}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/m")
-        assert s.doc.project.voice_isolation && s.voice == reel.audio.VOICE_TODO
+        assert s.doc.project.voice_isolation && s.voice == redframe.audio.VOICE_TODO
         // The first preview starts it, and plays the microphone as recorded meanwhile.
         s.sync_preview()
-        assert called("voice_isolate /lib/m/voice.m4a") && s.voice == reel.audio.VOICE_BUSY
+        assert called("voice_isolate /lib/m/voice.m4a") && s.voice == redframe.audio.VOICE_BUSY
         assert called("media_voice") && !called("media_voice /lib/m/voice.m4a")
         // Another recording's result changes nothing.
         event(mut s, "voice-ready /lib/other/voice.m4a")
-        assert s.voice == reel.audio.VOICE_BUSY
+        assert s.voice == redframe.audio.VOICE_BUSY
         // An export now waits for the voice, then starts with it.
         send(mut s, .Export)
         assert s.export_after_voice && s.export != .Running
         FakeCtrl.clear_calls()
         event(mut s, "voice-ready /lib/m/voice.m4a")
-        assert s.voice == reel.audio.VOICE_READY && called("media_voice /lib/m/voice.m4a")
+        assert s.voice == redframe.audio.VOICE_READY && called("media_voice /lib/m/voice.m4a")
         assert !s.export_after_voice && s.export == .Running
         s.export = .Idle
         // Off: the recorded microphone again, and undo brings the voice back.
@@ -1704,17 +1704,17 @@ test "voice isolation: made in the background, used once ready, and switched off
         FakeCtrl.clear_calls()
         s.open_doc("/lib/m")
         s.sync_preview()
-        assert s.voice == reel.audio.VOICE_READY && !called("voice_isolate") && called("media_voice /lib/m/voice.m4a")
+        assert s.voice == redframe.audio.VOICE_READY && !called("voice_isolate") && called("media_voice /lib/m/voice.m4a")
     }
 }
 
 test "voice isolation: nothing to do without a microphone; a failure plays the track as recorded" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         s.sync_preview()
-        assert s.voice == reel.audio.VOICE_NONE && !called("voice_isolate")
+        assert s.voice == redframe.audio.VOICE_NONE && !called("voice_isolate")
         mkdir("/lib/m")
         write("/lib/m/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_mic\":true}")
         s.open_doc("/lib/m")
@@ -1722,7 +1722,7 @@ test "voice isolation: nothing to do without a microphone; a failure plays the t
         event(mut s, "voice-failed /lib/m/voice.m4a")
         FakeCtrl.clear_calls()
         s.sync_preview()
-        assert s.voice == reel.audio.VOICE_FAILED && !called("voice_isolate") && !called("media_voice /lib/m/voice.m4a")
+        assert s.voice == redframe.audio.VOICE_FAILED && !called("voice_isolate") && !called("media_voice /lib/m/voice.m4a")
     }
 }
 
@@ -1731,23 +1731,23 @@ test "camera: the switch asks once, the bubble shows on Home and while recording
         mkdir("/lib")
         let s = home_with_sources()
         s.library_root = "/lib"
-        reel.webcam.sync_bubble(mut s, true)
+        redframe.webcam.sync_bubble(mut s, true)
         assert !called("camera_bubble")
         send(mut s, .ToggleCamera)
         assert s.camera && s.camera_ok && called("camera_access 1") && s.cameras.len() == 2
-        reel.webcam.sync_bubble(mut s, true)
+        redframe.webcam.sync_bubble(mut s, true)
         assert called("camera_bubble cam-a 1 0 3")
         // Nothing changed: nothing sent again.
         FakeCtrl.clear_calls()
-        reel.webcam.sync_bubble(mut s, true)
+        redframe.webcam.sync_bubble(mut s, true)
         assert !called("camera_bubble")
         // Another camera from the menu: the bubble follows, and the choice is saved.
         event(mut s, "camera cam-b")
-        reel.webcam.sync_bubble(mut s, true)
-        assert called("camera_bubble cam-b 1 0 3") && reel.settings.load("/lib").camera_id == "cam-b"
+        redframe.webcam.sync_bubble(mut s, true)
+        assert called("camera_bubble cam-b 1 0 3") && redframe.settings.load("/lib").camera_id == "cam-b"
         // Dragged to the top left: saved, and new recordings start there.
         event(mut s, "camera-corner 0")
-        assert s.settings.face_corner == 0 && reel.settings.load("/lib").face_corner == 0
+        assert s.settings.face_corner == 0 && redframe.settings.load("/lib").face_corner == 0
         // Recording sends the camera and keeps the bubble.
         s.countdown = 0
         send(mut s, .Record)
@@ -1755,16 +1755,16 @@ test "camera: the switch asks once, the bubble shows on Home and while recording
         let cfg = ""
         for c in FakeCtrl.calls() { if c.starts_with("record_start {") { cfg = c.clone() } }
         assert cfg.contains("\"camera\":\"cam-b\"")
-        assert reel.webcam.wants_bubble(s, false)
+        assert redframe.webcam.wants_bubble(s, false)
         // Hidden Home and not recording: no bubble.
         s.phase = .Idle
         s.home_hidden = true
         FakeCtrl.clear_calls()
-        reel.webcam.sync_bubble(mut s, true)
+        redframe.webcam.sync_bubble(mut s, true)
         assert called("camera_bubble  0")
         // Off: the recording leaves the camera out.
         send(mut s, .ToggleCamera)
-        assert !s.camera && reel.webcam.record_id(s) == ""
+        assert !s.camera && redframe.webcam.record_id(s) == ""
     }
 }
 
@@ -1778,7 +1778,7 @@ test "camera: denied asks the user to allow it; a new answer of no turns the swi
         s.error = ""
         FakeCtrl.set_camera(0, "[{\"id\":\"x\",\"name\":\"Cam\"}]")
         send(mut s, .ToggleCamera)
-        assert s.camera && !s.camera_ok && !reel.webcam.wants_bubble(s, true)
+        assert s.camera && !s.camera_ok && !redframe.webcam.wants_bubble(s, true)
         event(mut s, "camera-access 0")
         assert !s.camera && s.error.len() > 0
     }
@@ -1788,57 +1788,57 @@ test "a new recording with a camera starts in the live bubble's corner and shape
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib/c")
         write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.settings.face_corner = 0
         s.settings.face_shape = 2
         s.open_doc("/lib/c")
         assert s.doc.project.face.corner == 0 && s.doc.project.face.shape == 2
         // The style carries the camera; the frame spec places it top left.
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
         assert st.face is .Some(_)
         let out: Vec<f64> = []
         s.model.spec(s.doc.project, s.doc.rec, 1.0, mut out, 0)
-        assert out[reel.plan.F_FACE_SHOW] == 1.0 && out[reel.plan.F_FACE_X] < 0.5 && out[reel.plan.F_FACE_Y] < 0.5
+        assert out[redframe.plan.F_FACE_SHOW] == 1.0 && out[redframe.plan.F_FACE_X] < 0.5 && out[redframe.plan.F_FACE_Y] < 0.5
         // Hidden from the look: no camera in the style.
         s.doc.project.face.show = false
-        assert reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080).face is .None
+        assert redframe.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080).face is .None
     }
 }
 
-priv fn face_track(mut s: reel.app.State, kind: u8, t: f64) needs { std.sys.Fs, reel.native.Native } {
-    send(mut s, .Track { track: reel.app.TRACK_FACE, kind, ratio: t / 10.0, width: 1000.0 })
+priv fn face_track(mut s: redframe.app.State, kind: u8, t: f64) needs { std.sys.Fs, redframe.native.Native } {
+    send(mut s, .Track { track: redframe.app.TRACK_FACE, kind, ratio: t / 10.0, width: 1000.0 })
 }
 
 test "camera segments: drag to add one, switch it to full frame, move it, delete it, undo" {
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib/c")
         write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/c")
-        assert s.has_face() && s.timeline_h() > reel.app.TIMELINE_H
-        face_track(mut s, reel.app.DRAG_START, 2.0)
-        face_track(mut s, reel.app.DRAG_MOVE, 4.0)
-        face_track(mut s, reel.app.DRAG_END, 4.0)
+        assert s.has_face() && s.timeline_h() > redframe.app.TIMELINE_H
+        face_track(mut s, redframe.app.DRAG_START, 2.0)
+        face_track(mut s, redframe.app.DRAG_MOVE, 4.0)
+        face_track(mut s, redframe.app.DRAG_END, 4.0)
         let f = s.doc.project.edits.faces
-        assert f.len() == 1 && reel.math.abs(f[0].start - 2.0) < 0.01 && reel.math.abs(f[0].end - 4.0) < 0.01
-        assert s.sel == .Face { i: 0 } && s.tab == reel.app.TAB_FACE && f[0].mode == .Hidden
+        assert f.len() == 1 && redframe.math.abs(f[0].start - 2.0) < 0.01 && redframe.math.abs(f[0].end - 4.0) < 0.01
+        assert s.sel == .Face { i: 0 } && s.tab == redframe.app.TAB_FACE && f[0].mode == .Hidden
         // Hidden in the middle of it.
         let out: Vec<f64> = []
         s.model.spec(s.doc.project, s.doc.rec, 3.0, mut out, 0)
-        assert out[reel.plan.F_FACE_SHOW] < 0.01
+        assert out[redframe.plan.F_FACE_SHOW] < 0.01
         send(mut s, .FaceMode { full: true })
         assert s.doc.project.edits.faces[0].mode == .Full
         s.model.spec(s.doc.project, s.doc.rec, 3.0, mut out, 0)
-        assert out[reel.plan.F_FACE_SHOW] == 1.0 && out[reel.plan.F_FACE_FULL] > 0.99
+        assert out[redframe.plan.F_FACE_SHOW] == 1.0 && out[redframe.plan.F_FACE_FULL] > 0.99
         // Dragging its middle moves it.
-        face_track(mut s, reel.app.DRAG_START, 3.0)
-        face_track(mut s, reel.app.DRAG_MOVE, 5.0)
-        face_track(mut s, reel.app.DRAG_END, 5.0)
-        assert reel.math.abs(s.doc.project.edits.faces[0].start - 4.0) < 0.01
+        face_track(mut s, redframe.app.DRAG_START, 3.0)
+        face_track(mut s, redframe.app.DRAG_MOVE, 5.0)
+        face_track(mut s, redframe.app.DRAG_END, 5.0)
+        assert redframe.math.abs(s.doc.project.edits.faces[0].start - 4.0) < 0.01
         // A second one cannot start inside the first.
-        face_track(mut s, reel.app.DRAG_START, 5.0)
-        face_track(mut s, reel.app.DRAG_MOVE, 8.0)
-        face_track(mut s, reel.app.DRAG_END, 8.0)
+        face_track(mut s, redframe.app.DRAG_START, 5.0)
+        face_track(mut s, redframe.app.DRAG_MOVE, 8.0)
+        face_track(mut s, redframe.app.DRAG_END, 8.0)
         assert s.doc.project.edits.faces.len() == 1
         send(mut s, .DeleteSel)
         assert s.doc.project.edits.faces.len() == 0 && s.sel == .None
@@ -1851,7 +1851,7 @@ test "camera look: changes are undoable and reach the style; a recording without
     provide { std.sys.MemFs, Native.Fake } {
         mkdir("/lib/c")
         write("/lib/c/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"has_camera\":true}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/c")
         send(mut s, .FaceShape { i: 2 })
         send(mut s, .FaceBg { i: 2 })
@@ -1859,15 +1859,15 @@ test "camera look: changes are undoable and reach the style; a recording without
         send(mut s, .FaceSize { v: 0.9 })
         let f = s.doc.project.face
         assert f.shape == 2 && f.bg == 2 && f.corner == 3 && f.size == 0.5
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
-        let fs = st.face ?? reel.face.style(reel.face.Look {})
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, "/lib/c", 1920, 1080)
+        let fs = st.face ?? redframe.face.style(redframe.face.Look {})
         assert fs.shape == 2 && fs.bg == 2
         send(mut s, .Undo)
         assert s.doc.project.face.size != 0.5
-        s.tab = reel.app.TAB_FACE
+        s.tab = redframe.app.TAB_FACE
         make_rec("/lib/plain")
         s.open_doc("/lib/plain")
-        assert !s.has_face() && s.tab == reel.app.TAB_LOOK && s.timeline_h() == reel.app.TIMELINE_H
+        assert !s.has_face() && s.tab == redframe.app.TAB_LOOK && s.timeline_h() == redframe.app.TIMELINE_H
     }
 }
 
@@ -1879,37 +1879,37 @@ priv fn cap_rec(dir: str) needs { std.sys.Fs } {
 test "captions: Make Captions asks once, transcribes, and the words make cues that reach the spec" {
     provide { std.sys.MemFs, Native.Fake } {
         cap_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
-        assert s.captions == reel.captions.TODO
+        assert s.captions == redframe.captions.TODO
         FakeCtrl.set_speech(0, true)
         send(mut s, .MakeCaptions)
         assert s.caption_wait && called("speech_access 1") && !called("transcribe ")
         event(mut s, "speech-access 1")
-        assert s.captions == reel.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json ")
+        assert s.captions == redframe.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json ")
         event(mut s, "captions-progress 0.5")
         assert s.caption_progress == 0.5
         write("/lib/a/captions.json", "{\"version\":1,\"lang\":\"en-US\",\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Hello\"},{\"t\":1.4,\"d\":0.3,\"w\":\"world.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Bye.\"}]}")
         // Another recording's words are not ours.
         event(mut s, "captions-done /lib/b/captions.json")
-        assert s.captions == reel.captions.BUSY
+        assert s.captions == redframe.captions.BUSY
         event(mut s, "captions-done /lib/a/captions.json")
-        assert s.captions == reel.captions.READY && s.model.cues.len() == 2
+        assert s.captions == redframe.captions.READY && s.model.cues.len() == 2
         let out: Vec<f64> = []
         s.model.spec(s.doc.project, s.doc.rec, 1.5, mut out, 0)
-        assert out[reel.plan.F_CAP_CUE] == 0.0 && out[reel.plan.F_CAP_SHOW] == 1.0 && out[reel.plan.F_CAP_WORD] == 1.0
+        assert out[redframe.plan.F_CAP_CUE] == 0.0 && out[redframe.plan.F_CAP_SHOW] == 1.0 && out[redframe.plan.F_CAP_WORD] == 1.0
         s.model.spec(s.doc.project, s.doc.rec, 3.5, mut out, 0)
-        assert out[reel.plan.F_CAP_CUE] == -1.0
+        assert out[redframe.plan.F_CAP_CUE] == -1.0
         // Hidden: no cue in the spec, no captions in the style.
         send(mut s, .CaptionShow { on: false })
         s.model.spec(s.doc.project, s.doc.rec, 1.5, mut out, 0)
-        assert out[reel.plan.F_CAP_CUE] == -1.0
+        assert out[redframe.plan.F_CAP_CUE] == -1.0
         send(mut s, .Undo)
         assert s.doc.project.captions.show
         // Reopened later, the words load from the file.
         send(mut s, .EditorClosed)
         s.open_doc("/lib/a")
-        assert s.captions == reel.captions.READY && s.model.cues.len() == 2
+        assert s.captions == redframe.captions.READY && s.model.cues.len() == 2
     }
 }
 
@@ -1917,10 +1917,10 @@ test "captions: fixing a cue's words, hiding one, undo, and the copied transcrip
     provide { std.sys.MemFs, Native.Fake } {
         cap_rec("/lib/a")
         write("/lib/a/captions.json", "{\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Helo\"},{\"t\":1.4,\"d\":0.3,\"w\":\"wrld.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Bye.\"}]}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         send(mut s, .CaptionPick { start: 1.0 })
-        assert s.cap_text == "Helo wrld." && reel.math.abs(s.t_src - 1.01) < 0.05
+        assert s.cap_text == "Helo wrld." && redframe.math.abs(s.t_src - 1.01) < 0.05
         send(mut s, .CaptionText { value: "Hello world. " })
         assert s.cap_text == "Hello world. " && s.model.cues[0].text() == "Hello world." && s.model.cues[0].fixed
         // Clearing the field to retype keeps the cue.
@@ -1941,30 +1941,30 @@ test "captions: fixing a cue's words, hiding one, undo, and the copied transcrip
 test "captions: denied, a build that cannot ask, a language that cannot start, and cancel" {
     provide { std.sys.MemFs, Native.Fake } {
         cap_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/a")
         FakeCtrl.set_speech(1, true)
         send(mut s, .MakeCaptions)
-        assert s.captions == reel.captions.FAILED && s.caption_note.contains("Speech Recognition")
+        assert s.captions == redframe.captions.FAILED && s.caption_note.contains("Speech Recognition")
         FakeCtrl.set_speech(3, true)
         send(mut s, .MakeCaptions)
         assert s.caption_note.contains("Redframe app")
         FakeCtrl.set_speech(2, false)
         send(mut s, .MakeCaptions)
-        assert s.captions == reel.captions.FAILED && s.caption_note.contains("language")
+        assert s.captions == redframe.captions.FAILED && s.caption_note.contains("language")
         // The language menu lists this Mac's languages; a choice is saved with the project.
         send(mut s, .CaptionLangMenu)
-        assert called("popup_menu") && s.caption_langs.len() == 2 && reel.app.caption_lang(s) == "en-US"
+        assert called("popup_menu") && s.caption_langs.len() == 2 && redframe.app.caption_lang(s) == "en-US"
         event(mut s, "caption-lang de-DE")
         assert s.doc.project.captions.lang == "de-DE"
         FakeCtrl.set_speech(2, true)
         send(mut s, .MakeCaptions)
-        assert s.captions == reel.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json de-DE")
+        assert s.captions == redframe.captions.BUSY && called("transcribe /lib/a/screen.mov /lib/a/captions.json de-DE")
         event(mut s, "captions-failed /lib/a/captions.json\tSpeech recognition stopped.")
-        assert s.captions == reel.captions.FAILED && s.caption_note == "Speech recognition stopped."
+        assert s.captions == redframe.captions.FAILED && s.caption_note == "Speech recognition stopped."
         send(mut s, .MakeCaptions)
         send(mut s, .CancelCaptions)
-        assert called("transcribe_cancel") && s.captions == reel.captions.TODO
+        assert called("transcribe_cancel") && s.captions == redframe.captions.TODO
         // Closing while busy stops it too.
         send(mut s, .MakeCaptions)
         FakeCtrl.clear_calls()
@@ -1977,10 +1977,10 @@ test "captions: an export saves subtitles beside the video, timed for the edit" 
     provide { std.sys.MemFs, Native.Fake } {
         cap_rec("/lib/a")
         write("/lib/a/captions.json", "{\"words\":[{\"t\":1.0,\"d\":0.3,\"w\":\"Kept.\"},{\"t\":5.0,\"d\":0.3,\"w\":\"Cut.\"}]}")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/a")
-        s.doc.project.edits.cuts = [reel.timeline.Span { start: 4.0, end: 6.0 }]
+        s.doc.project.edits.cuts = [redframe.timeline.Span { start: 4.0, end: 6.0 }]
         s.model.update(s.doc.project, s.doc.rec)
         send(mut s, .Export)
         assert s.export == .Running
@@ -2003,7 +2003,7 @@ test "keyboard shortcuts: the setting asks for Input Monitoring, recordings log 
         s.library_root = "/lib"
         FakeCtrl.set_keys(0)
         send(mut s, .SetRecordKeys { on: true })
-        assert s.settings.record_keys && !s.keys_ok && called("keys_access 1") && reel.settings.load("/lib").record_keys
+        assert s.settings.record_keys && !s.keys_ok && called("keys_access 1") && redframe.settings.load("/lib").record_keys
         // Not allowed: the recording does not ask for keys.
         s.countdown = 0
         send(mut s, .Record)
@@ -2021,21 +2021,21 @@ test "keyboard shortcuts: the setting asks for Input Monitoring, recordings log 
         mkdir("/lib/k")
         write("/lib/k/meta.json", "{\"width\":1920,\"height\":1080,\"duration\":10,\"t0\":100}")
         write("/lib/k/events.tsv", "k 101.0\ns 101.0 1 Z\ns 101.4 1 Z\ns 105.0 3 4\n")
-        let e = reel.app.State {}
+        let e = redframe.app.State {}
         e.open_doc("/lib/k")
         assert e.doc.rec.shortcuts.len() == 3 && e.model.key_cues.len() == 2 && e.model.key_cues[0].count == 2
         let out: Vec<f64> = []
         e.model.spec(e.doc.project, e.doc.rec, 1.6, mut out, 0)
-        assert out[reel.plan.F_KEY_CUE] == 0.0 && out[reel.plan.F_KEY_SHOW] == 1.0
+        assert out[redframe.plan.F_KEY_CUE] == 0.0 && out[redframe.plan.F_KEY_SHOW] == 1.0
         e.model.spec(e.doc.project, e.doc.rec, 5.2, mut out, 0)
-        assert out[reel.plan.F_KEY_CUE] == 1.0
-        let st = reel.project.render_style(e.doc.project, e.doc.rec.meta, "/lib/k", 1920, 1080)
-        st.keys = reel.keys.style(e.doc.project.keys, e.model.key_cues, 1920, 1080)
-        let k = st.keys ?? reel.keys.Style { cues: [], size: 0.0, pos: 0, margin: 0.0 }
+        assert out[redframe.plan.F_KEY_CUE] == 1.0
+        let st = redframe.project.render_style(e.doc.project, e.doc.rec.meta, "/lib/k", 1920, 1080)
+        st.keys = redframe.keys.style(e.doc.project.keys, e.model.key_cues, 1920, 1080)
+        let k = st.keys ?? redframe.keys.Style { cues: [], size: 0.0, pos: 0, margin: 0.0 }
         assert k.cues.len() == 2 && k.cues[1].caps.len() == 3 && k.cues[1].caps[0] == "⇧"
         send(mut e, .KeysShow { on: false })
         e.model.spec(e.doc.project, e.doc.rec, 1.6, mut out, 0)
-        assert out[reel.plan.F_KEY_CUE] == -1.0
+        assert out[redframe.plan.F_KEY_CUE] == -1.0
         send(mut e, .Undo)
         assert e.doc.project.keys.show
     }
@@ -2044,15 +2044,15 @@ test "keyboard shortcuts: the setting asks for Input Monitoring, recordings log 
 test "export options: codec and quality set the bitrate, screenshots save as JPEG, and the sheet shows the size" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/a")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.library_root = "/lib"
         s.open_doc("/lib/a")
         // Balanced H.264 by default.
         send(mut s, .Export)
         let o = s.doc.project.output
         assert o.codec == 0 && o.quality == 1
-        let (w, h) = reel.project.canvas_size(s.doc.project.look, s.doc.rec.meta.width, s.doc.rec.meta.height, 1080)
-        let bal = reel.project.video_bitrate(o, w, h, 60)
+        let (w, h) = redframe.project.canvas_size(s.doc.project.look, s.doc.rec.meta.width, s.doc.rec.meta.height, 1080)
+        let bal = redframe.project.video_bitrate(o, w, h, 60)
         assert called("export_format 0 ${std.f64.round(bal).to_u64()}")
         send(mut s, .ExportCancel)
         event(mut s, "export-cancelled")
@@ -2061,7 +2061,7 @@ test "export options: codec and quality set the bitrate, screenshots save as JPE
         send(mut s, .Quality { i: 0 })
         FakeCtrl.clear_calls()
         send(mut s, .Export)
-        let small = reel.project.video_bitrate(s.doc.project.output, w, h, 60)
+        let small = redframe.project.video_bitrate(s.doc.project.output, w, h, 60)
         assert small < bal * 0.5 && called("export_format 2 ${std.f64.round(small).to_u64()}")
         // The sheet shows the file's size.
         mkdir("/lib/Exports")
@@ -2099,23 +2099,23 @@ test "an area recording dims the rest of the screens from the countdown until it
         s.mode = 2
         event(mut s, "area 100 120 300 200")
         assert s.phase == .Countdown
-        reel.app.sync_area_dim(mut s)
+        redframe.app.sync_area_dim(mut s)
         assert called("area_dim 1")
         // Once: the next turn sends nothing new.
         FakeCtrl.clear_calls()
-        reel.app.sync_area_dim(mut s)
+        redframe.app.sync_area_dim(mut s)
         assert !called("area_dim 1") && !called("area_dim 0")
         s.phase = .Recording
-        reel.app.sync_area_dim(mut s)
+        redframe.app.sync_area_dim(mut s)
         assert !called("area_dim 0")
         s.phase = .Saving
-        reel.app.sync_area_dim(mut s)
+        redframe.app.sync_area_dim(mut s)
         assert called("area_dim 0")
         // A display recording never dims.
         FakeCtrl.clear_calls()
         s.mode = 0
         s.phase = .Recording
-        reel.app.sync_area_dim(mut s)
+        redframe.app.sync_area_dim(mut s)
         assert !called("area_dim 1")
     }
 }
@@ -2123,12 +2123,12 @@ test "an area recording dims the rest of the screens from the countdown until it
 test "matched backgrounds come from the picture's colors and keep them in the project" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         assert called("image_palette") && s.pic_colors.len() == 3
         // A video has no picture colors (one frame rarely stands for the whole video).
         make_rec("/lib/v")
-        let sv = reel.app.State {}
+        let sv = redframe.app.State {}
         FakeCtrl.clear_calls()
         sv.open_doc("/lib/v")
         assert sv.has_doc && sv.pic_colors.len() == 0 && !called("image_palette")
@@ -2136,25 +2136,25 @@ test "matched backgrounds come from the picture's colors and keep them in the pr
         let l = s.doc.project.look
         assert l.custom == .Matched && !l.none && l.matched == 0 && l.matched_colors.len() == 4
         // Old projects may use any of the 7 styles; new ones pick from the 4 shown.
-        assert reel.palette.SHOWN.len() == 4
+        assert redframe.palette.SHOWN.len() == 4
         // The picture's blue leads (the white is the biggest share, but has no color).
-        let h = reel.palette.to_hsl(l.matched_colors[1])
-        assert reel.palette.hue_gap(h.h, reel.palette.to_hsl(0x3060C0).h) < 2.0
-        let st = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
-        assert st.bg_kind == reel.project.BG_MESH && st.bg_colors[1] == l.matched_colors[1] && st.tex_light
+        let h = redframe.palette.to_hsl(l.matched_colors[1])
+        assert redframe.palette.hue_gap(h.h, redframe.palette.to_hsl(0x3060C0).h) < 2.0
+        let st = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        assert st.bg_kind == redframe.project.BG_MESH && st.bg_colors[1] == l.matched_colors[1] && st.tex_light
         // The saved colors stay, whatever the picture's colors are later.
         s.pic_colors = []
-        let st2 = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
+        let st2 = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 1000, 800)
         assert st2.bg_colors[1] == l.matched_colors[1]
         // The Light one is a pale solid: a texture on it uses black ink.
         s.open_doc("/lib/s")
         send(mut s, .Matched { i: 6 })
-        send(mut s, .Texture { i: reel.project.TEX_DOTS })
-        let st3 = reel.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 2160, 1080)
-        assert st3.bg_kind == reel.project.BG_SOLID && !st3.tex_light && st3.tex_kind == reel.project.TEX_DOTS
-        assert (st3.tex_size - reel.project.texture_spacing(s.doc.project.look.texture_size)).abs() < 1e-9
+        send(mut s, .Texture { i: redframe.project.TEX_DOTS })
+        let st3 = redframe.project.render_style(s.doc.project, s.doc.rec.meta, s.doc.dir, 2160, 1080)
+        assert st3.bg_kind == redframe.project.BG_SOLID && !st3.tex_light && st3.tex_kind == redframe.project.TEX_DOTS
+        assert (st3.tex_size - redframe.project.texture_spacing(s.doc.project.look.texture_size)).abs() < 1e-9
         send(mut s, .Undo)
-        assert s.doc.project.look.texture == reel.project.TEX_NONE
+        assert s.doc.project.look.texture == redframe.project.TEX_NONE
         // A preset turns it off.
         send(mut s, .Background { i: 3 })
         assert s.doc.project.look.custom == .Off
@@ -2164,42 +2164,42 @@ test "matched backgrounds come from the picture's colors and keep them in the pr
 test "texture strength and size, and the extra presets stay in view for a project that uses one" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")
-        let s = reel.app.State {}
+        let s = redframe.app.State {}
         s.open_doc("/lib/s")
         assert !s.bg_more
-        send(mut s, .Texture { i: reel.project.TEX_GRID })
+        send(mut s, .Texture { i: redframe.project.TEX_GRID })
         send(mut s, .TextureAmount { v: 0.8 })
         send(mut s, .TextureAmount { v: 1.7 })
         send(mut s, .TextureSize { v: -1.0 })
         let l = s.doc.project.look
-        assert l.texture == reel.project.TEX_GRID && l.texture_amount == 1.0 && l.texture_size == 0.0
+        assert l.texture == redframe.project.TEX_GRID && l.texture_amount == 1.0 && l.texture_size == 0.0
         // One undo step for the whole drag of a slider.
         send(mut s, .Undo)
         assert s.doc.project.look.texture_size == 0.35
         send(mut s, .BackgroundMore)
         assert s.bg_more
         make_still("/lib/t")
-        write("/lib/t/project.json", "{\"look\":{\"background\":${reel.project.MORE_BACKGROUNDS[3]},\"none\":false}}")
+        write("/lib/t/project.json", "{\"look\":{\"background\":${redframe.project.MORE_BACKGROUNDS[3]},\"none\":false}}")
         s.bg_more = false
         s.open_doc("/lib/t")
-        assert s.bg_more && s.doc.project.look.background == reel.project.MORE_BACKGROUNDS[3]
+        assert s.bg_more && s.doc.project.look.background == redframe.project.MORE_BACKGROUNDS[3]
     }
 }
 
 test "palette colors: HSL round trips, and a gray picture still gets three accents" {
     for c in [0x3060C0u32, 0xFF9E00u32, 0x2DC653u32, 0x7209B7u32] {
-        let back = reel.palette.from_hsl(reel.palette.to_hsl(c))
+        let back = redframe.palette.from_hsl(redframe.palette.to_hsl(c))
         for sh in [0u64, 8, 16] {
             let d = ((back.to_u64() >> sh) & 255).to_f64() - ((c.to_u64() >> sh) & 255).to_f64()
             assert d.abs() <= 1.0
         }
     }
-    let gray: Vec<reel.palette.Swatch> = [reel.palette.Swatch { color: 0xF2F2F2, share: 0.7 }, reel.palette.Swatch { color: 0x333333, share: 0.3 }]
-    let a = reel.palette.accents(gray)
+    let gray: Vec<redframe.palette.Swatch> = [redframe.palette.Swatch { color: 0xF2F2F2, share: 0.7 }, redframe.palette.Swatch { color: 0x333333, share: 0.3 }]
+    let a = redframe.palette.accents(gray)
     assert a.len() == 3 && a[0].s >= 0.45
-    assert reel.palette.hue_gap(a[0].h, a[1].h) >= 25.0 && reel.palette.hue_gap(a[0].h, a[2].h) >= 25.0
-    for i in 0..reel.palette.COUNT { let _ = reel.palette.background(gray, i) }
-    assert reel.palette.hue_gap(350.0, 10.0) == 20.0 && reel.palette.wrap(-30.0) == 330.0
+    assert redframe.palette.hue_gap(a[0].h, a[1].h) >= 25.0 && redframe.palette.hue_gap(a[0].h, a[2].h) >= 25.0
+    for i in 0..redframe.palette.COUNT { let _ = redframe.palette.background(gray, i) }
+    assert redframe.palette.hue_gap(350.0, 10.0) == 20.0 && redframe.palette.wrap(-30.0) == 330.0
 }
 
 test "in Area mode, Record asks for the area every time, like Screenshot" {
@@ -2223,28 +2223,28 @@ test "in Area mode, Record asks for the area every time, like Screenshot" {
 
 test "a recording's card plays its preview after the pointer rests on it, and stops when it leaves" {
     provide { std.sys.MemFs, Native.Fake } {
-        let s = reel.app.State {}
-        s.library.push(reel.store.Item { dir: "/lib/r", name: "r" })
-        s.library.push(reel.store.Item { dir: "/lib/s", name: "s", still: true })
-        reel.home.reset_thumbs(mut s)
+        let s = redframe.app.State {}
+        s.library.push(redframe.store.Item { dir: "/lib/r", name: "r" })
+        s.library.push(redframe.store.Item { dir: "/lib/s", name: "s", still: true })
+        redframe.home.reset_thumbs(mut s)
         s.thumb_key[0] = "368x224"
         send(mut s, .HoverThumb { i: 0 })
         assert s.hovering() && !s.hover_live
         // Not yet: the pointer only just arrived.
         send(mut s, .HoverTick)
         assert !s.hover_live && !called("hover_open /lib/r/screen.mov 368x224")
-        s.hover_at = s.hover_at - reel.app.HOVER_DELAY
+        s.hover_at = s.hover_at - redframe.app.HOVER_DELAY
         send(mut s, .HoverTick)
-        let (tw, th) = reel.home.thumb_size(s)
+        let (tw, th) = redframe.home.thumb_size(s)
         assert s.hover_live && called("hover_open /lib/r/screen.mov ${std.f32.round(tw * 2.0).to_u64()}x${std.f32.round(th * 2.0).to_u64()}")
         // Leaving stops it, and the card gets its thumbnail back.
-        send(mut s, .HoverThumb { i: reel.app.NO_HOVER })
+        send(mut s, .HoverThumb { i: redframe.app.NO_HOVER })
         assert called("hover_close") && !s.hover_live && s.thumb_key[0] == "" && !s.hovering()
         // A screenshot's card does not play.
         send(mut s, .HoverThumb { i: 1 })
         assert !s.hovering()
         send(mut s, .HoverTick)
-        assert s.hover_item == reel.app.NO_HOVER
+        assert s.hover_item == redframe.app.NO_HOVER
     }
 }
 
@@ -2270,6 +2270,6 @@ test "⌃⌥⇧3 records the display under the pointer and ⌃⌥⇧4 an area; a
         // While the picker is up, the keys do nothing (Esc closes it).
         event(mut s, "rec-area-hotkey")
         assert s.phase == .PickingArea
-        assert reel.app.hotkey_label(7) == "⌃⌥⇧3" && reel.app.hotkey_label(8) == "⌃⌥⇧4"
+        assert redframe.app.hotkey_label(7) == "⌃⌥⇧3" && redframe.app.hotkey_label(8) == "⌃⌥⇧4"
     }
 }

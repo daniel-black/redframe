@@ -1,9 +1,9 @@
 /// The editor's timeline: a ruler, the clip with its trim handles and cuts, the zoom track and
 /// the speed track, all on a source-time axis, with the playhead across them.
 ///
-/// Each track sends every pointer gesture to `reel.app` as a `Track` message (one transparent
+/// Each track sends every pointer gesture to `redframe.app` as a `Track` message (one transparent
 /// hit area per track); the app decides what was hit.
-namespace reel.tracks
+namespace redframe.tracks
 
 pub const RULER_H: f32 = 24.0
 pub const CLIP_H: f32 = 48.0
@@ -14,7 +14,7 @@ pub const GAP: f32 = 6.0
 
 /// Where source time `t` sits on the track, in points. Outside the visible span it is below 0
 /// or beyond the track width.
-priv fn x_of(s: reel.app.State, t: f64) -> f32 {
+priv fn x_of(s: redframe.app.State, t: f64) -> f32 {
     let span = s.tl_span()
     if span <= 0.0 { return 0.0 }
     ((t - s.tl_start) / span * s.track_width().to_f64()).to_f32()
@@ -22,7 +22,7 @@ priv fn x_of(s: reel.app.State, t: f64) -> f32 {
 
 /// A box at `x` with width `w` on a track `h` points tall. The part left of the track is cut
 /// off here; the timeline area clips the right side.
-priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, w: f32, h: f32, style: ui.StyleId, body: |mut ui.View<reel.app.Msg>| -> ()) {
+priv fn place(mut v: ui.View<redframe.app.Msg>, key: str, x: f32, w: f32, h: f32, style: ui.StyleId, body: |mut ui.View<redframe.app.Msg>| -> ()) {
     let a = std.f32.max(x, 0.0)
     let b = x + w
     if b <= a { return }
@@ -35,22 +35,22 @@ priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, w: f32, h: f32, st
     }
 }
 
-priv fn hit(mut v: ui.View<reel.app.Msg>, track: u8) {
+priv fn hit(mut v: ui.View<redframe.app.Msg>, track: u8) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: st })
     v.on_drag { ev =>
         let kind = match ev.kind {
-            .Start => reel.app.DRAG_START
-            .Move => reel.app.DRAG_MOVE
-            .End => reel.app.DRAG_END
-            .Cancel => reel.app.DRAG_CANCEL
+            .Start => redframe.app.DRAG_START
+            .Move => redframe.app.DRAG_MOVE
+            .End => redframe.app.DRAG_END
+            .Cancel => redframe.app.DRAG_CANCEL
         }
         .Some(.Track { track, kind, ratio: ev.ratio_x().to_f64(), width: ev.rect.w.to_f64() })
     }
 }
 
 /// Seconds between ruler labels so they sit at least 70 points apart.
-priv fn tick_step(s: reel.app.State) -> f64 {
+priv fn tick_step(s: redframe.app.State) -> f64 {
     let d = s.tl_span()
     let w = s.track_width().to_f64()
     let steps: Vec<f64> = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0]
@@ -60,16 +60,16 @@ priv fn tick_step(s: reel.app.State) -> f64 {
     1200.0
 }
 
-priv fn ruler(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn ruler(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let bg = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.stack("ruler", ui.Box { w: .Fill, h: .Fixed(RULER_H), style: bg }) { mut v =>
         let step = tick_step(s)
         let d = s.duration()
-        let tick = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
-        let minor = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
-        let lab = v.style(ui.Style { font: reel.theme.digits(10.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+        let tick = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
+        let minor = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
+        let lab = v.style(ui.Style { font: redframe.theme.digits(10.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
         let first = std.f64.floor(s.tl_start / step).to_u64()
-        let last = if d > 0.0 { std.f64.floor(reel.math.min(s.tl_start + s.tl_span(), d) / step).to_u64() } else { 0 }
+        let last = if d > 0.0 { std.f64.floor(redframe.math.min(s.tl_start + s.tl_span(), d) / step).to_u64() } else { 0 }
         let pass = v.style(ui.Style { blocks_input: false })
         for i in first..last + 1 {
             let t = i.to_f64() * step
@@ -78,7 +78,7 @@ priv fn ruler(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             v.row("t$i", ui.Box { w: .Fill, h: .Fill, style: pass, align: .End }) { mut v =>
                 v.spacer("x", .Fixed(x + 0.01), .Fixed(1.0))
                 v.col("c", ui.Box { w: .Hug, h: .Fill, gap: 2.0 }) { mut v =>
-                    v.text("l", reel.theme.clock(t, step < 1.0), lab)
+                    v.text("l", redframe.theme.clock(t, step < 1.0), lab)
                     v.spacer("f", .Fixed(1.0), .Fill)
                     v.rect("m", ui.Box { w: .Fixed(1.0), h: .Fixed(6.0), style: tick })
                 }
@@ -92,32 +92,32 @@ priv fn ruler(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 }
             }
         }
-        hit(mut v, reel.app.TRACK_RULER)
+        hit(mut v, redframe.app.TRACK_RULER)
     }
 }
 
-priv fn label(mut v: ui.View<reel.app.Msg>, key: str, text: str, style: ui.StyleId) {
+priv fn label(mut v: ui.View<redframe.app.Msg>, key: str, text: str, style: ui.StyleId) {
     v.text(key, text, style)
 }
 
-priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn clip(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
     let d = s.duration()
     let ts = p.edits.trim_start
     let te = p.trim_end(d)
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
     v.stack("clip", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: lane }) { mut v =>
         let body = v.style(ui.Style {
             radius: 8.0, border_w: 1.0
-            gradient: .Some(ui.Gradient { from: reel.theme.c(0x3A6AE0), to: reel.theme.c(0x2A52B8), vertical: true })
-            bg: .Some(reel.theme.c(reel.theme.CLIP)), border: .Some(reel.theme.c(reel.theme.CLIP_EDGE))
+            gradient: .Some(ui.Gradient { from: redframe.theme.c(0x3A6AE0), to: redframe.theme.c(0x2A52B8), vertical: true })
+            bg: .Some(redframe.theme.c(redframe.theme.CLIP)), border: .Some(redframe.theme.c(redframe.theme.CLIP_EDGE))
         })
         let x0 = x_of(s, ts)
         let x1 = x_of(s, te)
-        let lab = v.style(ui.Style { font: reel.theme.digits(11.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.85)) })
+        let lab = v.style(ui.Style { font: redframe.theme.digits(11.0), color: .Some(redframe.theme.ca(0xFFFFFF, 0.85)) })
         place(mut v, "body", x0, x1 - x0, CLIP_H, body) { mut v =>
             v.spacer("l", .Fixed(8.0), .Fixed(1.0))
-            label(mut v, "t", reel.theme.clock(s.out_duration(), true), lab)
+            label(mut v, "t", redframe.theme.clock(s.out_duration(), true), lab)
         }
         wave(s, mut v, ts, te)
         // Cut stretches: dark red, struck through.
@@ -126,8 +126,8 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             let on = s.sel == .Cut { i }
             let st = v.style(ui.Style {
                 radius: 6.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(reel.theme.ca(reel.theme.CUT, 0.94)), border: .Some(reel.theme.c(if on { 0xFFFFFF } else { reel.theme.CUT_EDGE }))
-                color: .Some(reel.theme.c(reel.theme.CUT_EDGE))
+                bg: .Some(redframe.theme.ca(redframe.theme.CUT, 0.94)), border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { redframe.theme.CUT_EDGE }))
+                color: .Some(redframe.theme.c(redframe.theme.CUT_EDGE))
             })
             let a = x_of(s, c.start)
             let b = x_of(s, c.end)
@@ -140,15 +140,15 @@ priv fn clip(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
         }
         // Trimmed-off ends.
-        let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 8.0 })
+        let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)), radius: 8.0 })
         if x0 > 0.5 { place(mut v, "trim0", 0.0, x0, CLIP_H, dim) { mut _v => {} } }
         let w = s.track_width()
         if x1 < w - 0.5 { place(mut v, "trim1", x1, w - x1, CLIP_H, dim) { mut _v => {} } }
         // Trim handles.
-        let handle = v.style(ui.Style { bg: .Some(reel.theme.c(0xF2F2F5)), radius: 4.0, color: .Some(reel.theme.c(0x2A52B8)) })
+        let handle = v.style(ui.Style { bg: .Some(redframe.theme.c(0xF2F2F5)), radius: 4.0, color: .Some(redframe.theme.c(0x2A52B8)) })
         place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut _v => {} }
         place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut _v => {} }
-        hit(mut v, reel.app.TRACK_CLIP)
+        hit(mut v, redframe.app.TRACK_CLIP)
     }
 }
 
@@ -165,22 +165,22 @@ pub struct WaveView {
 
 /// The timeline axis is source time, so the peaks map straight to `x_of`: cuts and speed-ups
 /// draw on top of the waveform as they do on the clip.
-pub fn wave_view(s: reel.app.State, ts: f64, te: f64) -> Option<WaveView> {
+pub fn wave_view(s: redframe.app.State, ts: f64, te: f64) -> Option<WaveView> {
     if s.wave.peaks.len() == 0 || s.wave.dir != s.doc.dir { return .None }
-    let t0 = reel.math.max(ts, s.tl_start)
-    let t1 = reel.math.min(te, s.tl_start + s.tl_span())
+    let t0 = redframe.math.max(ts, s.tl_start)
+    let t1 = redframe.math.min(te, s.tl_start + s.tl_span())
     if t1 <= t0 { return .None }
     let x0 = std.f32.max(x_of(s, t0), 0.0)
     let x1 = std.f32.min(x_of(s, t1), s.track_width())
     let w = x1 - x0
     if w < 2.0 { return .None }
     // About one bucket every 3 points, at most one canvas full.
-    let n = std.num.min<u64>(std.num.max<u64>(std.f32.floor(w / 3.0).to_u64(), 1), reel.audio.MAX_BUCKETS)
-    .Some(WaveView { t0, t1, x: x0, w, peaks: reel.audio.rebucket(s.wave.peaks.view_of(), s.wave.rate, t0, t1, n) })
+    let n = std.num.min<u64>(std.num.max<u64>(std.f32.floor(w / 3.0).to_u64(), 1), redframe.audio.MAX_BUCKETS)
+    .Some(WaveView { t0, t1, x: x0, w, peaks: redframe.audio.rebucket(s.wave.peaks.view_of(), s.wave.rate, t0, t1, n) })
 }
 
 /// The recording's audio inside the clip body: faded, mirrored bars, so pauses show as gaps.
-priv fn wave(s: reel.app.State, mut v: ui.View<reel.app.Msg>, ts: f64, te: f64) {
+priv fn wave(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, ts: f64, te: f64) {
     let .Some(wv) = wave_view(s, ts, te) else { return }
     let pass = v.style(ui.Style { blocks_input: false })
     v.row("wave", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: pass }) { mut v =>
@@ -191,7 +191,7 @@ priv fn wave(s: reel.app.State, mut v: ui.View<reel.app.Msg>, ts: f64, te: f64) 
             let bw = w / n.to_f32()
             let mid = CLIP_H * 0.5
             let half = CLIP_H * 0.5 - 7.0
-            let st = ui.canvas.StrokeStyle { width: std.f32.max(bw * 0.62, 1.0), ink: reel.theme.ca(0xFFFFFF, 0.30) }
+            let st = ui.canvas.StrokeStyle { width: std.f32.max(bw * 0.62, 1.0), ink: redframe.theme.ca(0xFFFFFF, 0.30) }
             for k in 0..n {
                 let p = wv.peaks[k]
                 if p < 0.02 { continue }
@@ -203,74 +203,74 @@ priv fn wave(s: reel.app.State, mut v: ui.View<reel.app.Msg>, ts: f64, te: f64) 
     }
 }
 
-priv fn zooms(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn zooms(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
     v.stack("zoom", ui.Box { w: .Fill, h: .Fixed(ZOOM_H), style: lane }) { mut v =>
         for i in 0..p.edits.zooms.len() {
             let z = p.edits.zooms[i]
             let on = s.sel == .Zoom { i }
             let st = v.style(ui.Style {
                 radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(reel.theme.c(if on { reel.theme.ZOOM_SEL } else { reel.theme.ZOOM }))
-                border: .Some(reel.theme.c(if on { 0xFFFFFF } else { 0x7A66E0 }))
-                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+                bg: .Some(redframe.theme.c(if on { redframe.theme.ZOOM_SEL } else { redframe.theme.ZOOM }))
+                border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { 0x7A66E0 }))
+                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
             })
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
             place(mut v, "z$i", a, b - a, ZOOM_H, st) { mut v =>
                 if b - a > 30.0 { v.system_symbol("i", if z.focus is .Cursor { "cursorarrow.motionlines" } else { "scope" }, 14.0, 11.0, 1, .StyleInk) }
-                if b - a > 64.0 { v.text("t", reel.theme.factor(z.scale), st) }
+                if b - a > 64.0 { v.text("t", redframe.theme.factor(z.scale), st) }
                 if !z.manual && b - a > 110.0 {
-                    let auto = v.style(ui.Style { font: reel.theme.font(10.0), color: .Some(reel.theme.ca(0xFFFFFF, 0.6)) })
+                    let auto = v.style(ui.Style { font: redframe.theme.font(10.0), color: .Some(redframe.theme.ca(0xFFFFFF, 0.6)) })
                     v.text("a", "auto", auto)
                 }
             }
         }
         if p.edits.zooms.len() == 0 {
-            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
             v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
                 v.text("t", "Drag here to add a zoom", hint)
             }
         }
-        hit(mut v, reel.app.TRACK_ZOOM)
+        hit(mut v, redframe.app.TRACK_ZOOM)
     }
 }
 
-priv fn speeds(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn speeds(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
     v.stack("speed", ui.Box { w: .Fill, h: .Fixed(SPEED_H), style: lane }) { mut v =>
         for i in 0..p.edits.speeds.len() {
             let z = p.edits.speeds[i]
             let on = s.sel == .Speed { i }
             let st = v.style(ui.Style {
                 radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(reel.theme.c(if on { reel.theme.SPEED_SEL } else { reel.theme.SPEED }))
-                border: .Some(reel.theme.c(if on { 0xFFFFFF } else { 0xD98A35 }))
-                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+                bg: .Some(redframe.theme.c(if on { redframe.theme.SPEED_SEL } else { redframe.theme.SPEED }))
+                border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { 0xD98A35 }))
+                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
             })
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
             place(mut v, "s$i", a, b - a, SPEED_H, st) { mut v =>
                 if b - a > 30.0 { v.system_symbol("i", "forward.fill", 14.0, 10.0, 1, .StyleInk) }
-                if b - a > 56.0 { v.text("t", reel.theme.factor(z.speed), st) }
+                if b - a > 56.0 { v.text("t", redframe.theme.factor(z.speed), st) }
             }
         }
         if p.edits.speeds.len() == 0 {
-            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
             v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
                 v.text("t", "Drag here to speed up a stretch", hint)
             }
         }
-        hit(mut v, reel.app.TRACK_SPEED)
+        hit(mut v, redframe.app.TRACK_SPEED)
     }
 }
 
 /// The facecam's layout segments: stretches where the camera hides or fills the frame.
-priv fn faces(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn faces(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(reel.theme.c(0x161112)), radius: 8.0 })
+    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
     v.stack("face", ui.Box { w: .Fill, h: .Fixed(FACE_H), style: lane }) { mut v =>
         for i in 0..p.edits.faces.len() {
             let z = p.edits.faces[i]
@@ -280,8 +280,8 @@ priv fn faces(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             let edge: u32 = if full { 0x4FC3A1 } else { 0x6E6168 }
             let st = v.style(ui.Style {
                 radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(reel.theme.c(fill)), border: .Some(reel.theme.c(if on { 0xFFFFFF } else { edge }))
-                color: .Some(reel.theme.c(0xFFFFFF)), font: reel.theme.medium(11.0)
+                bg: .Some(redframe.theme.c(fill)), border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { edge }))
+                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
             })
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
@@ -291,27 +291,27 @@ priv fn faces(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
         }
         if p.edits.faces.len() == 0 {
-            let hint = v.style(ui.Style { font: reel.theme.font(11.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), blocks_input: false })
+            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
             v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
                 v.text("t", "Drag here to hide the camera or fill the frame with it", hint)
             }
         }
-        hit(mut v, reel.app.TRACK_FACE)
+        hit(mut v, redframe.app.TRACK_FACE)
     }
 }
 
-priv fn row_label(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, text: str, h: f32) {
-    let st = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)), font: reel.theme.medium(11.0) })
+priv fn row_label(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, text: str, h: f32) {
+    let st = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)), font: redframe.theme.medium(11.0) })
     v.row(key, ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: 6.0, style: st }) { mut v =>
         v.system_symbol("i", symbol, 16.0, 12.0, 1, .StyleInk)
         v.text("t", text, st)
     }
 }
 
-pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
-    v.row("timeline", ui.Box { w: .Fill, h: .Fixed(s.timeline_h()), style: panel, gap: 8.0, pad: ui.Insets { left: reel.app.PAD, top: 6.0, right: reel.app.PAD, bottom: 10.0 } }) { mut v =>
-        v.col("labels", ui.Box { w: .Fixed(reel.app.LABEL_W), h: .Fill, gap: GAP }) { mut v =>
+pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let panel = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)) })
+    v.row("timeline", ui.Box { w: .Fill, h: .Fixed(s.timeline_h()), style: panel, gap: 8.0, pad: ui.Insets { left: redframe.app.PAD, top: 6.0, right: redframe.app.PAD, bottom: 10.0 } }) { mut v =>
+        v.col("labels", ui.Box { w: .Fixed(redframe.app.LABEL_W), h: .Fill, gap: GAP }) { mut v =>
             v.spacer("r", .Fixed(1.0), .Fixed(RULER_H))
             row_label(mut v, "c", "film", "Clip", CLIP_H)
             row_label(mut v, "z", "plus.magnifyingglass", "Zoom", ZOOM_H)
@@ -331,8 +331,8 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             let x = x_of(s, s.t_src)
             if x < -1.0 || x > s.track_width() + 1.0 { return }
             let pass = v.style(ui.Style { blocks_input: false })
-            let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PLAYHEAD)), blocks_input: false })
-            let knob = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PLAYHEAD)), radius: 3.0, blocks_input: false })
+            let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PLAYHEAD)), blocks_input: false })
+            let knob = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PLAYHEAD)), radius: 3.0, blocks_input: false })
             v.row("ph", ui.Box { w: .Fill, h: .Fill, style: pass }) { mut v =>
                 v.spacer("x", .Fixed(if x > 5.0 { x - 5.0 } else { 0.0 } + 0.01), .Fixed(1.0))
                 v.col("c", ui.Box { w: .Fixed(11.0), h: .Fill, align: .Center, style: pass }) { mut v =>

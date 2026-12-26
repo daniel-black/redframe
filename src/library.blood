@@ -2,7 +2,7 @@
 ///
 /// Everything here is pure except `local_now`: the caller passes the current local date, so
 /// the tests can fix it.
-namespace reel.library
+namespace redframe.library
 
 /// Sort orders for the library (`Settings.library_sort`).
 pub const SORT_NEWEST: u64 = 0
@@ -132,12 +132,12 @@ pub fn lower(text: str) -> str {
 }
 
 /// The name a card shows: the custom title, else the source name, else the kind.
-pub fn label(it: reel.store.Item) -> str {
+pub fn label(it: redframe.store.Item) -> str {
     if it.title.len() > 0 { return it.title.clone() }
     if it.source.len() > 0 {
         // "App — Window title": the card shows the app's icon, so the title is the window's.
         let k = it.source.find(" — ") ?? it.source.len()
-        if reel.sources.item_key(it).len() > 0 && k < it.source.len() {
+        if redframe.sources.item_key(it).len() > 0 && k < it.source.len() {
             let rest = it.source[k + " — ".len()..].trim()
             if rest.len() > 0 { return rest.clone() }
         }
@@ -148,7 +148,7 @@ pub fn label(it: reel.store.Item) -> str {
 
 /// True when the custom title or the source name holds `query` (case-insensitive). An empty
 /// query matches everything.
-pub fn matches(it: reel.store.Item, query: str) -> bool {
+pub fn matches(it: redframe.store.Item, query: str) -> bool {
     let q = lower(query.trim())
     if q.len() == 0 { return true }
     lower(it.title).contains(q) || lower(it.source).contains(q) || lower(label(it)).contains(q)
@@ -156,7 +156,7 @@ pub fn matches(it: reel.store.Item, query: str) -> bool {
 
 /// The indexes of the items of one kind that match `query`, in `sort` order. `items` comes
 /// newest first.
-pub fn order(items: [reel.store.Item], still: bool, query: str, sort: u64) -> Vec<u64> {
+pub fn order(items: [redframe.store.Item], still: bool, query: str, sort: u64) -> Vec<u64> {
     order_kind(items, if still { KIND_SHOTS } else { KIND_RECS }, query, sort)
 }
 
@@ -167,7 +167,7 @@ pub const KIND_SHOTS: u64 = 2
 pub const KIND_LABELS: [str; 3] = ["All", "Recordings", "Screenshots"]
 
 /// The indexes of the items of `kind` (`KIND_*`) that match `query`, in `sort` order.
-pub fn order_kind(items: [reel.store.Item], kind: u64, query: str, sort: u64) -> Vec<u64> {
+pub fn order_kind(items: [redframe.store.Item], kind: u64, query: str, sort: u64) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..items.len() {
         let fits = kind == KIND_ALL || items[i].still == (kind == KIND_SHOTS)
@@ -239,8 +239,8 @@ test "day groups follow the week" {
     assert day_label(DAY_THIS_WEEK) == "Earlier this week"
 }
 
-priv fn item(name: str, source: str, title: str, still: bool) -> reel.store.Item {
-    reel.store.Item { dir: "/lib/$name", name: name.clone(), source: source.clone(), title: title.clone(), still }
+priv fn item(name: str, source: str, title: str, still: bool) -> redframe.store.Item {
+    redframe.store.Item { dir: "/lib/$name", name: name.clone(), source: source.clone(), title: title.clone(), still }
 }
 
 test "search matches the source and the custom title, in any case" {
@@ -253,7 +253,7 @@ test "search matches the source and the custom title, in any case" {
 }
 
 test "sort orders and filters" {
-    let items: Vec<reel.store.Item> = [
+    let items: Vec<redframe.store.Item> = [
         item("3", "zeta", "", false)
         item("2", "Alpha", "", false)
         item("1", "beta", "", true)
@@ -268,18 +268,18 @@ test "sort orders and filters" {
 }
 
 test "a title leaves out the app when the card shows its icon" {
-    let win = reel.store.Item { dir: "/a", name: "a", mode: "window", source: "OpenCode — Fix the picker", bundle: "ai.opencode" }
+    let win = redframe.store.Item { dir: "/a", name: "a", mode: "window", source: "OpenCode — Fix the picker", bundle: "ai.opencode" }
     assert label(win) == "Fix the picker"
     // Without a known app, the name stays whole.
-    let disp = reel.store.Item { dir: "/b", name: "b", mode: "display", source: "Built-in — Retina" }
+    let disp = redframe.store.Item { dir: "/b", name: "b", mode: "display", source: "Built-in — Retina" }
     assert label(disp) == "Built-in — Retina"
     // An area named after the app under it gets the icon too.
-    let area = reel.store.Item { dir: "/c", name: "c", mode: "area", source: "Finder — Exports", bundle: "com.apple.finder", still: true }
-    assert label(area) == "Exports" && reel.sources.item_key(area) == "b:com.apple.finder"
+    let area = redframe.store.Item { dir: "/c", name: "c", mode: "area", source: "Finder — Exports", bundle: "com.apple.finder", still: true }
+    assert label(area) == "Exports" && redframe.sources.item_key(area) == "b:com.apple.finder"
     // An app with no window title keeps its name; a custom title always wins.
-    let bare = reel.store.Item { dir: "/d", name: "d", mode: "window", source: "Finder", bundle: "com.apple.finder" }
+    let bare = redframe.store.Item { dir: "/d", name: "d", mode: "window", source: "Finder", bundle: "com.apple.finder" }
     assert label(bare) == "Finder"
-    let named = reel.store.Item { dir: "/e", name: "e", mode: "window", source: "Safari — Home", bundle: "com.apple.Safari", title: "Launch" }
+    let named = redframe.store.Item { dir: "/e", name: "e", mode: "window", source: "Safari — Home", bundle: "com.apple.Safari", title: "Launch" }
     assert label(named) == "Launch"
     // Search still finds the app's name.
     assert matches(win, "opencode")

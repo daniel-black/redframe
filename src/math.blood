@@ -1,5 +1,5 @@
 /// Small numeric helpers shared by the timeline, cursor and camera code.
-namespace reel.math
+namespace redframe.math
 
 /// `x` limited to `[lo, hi]`.
 pub fn clamp(x: f64, lo: f64, hi: f64) -> f64 {

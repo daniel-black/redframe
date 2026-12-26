@@ -1,8 +1,8 @@
 /// Headless click tests: the home window's controls must take a press-and-release anywhere on
 /// them, also when the view redraws between the press and the release.
-namespace reel.click_tests
+namespace redframe.click_tests
 
-priv fn home_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn home_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .SetMode { i } => s.mode = i
         .ToggleMic => s.mic = !s.mic
@@ -13,9 +13,9 @@ priv fn home_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<r
     c
 }
 
-priv fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.home.draw(s, mut v) }
+priv fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.home.draw(s, mut v) }
 
-priv fn rect_of(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> ui.Rect {
+priv fn rect_of(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> ui.Rect {
     let .Some(ix) = w.slab.shown.find(id) else {
         assert false
         return ui.Rect.zero()
@@ -23,7 +23,7 @@ priv fn rect_of(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> ui.Rect {
     w.slab.shown.presented[ix]
 }
 
-priv fn click(mut w: ui.Scene<reel.app.Msg>, mut s: reel.app.State, mut sh: ui.FakeShell, x: f32, y: f32) {
+priv fn click(mut w: ui.Scene<redframe.app.Msg>, mut s: redframe.app.State, mut sh: ui.FakeShell, x: f32, y: f32) {
     w.input_with(mut s, ui.Input.Move { x, y }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut s, ui.Input.Down { x, y }, draw, home_on)
@@ -35,8 +35,8 @@ priv fn click(mut w: ui.Scene<reel.app.Msg>, mut s: reel.app.State, mut sh: ui.F
 priv fn mode_id(i: u64) -> ui.Id { ui.key("root").child("side").child("modes").child("m$i") }
 
 test "mode cards switch on a click at the center and on the icon" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -52,8 +52,8 @@ test "mode cards switch on a click at the center and on the icon" {
 }
 
 test "a redraw between press and release keeps the click" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -65,7 +65,7 @@ test "a redraw between press and release keeps the click" {
     w.input_with(mut s, ui.Input.Down { x, y }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // A native event lands mid-click: new sources arrive and the view rebuilds.
-    s.sources.displays.push(reel.store.Display { id: 9, name: "Second" })
+    s.sources.displays.push(redframe.store.Display { id: 9, name: "Second" })
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut s, ui.Input.Up { x, y }, draw, home_on)
@@ -74,8 +74,8 @@ test "a redraw between press and release keeps the click" {
 }
 
 test "a quick click (press and release in one turn) between cards" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -95,21 +95,21 @@ test "a quick click (press and release in one turn) between cards" {
 
 
 test "export names are cleaned" {
-    assert reel.app.clean_file_name("  Demo take 2  ") == "Demo take 2"
-    assert reel.app.clean_file_name("demo.mp4") == "demo"
-    assert reel.app.clean_file_name("a/b:c") == "a-b-c"
-    assert reel.app.clean_file_name("..hidden") == "hidden"
-    assert reel.app.clean_file_name("   ") == ""
-    assert reel.app.clean_file_name(".gif") == ""
+    assert redframe.app.clean_file_name("  Demo take 2  ") == "Demo take 2"
+    assert redframe.app.clean_file_name("demo.mp4") == "demo"
+    assert redframe.app.clean_file_name("a/b:c") == "a-b-c"
+    assert redframe.app.clean_file_name("..hidden") == "hidden"
+    assert redframe.app.clean_file_name("   ") == ""
+    assert redframe.app.clean_file_name(".gif") == ""
 }
 
-priv fn draw_editor(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.editor.draw(s, mut v) }
+priv fn draw_editor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.editor.draw(s, mut v) }
 
 test "export finished: title and file name share a left edge, right of the icon" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.export = .Done
     s.export_path = "/x/Exports/My demo.gif"
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let h = ui.key("root").child("sheet").child("card").child("h")
@@ -132,10 +132,10 @@ test "export finished: title and file name share a left edge, right of the icon"
 }
 
 test "export tab shows the file name field" {
-    let s = reel.app.State {}
-    s.tab = reel.app.TAB_EXPORT
+    let s = redframe.app.State {}
+    s.tab = redframe.app.TAB_EXPORT
     s.export_name = "Launch demo"
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
@@ -143,13 +143,13 @@ test "export tab shows the file name field" {
     assert f.w > 200.0 && f.h >= 26.0 && f.h <= 34.0
 }
 
-priv fn has(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> bool { w.slab.shown.find(id) is .Some(_) }
+priv fn has(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> bool { w.slab.shown.find(id) is .Some(_) }
 
 test "no background hides the frame and canvas settings" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.tab = 0
     let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert has(w, body.child("bg").child("sw").child("none"))
@@ -160,7 +160,7 @@ test "no background hides the frame and canvas settings" {
     assert !has(w, body.child("frame")) && !has(w, body.child("aspect"))
 }
 
-priv fn editor_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn editor_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .ExportName { value } => s.export_name = value
         .CaptionText { value } => s.cap_text = value
@@ -172,20 +172,20 @@ priv fn editor_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
 }
 
 test "Backspace and Space edit the file name instead of running editor shortcuts" {
-    let s = reel.app.State {}
-    s.tab = reel.app.TAB_EXPORT
+    let s = redframe.app.State {}
+    s.tab = redframe.app.TAB_EXPORT
     s.export_name = "abc"
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let id = reel.app.editor_field_ids()[0]
+    let id = redframe.app.editor_field_ids()[0]
     let r = rect_of(w, id)
     let x = r.x + r.w - 8.0
     let y = r.y + r.h * 0.5
     w.input_with(mut s, ui.Input.Down { x, y }, draw_editor, editor_on)
     w.input_with(mut s, ui.Input.Up { x, y }, draw_editor, editor_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    assert reel.app.is_editor_field(w.focused())
+    assert redframe.app.is_editor_field(w.focused())
     // What the main loop does after a turn.
     s.typing = true
     w.invalidate()
@@ -200,7 +200,7 @@ test "Backspace and Space edit the file name instead of running editor shortcuts
     let _ = dbg("name '${s.export_name}'")
 }
 
-priv fn shown_tips(w: ui.Scene<reel.app.Msg>, tips: [reel.tips.Tip]) -> u64 {
+priv fn shown_tips(w: ui.Scene<redframe.app.Msg>, tips: [redframe.tips.Tip]) -> u64 {
     let n: u64 = 0
     for t in tips { if has(w, t.id) { n += 1 } }
     n
@@ -214,37 +214,37 @@ priv fn tip_lines(spec: str) -> u64 {
 
 test "every tooltip points at a button on screen" {
     // Home, with an error banner and two library items.
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.error = "Something went wrong"
-    s.library.push(reel.store.Item { dir: "/a", name: "a" })
-    s.library.push(reel.store.Item { dir: "/b", name: "b" })
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.home.W, reel.home.H)
+    s.library.push(redframe.store.Item { dir: "/a", name: "a" })
+    s.library.push(redframe.store.Item { dir: "/b", name: "b" })
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let tips = reel.tips.home(s)
-    assert tip_lines(reel.tips.spec(w, tips)) == shown_tips(w, tips)
+    let tips = redframe.tips.home(s)
+    assert tip_lines(redframe.tips.spec(w, tips)) == shown_tips(w, tips)
     // Card buttons stay hidden until the pointer is over the card; then they get tips too.
     let before = shown_tips(w, tips)
-    let card = rect_of(w, reel.home.card_id(s, 0))
+    let card = rect_of(w, redframe.home.card_id(s, 0))
     w.input_with(mut s, ui.Input.Move { x: card.x + 20.0, y: card.y + 20.0 }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert shown_tips(w, tips) == before + 3
-    assert tip_lines(reel.tips.spec(w, tips)) == shown_tips(w, tips)
+    assert tip_lines(redframe.tips.spec(w, tips)) == shown_tips(w, tips)
     // Editor, with a zoom selected.
-    let e = reel.app.State {}
-    e.doc.project.edits.zooms.push(reel.camera.Zoom { start: 0.0, end: 1.0 })
+    let e = redframe.app.State {}
+    e.doc.project.edits.zooms.push(redframe.camera.Zoom { start: 0.0, end: 1.0 })
     e.sel = .Zoom { i: 0 }
-    let we = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let we = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let _ = we.step_with(e, mut sh, ui.OutlineText {}, draw_editor)
-    let etips = reel.tips.editor(e)
-    let spec = reel.tips.spec(we, etips)
+    let etips = redframe.tips.editor(e)
+    let spec = redframe.tips.spec(we, etips)
     let _ = dbg(spec.clone())
     assert tip_lines(spec) == etips.len()
 }
 
-priv fn still_state() -> reel.app.State {
-    let s = reel.app.State {}
+priv fn still_state() -> redframe.app.State {
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.rec.meta.kind = "still"
     s.doc.rec.meta.width = 2940
@@ -255,7 +255,7 @@ priv fn still_state() -> reel.app.State {
 
 test "the still editor has no timeline and only the Look and Export tabs" {
     let s = still_state()
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let main = ui.key("root").child("main")
@@ -266,7 +266,7 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     assert has(w, main.child("bar").child("back")) && has(w, main.child("bar").child("trash"))
     assert !has(w, main.child("bar").child("home")) && !has(w, main.child("bar").child("ocr"))
     // The still toolbar fits at the smallest editor width.
-    let w2 = ui.Scene.open<reel.app.Msg>(2048u64, 1040.0, 700.0)
+    let w2 = ui.Scene.open<redframe.app.Msg>(2048u64, 1040.0, 700.0)
     let s2 = still_state()
     s2.ed_w = 1040.0
     let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_editor)
@@ -280,7 +280,7 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     // The preview takes the room the timeline left.
     let (_, rh) = s.preview_room()
     assert rh > 600.0
-    s.tab = reel.app.TAB_EXPORT
+    s.tab = redframe.app.TAB_EXPORT
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let body = main.child("mid").child("inspector").child("body")
@@ -289,8 +289,8 @@ test "the still editor has no timeline and only the Look and Export tabs" {
 }
 
 test "the video editor offers Save Frame" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let bar = ui.key("root").child("main").child("bar")
@@ -302,9 +302,9 @@ test "the video editor offers Save Frame" {
     assert e.x + e.w <= 1200.0
 }
 
-priv fn draw_shot(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.hud.draw_shot(s, mut v) }
+priv fn draw_shot(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.hud.draw_shot(s, mut v) }
 
-priv fn shot_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn shot_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .ShotCopy => s.notice = "copy"
         .ShotEdit => s.notice = "edit"
@@ -316,15 +316,15 @@ priv fn shot_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<r
 }
 
 test "the quick-actions panel fits and its buttons take clicks" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.shot_dir = "/x/shot"
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.SHOT_W, reel.hud.SHOT_H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.hud.SHOT_W, redframe.hud.SHOT_H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
     let b = ui.key("shot").child("b")
     for k in ["copy", "edit", "pin", "rv", "tr", "x"] {
         let r = rect_of(w, b.child(k))
-        assert r.x >= 0.0 && r.x + r.w <= reel.hud.SHOT_W && r.y + r.h <= reel.hud.SHOT_H
+        assert r.x >= 0.0 && r.x + r.w <= redframe.hud.SHOT_W && r.y + r.h <= redframe.hud.SHOT_H
     }
     let r = rect_of(w, b.child("copy"))
     w.input_with(mut s, ui.Input.Down { x: r.x + 10.0, y: r.y + 10.0 }, draw_shot, shot_on)
@@ -338,19 +338,19 @@ test "the quick-actions panel fits and its buttons take clicks" {
     assert s.notice == "trash"
 }
 
-priv fn draw_hud(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.hud.draw_hud(s, mut v) }
+priv fn draw_hud(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.hud.draw_hud(s, mut v) }
 
 test "the recording controls fit with the stop shortcut" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.phase = .Recording
     s.elapsed = 3725.0
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.HUD_W, reel.hud.HUD_H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.hud.HUD_W, redframe.hud.HUD_H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
     let stop = rect_of(w, ui.key("hud").child("stop"))
     let k = rect_of(w, ui.key("hud").child("stop").child("k"))
     let time = rect_of(w, ui.key("hud").child("time"))
-    assert stop.x + stop.w <= reel.hud.HUD_W - 10.0
+    assert stop.x + stop.w <= redframe.hud.HUD_W - 10.0
     // Paused, with discard armed: still fits.
     s.paused = true
     s.discard_armed_until = 1.0
@@ -358,7 +358,7 @@ test "the recording controls fit with the stop shortcut" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
     let stop2 = rect_of(w, ui.key("hud").child("stop"))
     let time2 = rect_of(w, ui.key("hud").child("time"))
-    assert stop2.x + stop2.w <= reel.hud.HUD_W - 10.0 && time2.w >= 50.0
+    assert stop2.x + stop2.w <= redframe.hud.HUD_W - 10.0 && time2.w >= 50.0
     assert has(w, ui.key("hud").child("pause"))
     assert k.x + k.w <= stop.x + stop.w
     assert time.w >= 50.0
@@ -373,16 +373,16 @@ test "the recording controls fit with the stop shortcut" {
     let time3 = rect_of(w, ui.key("hud").child("time"))
     let meter = rect_of(w, ui.key("hud").child("meter"))
     assert k3.h == k.h && k3.w == k.w
-    assert k3.x + k3.w <= stop3.x + stop3.w && stop3.x + stop3.w <= reel.hud.HUD_W - 10.0
+    assert k3.x + k3.w <= stop3.x + stop3.w && stop3.x + stop3.w <= redframe.hud.HUD_W - 10.0
     assert meter.x >= time3.x + time3.w && time3.w >= 50.0
     // Room to spare: real fonts run a little wider than the test's outline text.
     assert stop3.x - (meter.x + meter.w) >= 2.0 * 30.0 + 2.0 * 10.0 + 24.0
 }
 
 test "Record and Screenshot are equal tiles; each shows its shortcut when it has one" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.mode = 2
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let acts = ui.key("root").child("side").child("acts")
@@ -394,12 +394,12 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     assert k.x >= b.x && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h
     // Record shows its shortcut for each mode.
     assert has(w, acts.child("record").child("t").child("kr").child("k"))
-    assert reel.home.rec_shortcut(0) == "⌃⌥⇧3" && reel.home.rec_shortcut(1) == "⌥⇧2" && reel.home.rec_shortcut(2) == "⌃⌥⇧4"
+    assert redframe.home.rec_shortcut(0) == "⌃⌥⇧3" && redframe.home.rec_shortcut(1) == "⌥⇧2" && redframe.home.rec_shortcut(2) == "⌃⌥⇧4"
     // The shortcut starts at the same x as the label above it.
     assert k.x == rect_of(w, acts.child("shot").child("t").child("l")).x
     // The labels line up.
     assert rect_of(w, acts.child("record").child("t").child("l")).y == rect_of(w, acts.child("shot").child("t").child("l")).y
-    assert reel.home.shot_shortcut(2) == "⌥⇧4"
+    assert redframe.home.shot_shortcut(2) == "⌥⇧4"
     // With the shortcuts off, neither tile shows one, and the labels still line up.
     s.settings.shot_shortcuts = false
     w.invalidate()
@@ -409,56 +409,56 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
 }
 
 test "the library fits its columns; All mixes both kinds, and the tabs split them" {
-    assert reel.home.library_columns(reel.home.W, reel.home.THUMB_W) == 3
-    assert reel.home.library_columns(860.0, reel.home.THUMB_W) == 2
-    let s = reel.app.State {}
-    s.library.push(reel.store.Item { dir: "/a", name: "a" })
-    s.library.push(reel.store.Item { dir: "/b", name: "b", still: true })
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.home.W, reel.home.H)
+    assert redframe.home.library_columns(redframe.home.W, redframe.home.THUMB_W) == 3
+    assert redframe.home.library_columns(860.0, redframe.home.THUMB_W) == 2
+    let s = redframe.app.State {}
+    s.library.push(redframe.store.Item { dir: "/a", name: "a" })
+    s.library.push(redframe.store.Item { dir: "/b", name: "b", still: true })
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let grid = ui.key("root").child("lib").child("grid")
     // All: one grid holds both, newest first.
     assert has(w, grid.child("all").child("all").child("g").child("it0")) && has(w, grid.child("all").child("all").child("g").child("it1"))
-    assert reel.home.card_id(s, 1) == grid.child("all").child("all").child("g").child("it1")
+    assert redframe.home.card_id(s, 1) == grid.child("all").child("all").child("g").child("it1")
     // The tabs sit in the bar, between the search and the View button.
     let bar = ui.key("root").child("lib").child("bar")
     let kind = rect_of(w, bar.child("kind"))
     assert kind.x > rect_of(w, bar.child("search")).x && kind.x + kind.w < rect_of(w, bar.child("view")).x
-    s.settings.library_kind = reel.library.KIND_SHOTS
+    s.settings.library_kind = redframe.library.KIND_SHOTS
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, grid.child("shots").child("all").child("g").child("it1")) && !has(w, grid.child("shots").child("all").child("g").child("it0"))
-    assert reel.home.card_id(s, 1) == grid.child("shots").child("all").child("g").child("it1")
+    assert redframe.home.card_id(s, 1) == grid.child("shots").child("all").child("g").child("it1")
     // A kind with nothing in it says so.
-    s.library = [reel.store.Item { dir: "/b", name: "b", still: true }]
-    s.settings.library_kind = reel.library.KIND_RECS
+    s.library = [redframe.store.Item { dir: "/b", name: "b", still: true }]
+    s.settings.library_kind = redframe.library.KIND_RECS
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, ui.key("root").child("lib").child("nokind")) && !has(w, grid)
 }
 
 /// A library across a few days, seen on Thursday 2026-12-24.
-priv fn dated_library() -> reel.app.State {
-    let s = reel.app.State {}
+priv fn dated_library() -> redframe.app.State {
+    let s = redframe.app.State {}
     s.today = "2026-12-24"
-    // Newest first, as reel.store.library lists them.
-    s.library.push(reel.store.Item { dir: "/l/4", name: "4", created: "2026-12-24 08:39:43", source: "Safari" })
-    s.library.push(reel.store.Item { dir: "/l/3", name: "3", created: "2026-12-23 21:12:00", source: "Built-in Display", title: "Launch demo" })
-    s.library.push(reel.store.Item { dir: "/l/2", name: "2", created: "2026-12-22 10:00:00", source: "Notes", still: true })
-    s.library.push(reel.store.Item { dir: "/l/1", name: "1", created: "2026-12-01 16:05:00", source: "Area" })
+    // Newest first, as redframe.store.library lists them.
+    s.library.push(redframe.store.Item { dir: "/l/4", name: "4", created: "2026-12-24 08:39:43", source: "Safari" })
+    s.library.push(redframe.store.Item { dir: "/l/3", name: "3", created: "2026-12-23 21:12:00", source: "Built-in Display", title: "Launch demo" })
+    s.library.push(redframe.store.Item { dir: "/l/2", name: "2", created: "2026-12-22 10:00:00", source: "Notes", still: true })
+    s.library.push(redframe.store.Item { dir: "/l/1", name: "1", created: "2026-12-01 16:05:00", source: "Area" })
     s
 }
 
-priv fn spoken(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> str { w.a11y.speak(id) }
+priv fn spoken(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> str { w.a11y.speak(id) }
 
 test "cards show their buttons on the thumbnail only on hover; the title never moves" {
     let s = dated_library()
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let card = reel.home.card_id(s, 0)
-    let meta = reel.home.actions_id(s, 0)
+    let card = redframe.home.card_id(s, 0)
+    let meta = redframe.home.actions_id(s, 0)
     let txt = card.child("meta").child("txt")
     assert !has(w, meta.child("rv")) && !has(w, meta.child("tr")) && !has(w, meta.child("rn"))
     let wide = rect_of(w, txt).w
@@ -479,7 +479,7 @@ test "cards show their buttons on the thumbnail only on hover; the title never m
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, meta.child("rv"))
     // Another card does not show them.
-    assert !has(w, reel.home.actions_id(s, 1).child("rv"))
+    assert !has(w, redframe.home.actions_id(s, 1).child("rv"))
     // Away from the cards, they hide again.
     w.input_with(mut s, ui.Input.Move { x: 10.0, y: 10.0 }, draw, home_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -494,40 +494,40 @@ test "cards show their buttons on the thumbnail only on hover; the title never m
 
 test "cards show friendly dates under day headings" {
     let s = dated_library()
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
-    s.settings.library_kind = reel.library.KIND_RECS
+    s.settings.library_kind = redframe.library.KIND_RECS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let recs = ui.key("root").child("lib").child("grid").child("recs")
     assert has(w, recs.child("day0").child("h")) && has(w, recs.child("day1")) && has(w, recs.child("day3"))
     assert !has(w, recs.child("day2"))
-    assert reel.home.card_id(s, 0) == recs.child("day0").child("g").child("it0")
+    assert redframe.home.card_id(s, 0) == recs.child("day0").child("g").child("it0")
     assert spoken(w, recs.child("day0").child("h")).contains("Today")
-    assert spoken(w, reel.home.card_id(s, 0).child("meta").child("txt").child("b")).contains("Today, 8:39 AM")
-    assert spoken(w, reel.home.card_id(s, 3).child("meta").child("txt").child("b")).contains("Dec 1, 4:05 PM")
+    assert spoken(w, redframe.home.card_id(s, 0).child("meta").child("txt").child("b")).contains("Today, 8:39 AM")
+    assert spoken(w, redframe.home.card_id(s, 3).child("meta").child("txt").child("b")).contains("Dec 1, 4:05 PM")
     // In All, the screenshot from Tuesday is earlier this week, among the recordings.
-    s.settings.library_kind = reel.library.KIND_ALL
+    s.settings.library_kind = redframe.library.KIND_ALL
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, ui.key("root").child("lib").child("grid").child("all").child("day2").child("g").child("it2"))
-    s.settings.library_kind = reel.library.KIND_RECS
+    s.settings.library_kind = redframe.library.KIND_RECS
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // The custom title shows instead of the source name.
-    assert spoken(w, reel.home.card_id(s, 1).child("meta").child("txt").child("a")).contains("Launch demo")
+    assert spoken(w, redframe.home.card_id(s, 1).child("meta").child("txt").child("a")).contains("Launch demo")
     // Sorted by name: one grid, no headings.
-    s.settings.library_sort = reel.library.SORT_NAME
+    s.settings.library_sort = redframe.library.SORT_NAME
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, recs.child("all").child("g").child("it0")) && !has(w, recs.child("day0"))
     // Oldest first: the earliest group comes first.
-    s.settings.library_sort = reel.library.SORT_OLDEST
+    s.settings.library_sort = redframe.library.SORT_OLDEST
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert rect_of(w, recs.child("day3")).y < rect_of(w, recs.child("day0")).y
 }
 
-priv fn search_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn search_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .SearchText { value } => s.search = value
         .SearchClear => s.search = ""
@@ -540,24 +540,24 @@ priv fn search_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
 
 test "search filters the library, and Esc clears it" {
     let s = dated_library()
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let grid = ui.key("root").child("lib").child("grid")
-    assert has(w, reel.home.card_id(s, 0)) && has(w, reel.home.card_id(s, 2))
+    assert has(w, redframe.home.card_id(s, 0)) && has(w, redframe.home.card_id(s, 2))
     // Click into the field and type.
-    let f = rect_of(w, reel.home.search_id())
+    let f = rect_of(w, redframe.home.search_id())
     w.input_with(mut s, ui.Input.Down { x: f.x + 10.0, y: f.y + f.h * 0.5 }, draw, search_on)
     w.input_with(mut s, ui.Input.Up { x: f.x + 10.0, y: f.y + f.h * 0.5 }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert w.focused() == reel.home.search_id()
+    assert w.focused() == redframe.home.search_id()
     w.input_with(mut s, ui.Input.Commit { text: "LAUN" }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // A space typed in the field does not press anything.
     assert s.search == "LAUN " && s.notice == ""
-    assert has(w, reel.home.card_id(s, 1)) && !has(w, reel.home.card_id(s, 0)) && !has(w, reel.home.card_id(s, 2))
+    assert has(w, redframe.home.card_id(s, 1)) && !has(w, redframe.home.card_id(s, 0)) && !has(w, redframe.home.card_id(s, 2))
     // Nothing matches.
     s.search = "zzz"
     w.invalidate()
@@ -566,17 +566,17 @@ test "search filters the library, and Esc clears it" {
     // Esc in the field clears it.
     w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.search == "" && has(w, reel.home.card_id(s, 2))
+    assert s.search == "" && has(w, redframe.home.card_id(s, 2))
     // The source name matches too.
     s.search = "notes"
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert has(w, reel.home.card_id(s, 2)) && !has(w, reel.home.card_id(s, 0))
+    assert has(w, redframe.home.card_id(s, 2)) && !has(w, redframe.home.card_id(s, 0))
 }
 
 test "the View button and a double-click on a title" {
     let s = dated_library()
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // Search and one View button share the bar; the search gets nearly all of it.
@@ -585,7 +585,7 @@ test "the View button and a double-click on a title" {
     assert view.w < 60.0 && rect_of(w, bar.child("search")).w > 280.0 && !has(w, bar.child("sort"))
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
+    let t = rect_of(w, redframe.home.card_id(s, 0).child("meta").child("txt").child("a"))
     let x = t.x + 10.0
     let y = t.y + t.h * 0.5
     // One click on the title does not open the item.
@@ -599,7 +599,7 @@ test "the View button and a double-click on a title" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert s.notice == "rename 0"
     // A click on the thumbnail still opens it.
-    let th = rect_of(w, reel.home.card_id(s, 1).child("th"))
+    let th = rect_of(w, redframe.home.card_id(s, 1).child("th"))
     w.input_with(mut s, ui.Input.Down { x: th.x + 20.0, y: th.y + 20.0 }, draw, search_on)
     w.input_with(mut s, ui.Input.Up { x: th.x + 20.0, y: th.y + 20.0 }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -609,20 +609,20 @@ test "the View button and a double-click on a title" {
     s.rename_text = "Safari"
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert has(w, reel.home.rename_id(s, 0)) && !has(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
+    assert has(w, redframe.home.rename_id(s, 0)) && !has(w, redframe.home.card_id(s, 0).child("meta").child("txt").child("a"))
 }
 
-priv fn crop_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn crop_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .CropDrag { kind, x, y, w, h } => {
-            // The same steps as reel.app.on, without the native services.
-            if kind == reel.app.DRAG_START {
-                s.crop_grab = reel.crop.grab_at(s.doc.project.crop, x, y, reel.app.CROP_GRAB / w, reel.app.CROP_GRAB / h)
+            // The same steps as redframe.app.on, without the native services.
+            if kind == redframe.app.DRAG_START {
+                s.crop_grab = redframe.crop.grab_at(s.doc.project.crop, x, y, redframe.app.CROP_GRAB / w, redframe.app.CROP_GRAB / h)
                 s.crop_start = s.doc.project.crop
                 s.crop_ax = x
                 s.crop_ay = y
             } else {
-                s.doc.project.crop = reel.crop.drag(s.crop_start, s.crop_grab, s.crop_ax, s.crop_ay, x, y, 0.01, 0.01)
+                s.doc.project.crop = redframe.crop.drag(s.crop_start, s.crop_grab, s.crop_ax, s.crop_ay, x, y, 0.01, 0.01)
             }
         }
         _ => {}
@@ -633,8 +633,8 @@ priv fn crop_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<r
 test "the crop view draws the box and a corner drag resizes it" {
     let s = still_state()
     s.cropping = true
-    s.doc.project.crop = reel.crop.Crop { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 800.0)
+    s.doc.project.crop = redframe.crop.Crop { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 800.0)
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
@@ -659,15 +659,15 @@ test "the crop view draws the box and a corner drag resizes it" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let c = s.doc.project.crop
     let _ = dbg("crop ${c.x} ${c.y} ${c.w} ${c.h}")
-    assert reel.math.abs(c.x - 0.1) < 0.01 && reel.math.abs(c.w - 0.5) < 0.01 && reel.math.abs(c.h - 0.4) < 0.01
+    assert redframe.math.abs(c.x - 0.1) < 0.01 && redframe.math.abs(c.w - 0.5) < 0.01 && redframe.math.abs(c.h - 0.4) < 0.01
     // The result: the canvas takes the cropped size.
     let (sw, sh2) = s.doc.project.src_size(s.doc.rec.meta)
     assert sw == 1470 && sh2 == 738
 }
 
-priv fn draw_settings(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.settings.draw(s, mut v) }
+priv fn draw_settings(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.settings.draw(s, mut v) }
 
-priv fn set_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn set_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .SettingsPage { i } => s.settings_page = i
         _ => {}
@@ -676,24 +676,24 @@ priv fn set_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<re
 }
 
 test "the Settings window fits its controls" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.library_root = "/Users/me/Movies/Redframe"
     s.settings.export_dir = "/Users/me/Desktop/A long folder name for exports"
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
     let set = ui.key("root").child("set")
     let r = rect_of(w, set.child("general").child("login").child("sw"))
-    assert r.x + r.w <= reel.settings.W - 24.0 && r.x > reel.settings.SIDE_W
+    assert r.x + r.w <= redframe.settings.W - 24.0 && r.x > redframe.settings.SIDE_W
     let ch = rect_of(w, set.child("files").child("dir").child("choose"))
-    assert ch.x + ch.w <= reel.settings.W - 24.0
+    assert ch.x + ch.w <= redframe.settings.W - 24.0
     assert has(w, set.child("files").child("dir").child("reset"))
-    assert reel.settings.short_path(s.exports_dir(), s.home_dir()) == "~/Desktop/A long folder name for exports"
+    assert redframe.settings.short_path(s.exports_dir(), s.home_dir()) == "~/Desktop/A long folder name for exports"
 }
 
 test "the Settings sidebar opens each page, and every page fits without scrolling" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
     let set = ui.key("root").child("set")
@@ -707,13 +707,13 @@ test "the Settings sidebar opens each page, and every page fits without scrollin
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
         assert s.settings_page == i
         let c = rect_of(w, last[i])
-        assert c.y + c.h <= reel.settings.H - 12.0
+        assert c.y + c.h <= redframe.settings.H - 12.0
     }
     // The Shortcuts page.
     assert has(w, set.child("keys").child("on")) && has(w, set.child("rec").child("k2"))
 }
 
-priv fn tl_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn tl_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .TimelineScroll { by } => s.notice = "scroll $by"
         .TimelineZoom { .. } => s.notice = "zoom"
@@ -723,13 +723,13 @@ priv fn tl_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<ree
 }
 
 test "the transport fits at the smallest editor size, and a sideways scroll pans the timeline" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.rec.meta.duration = 120.0
     s.ed_w = 1040.0
     s.ed_h = 700.0
     s.tl_zoom = 4.0
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1040.0, 700.0)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1040.0, 700.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let tr = ui.key("root").child("main").child("bottom").child("transport")
@@ -744,9 +744,9 @@ test "the transport fits at the smallest editor size, and a sideways scroll pans
 }
 
 test "icon buttons and switches have spoken names" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.shot_dir = "/x/shot"
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.SHOT_W, reel.hud.SHOT_H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.hud.SHOT_W, redframe.hud.SHOT_H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
     let said = w.a11y.speak(ui.key("shot").child("b").child("tr"))
@@ -754,11 +754,11 @@ test "icon buttons and switches have spoken names" {
 }
 
 test "settings rows are evenly spaced" {
-    let s = reel.app.State {}
-    s.settings_page = reel.settings.PAGE_SHORTCUTS
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let s = redframe.app.State {}
+    s.settings_page = redframe.settings.PAGE_SHORTCUTS
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, reel.settings.draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, redframe.settings.draw)
     let keys = ui.key("root").child("set").child("shot")
     let a = rect_of(w, keys.child("k3"))
     let b = rect_of(w, keys.child("k4"))
@@ -769,19 +769,19 @@ test "settings rows are evenly spaced" {
     let r = rect_of(w, keys.child("d2"))
     assert r.y - (a.y + a.h) == b.y - (r.y + r.h)
     // A switch row without a note stays short.
-    s.settings_page = reel.settings.PAGE_SHOTS
+    s.settings_page = redframe.settings.PAGE_SHOTS
     w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, reel.settings.draw)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, redframe.settings.draw)
     let cur = rect_of(w, ui.key("root").child("set").child("capture").child("cursor"))
     assert cur.h < 40.0
 }
 
 test "the recording controls show a mic meter after the time only with the microphone on" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.phase = .Recording
     s.elapsed = 3725.0
     s.mic_level = 0.6
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.hud.HUD_W, reel.hud.HUD_H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.hud.HUD_W, redframe.hud.HUD_H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hud)
     assert !has(w, ui.key("hud").child("meter"))
@@ -798,8 +798,8 @@ test "the recording controls show a mic meter after the time only with the micro
         assert time.w >= 50.0
         assert m.x >= time.x + time.w && m.x - (time.x + time.w) <= 12.0
         assert m.x + m.w <= pause.x
-        assert m.w >= reel.audio.meter_w(reel.audio.HUD_BARS) - 0.5
-        assert stop.x + stop.w <= reel.hud.HUD_W - 10.0
+        assert m.w >= redframe.audio.meter_w(redframe.audio.HUD_BARS) - 0.5
+        assert stop.x + stop.w <= redframe.hud.HUD_W - 10.0
     }
     // Saving: no meter.
     s.phase = .Saving
@@ -809,12 +809,12 @@ test "the recording controls show a mic meter after the time only with the micro
 }
 
 test "Home shows the mic meter only while the monitor runs with the switch on" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     let opts = ui.key("root").child("side").child("opts")
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
-    s.mic_monitor = reel.audio.MON_ON
+    s.mic_monitor = redframe.audio.MON_ON
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert !has(w, opts.child("mic").child("meter"))
     s.mic = true
@@ -826,42 +826,42 @@ test "Home shows the mic meter only while the monitor runs with the switch on" {
     let t = rect_of(w, opts.child("mic").child("t"))
     assert m.x + m.w <= t.x
     // The monitor did not start (no permission): no meter.
-    s.mic_monitor = reel.audio.MON_FAILED
+    s.mic_monitor = redframe.audio.MON_FAILED
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert !has(w, opts.child("mic").child("meter"))
 }
 
-priv fn draw_tracks(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.tracks.draw(s, mut v) }
+priv fn draw_tracks(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) { redframe.tracks.draw(s, mut v) }
 
 test "the clip shows the waveform of the visible span" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.dir = "/r"
     s.doc.rec.meta.duration = 10.0
     s.ed_w = 1200.0
     let wave = ui.key("timeline").child("area").child("tracks").child("clip").child("wave")
-    let w = ui.Scene.open<reel.app.Msg>(1024u64, 1200.0, reel.app.TIMELINE_H)
+    let w = ui.Scene.open<redframe.app.Msg>(1024u64, 1200.0, redframe.app.TIMELINE_H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_tracks)
     assert !has(w, wave)
     let peaks: Vec<u8> = []
     for i in 0..500u64 { peaks.push(if i % 100 < 50 { 200u8 } else { 0u8 }) }
-    s.wave = reel.audio.Wave { dir: "/r", rate: 50.0, peaks }
+    s.wave = redframe.audio.Wave { dir: "/r", rate: 50.0, peaks }
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_tracks)
     assert has(w, wave.child("c"))
     let c = rect_of(w, wave.child("c"))
     assert c.w >= s.track_width() - 2.0
-    let .Some(wv) = reel.tracks.wave_view(s, 0.0, 10.0) else {
+    let .Some(wv) = redframe.tracks.wave_view(s, 0.0, 10.0) else {
         assert false
         return
     }
-    assert wv.peaks.len() == reel.audio.MAX_BUCKETS
+    assert wv.peaks.len() == redframe.audio.MAX_BUCKETS
     // Zoomed in on 2..4 s: the buckets cover only that span and start at the track's left edge.
     s.tl_zoom = 5.0
     s.tl_start = 2.0
-    let .Some(z) = reel.tracks.wave_view(s, 0.0, 10.0) else {
+    let .Some(z) = redframe.tracks.wave_view(s, 0.0, 10.0) else {
         assert false
         return
     }
@@ -870,12 +870,12 @@ test "the clip shows the waveform of the visible span" {
     assert z.peaks[0] > 0.7f32 && z.peaks[z.peaks.len() - 1] == 0.0f32
     // A waveform from another recording is not drawn.
     s.wave.dir = "/other"
-    assert reel.tracks.wave_view(s, 0.0, 10.0) is .None
+    assert redframe.tracks.wave_view(s, 0.0, 10.0) is .None
 }
 
 test "Home has no Refresh button" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(512u64, reel.home.W, reel.home.H)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(512u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -884,13 +884,13 @@ test "Home has no Refresh button" {
     assert !has(w, brand.child("refresh"))
 }
 
-priv fn source_state(mode: u64) -> reel.app.State {
-    let s = reel.app.State {}
+priv fn source_state(mode: u64) -> redframe.app.State {
+    let s = redframe.app.State {}
     s.screen_ok = true
     s.mode = mode
-    s.sources.displays.push(reel.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
+    s.sources.displays.push(redframe.store.Display { id: 1, name: "Built-in", w: 1512.0, h: 982.0 })
     for i in 0..8u64 {
-        s.sources.windows.push(reel.store.Window { id: 10 + i, app: "App $i", title: "Window $i", bundle: "com.example.app$i", w: 900.0, h: 700.0 })
+        s.sources.windows.push(redframe.store.Window { id: 10 + i, app: "App $i", title: "Window $i", bundle: "com.example.app$i", w: 900.0, h: 700.0 })
     }
     s
 }
@@ -898,13 +898,13 @@ priv fn source_state(mode: u64) -> reel.app.State {
 test "the source preview fits below the list, and the window list keeps room" {
     for mode in [0u64, 1u64] {
         let s = source_state(mode)
-        let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+        let w = ui.Scene.open<redframe.app.Msg>(1024u64, redframe.home.W, redframe.home.H)
         w.prefer(.Full)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let src = rect_of(w, ui.key("root").child("side").child("src"))
         let p = rect_of(w, ui.key("root").child("side").child("src").child("preview"))
-        assert p.h == reel.sources.box_h(s) && p.w == reel.sources.PREVIEW_W
+        assert p.h == redframe.sources.box_h(s) && p.w == redframe.sources.PREVIEW_W
         assert p.y + p.h <= src.y + src.h + 0.5 && p.x >= src.x - 0.5
         if mode == 1 {
             let list = rect_of(w, ui.key("root").child("side").child("src").child("wins"))
@@ -914,14 +914,14 @@ test "the source preview fits below the list, and the window list keeps room" {
     // A short Home has no room: the list keeps the whole area.
     let s = source_state(1)
     s.home_h = 540.0
-    let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, 540.0)
+    let w = ui.Scene.open<redframe.app.Msg>(1024u64, redframe.home.W, 540.0)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert !has(w, ui.key("root").child("side").child("src").child("preview"))
     // Area mode keeps its card and has no preview.
     let a = source_state(2)
-    let wa = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+    let wa = ui.Scene.open<redframe.app.Msg>(1024u64, redframe.home.W, redframe.home.H)
     wa.prefer(.Full)
     let _ = wa.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert has(wa, ui.key("root").child("side").child("src").child("area"))
@@ -931,12 +931,12 @@ test "the source preview fits below the list, and the window list keeps room" {
 test "a window row shows its app icon once bound, and the symbol until then" {
     let s = source_state(1)
     let wins = ui.key("root").child("side").child("src").child("wins")
-    let w = ui.Scene.open<reel.app.Msg>(1024u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(1024u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, wins.child("w10").child("i")) && !has(w, wins.child("w10").child("ic"))
-    s.icons = reel.sources.wanted_icons(s)
+    s.icons = redframe.sources.wanted_icons(s)
     s.icons_bound = []
     for _ in 0..s.icons.len() { s.icons_bound.push(true) }
     s.icons_bound[1] = false
@@ -950,18 +950,18 @@ test "a window row shows its app icon once bound, and the symbol until then" {
 priv fn look_body() -> ui.Id { ui.key("root").child("main").child("mid").child("inspector").child("body") }
 
 test "the background grid is two full rows of seven inside the inspector" {
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 800.0)
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let sw = look_body().child("bg").child("sw")
-    assert reel.project.SHOWN_BACKGROUNDS.len() + 2 == 2 * reel.inspector.SWATCH_COLS
+    assert redframe.project.SHOWN_BACKGROUNDS.len() + 2 == 2 * redframe.inspector.SWATCH_COLS
     let tiles: Vec<ui.Rect> = [rect_of(w, sw.child("none"))]
-    for i in reel.project.SHOWN_BACKGROUNDS { tiles.push(rect_of(w, sw.child("b$i"))) }
+    for i in redframe.project.SHOWN_BACKGROUNDS { tiles.push(rect_of(w, sw.child("b$i"))) }
     tiles.push(rect_of(w, sw.child("custom")))
     let body = rect_of(w, look_body())
     let first = tiles[0]
-    let n = reel.inspector.SWATCH_COLS
+    let n = redframe.inspector.SWATCH_COLS
     for k in 0..tiles.len() {
         let t = tiles[k]
         // Row k / 7, column k % 7: same tops in a row, same lefts in a column.
@@ -972,17 +972,17 @@ test "the background grid is two full rows of seven inside the inspector" {
 }
 
 test "Custom… opens a panel with colors and a hex field, and an image button" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.custom_open = true
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 900.0)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let cp = look_body().child("bg").child("cp")
     let card = rect_of(w, cp)
     let hex = rect_of(w, cp.child("hexrow").child("hex"))
     assert hex.x + hex.w <= card.x + card.w - 11.0
-    assert reel.app.is_editor_field(cp.child("hexrow").child("hex"))
-    let last = rect_of(w, cp.child("dots").child("c${reel.project.CUSTOM_COLORS.len() - 1}"))
+    assert redframe.app.is_editor_field(cp.child("hexrow").child("hex"))
+    let last = rect_of(w, cp.child("dots").child("c${redframe.project.CUSTOM_COLORS.len() - 1}"))
     assert last.x + last.w <= card.x + card.w - 11.0
     s.custom_tab = 1
     w.invalidate()
@@ -990,13 +990,13 @@ test "Custom… opens a panel with colors and a hex field, and an image button" 
     assert has(w, cp.child("pick")) && !has(w, cp.child("hexrow"))
 }
 
-priv fn rename_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn rename_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
-        // The same steps as reel.app.on, without the disk.
+        // The same steps as redframe.app.on, without the disk.
         .RenameItem { i } => {
             s.renaming = s.library[i].dir.clone()
-            s.rename_text = reel.library.label(s.library[i])
-            s.rename_field = reel.home.rename_id(s, i)
+            s.rename_text = redframe.library.label(s.library[i])
+            s.rename_field = redframe.home.rename_id(s, i)
             c.focus(s.rename_field)
         }
         .RenameText { value } => s.rename_text = value
@@ -1017,10 +1017,10 @@ priv fn rename_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
 test "the rename field takes the focus; Return saves and Esc cancels" {
     let s = dated_library()
     s.search = "a"
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
+    let t = rect_of(w, redframe.home.card_id(s, 0).child("meta").child("txt").child("a"))
     let x = t.x + 10.0
     let y = t.y + t.h * 0.5
     for _ in 0..2u64 {
@@ -1030,7 +1030,7 @@ test "the rename field takes the focus; Return saves and Esc cancels" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert s.renaming == "/l/4"
-    assert w.focused() == reel.home.rename_id(s, 0)
+    assert w.focused() == redframe.home.rename_id(s, 0)
     w.input_with(mut s, ui.Input.Key { key: .Backspace, mods: ui.Mods {} }, draw, rename_on)
     w.input_with(mut s, ui.Input.Commit { text: "X" }, draw, rename_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -1039,10 +1039,10 @@ test "the rename field takes the focus; Return saves and Esc cancels" {
     assert s.notice == "saved SafarX"
     // Esc cancels the rename and leaves the search alone.
     s.renaming = "/l/4"
-    s.rename_field = reel.home.rename_id(s, 0)
+    s.rename_field = redframe.home.rename_id(s, 0)
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, ui.Input.Focus { id: reel.home.rename_id(s, 0) }, draw, rename_on)
+    w.input_with(mut s, ui.Input.Focus { id: redframe.home.rename_id(s, 0) }, draw, rename_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, rename_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -1052,8 +1052,8 @@ test "the rename field takes the focus; Return saves and Esc cancels" {
 test "a selected mark shows its outline and handles over the preview" {
     let s = still_state()
     s.preview_bound = true
-    s.doc.project.marks.push(reel.markup.Mark { kind: reel.markup.RECT, x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 })
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    s.doc.project.marks.push(redframe.markup.Mark { kind: redframe.markup.RECT, x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 })
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let pv = ui.key("root").child("main").child("mid").child("stage").child("c").child("pv")
@@ -1069,7 +1069,7 @@ test "a selected mark shows its outline and handles over the preview" {
     assert (sel.x - (p.x + ax.to_f32() * p.w - 3.0)).abs() < 1.5 && (sel.w - ((bx - ax).to_f32() * p.w + 6.0)).abs() < 1.5
     assert has(w, pv.child("k0")) && has(w, pv.child("k3")) && !has(w, pv.child("k4"))
     // An arrow has two handles and no outline.
-    s.doc.project.marks[0].kind = reel.markup.ARROW
+    s.doc.project.marks[0].kind = redframe.markup.ARROW
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w, pv.child("sel")) && has(w, pv.child("k1")) && !has(w, pv.child("k2"))
@@ -1078,11 +1078,11 @@ test "a selected mark shows its outline and handles over the preview" {
     assert has(w, mk.child("selrow").child("del"))
 }
 
-priv fn lib_state() -> reel.app.State {
-    let s = reel.app.State {}
-    s.home_w = reel.home.W
+priv fn lib_state() -> redframe.app.State {
+    let s = redframe.app.State {}
+    s.home_w = redframe.home.W
     for k in 0..4u64 {
-        s.library.push(reel.store.Item { dir: "/lib/r$k", name: "r$k", source: "Safari — Page $k", still: k >= 2, duration: 65.0 })
+        s.library.push(redframe.store.Item { dir: "/lib/r$k", name: "r$k", source: "Safari — Page $k", still: k >= 2, duration: 65.0 })
         s.thumbs.push(false)
     }
     s
@@ -1090,7 +1090,7 @@ priv fn lib_state() -> reel.app.State {
 
 test "library cards come in three sizes, and the list view shows rows" {
     let s = lib_state()
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let widths: Vec<f32> = []
@@ -1098,96 +1098,96 @@ test "library cards come in three sizes, and the list view shows rows" {
         s.settings.thumb_size = size
         w.invalidate()
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let th = rect_of(w, reel.home.card_id(s, 0).child("th"))
+        let th = rect_of(w, redframe.home.card_id(s, 0).child("th"))
         // At least the chosen size, stretched so the row of cards fills the library's width
         // (to within a point of rounding), with the chosen shape.
-        assert th.w >= reel.home.THUMB_WS[size] && (th.h - th.w * reel.home.THUMB_HS[size] / reel.home.THUMB_WS[size]).abs() <= 0.5
-        let n = reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[size]).to_f32()
+        assert th.w >= redframe.home.THUMB_WS[size] && (th.h - th.w * redframe.home.THUMB_HS[size] / redframe.home.THUMB_WS[size]).abs() <= 0.5
+        let n = redframe.home.library_columns(redframe.home.W, redframe.home.THUMB_WS[size]).to_f32()
         let used = n * (th.w + 12.0) + (n - 1.0) * 14.0
-        assert used <= reel.home.library_room(reel.home.W) && used > reel.home.library_room(reel.home.W) - n - 0.5
+        assert used <= redframe.home.library_room(redframe.home.W) && used > redframe.home.library_room(redframe.home.W) - n - 0.5
         widths.push(th.w)
         // The size buttons and the view toggle fit next to the search field.
         let bar = ui.key("root").child("lib").child("bar")
         let view = rect_of(w, bar.child("view"))
-        assert view.x + view.w <= reel.home.W - 21.0 && rect_of(w, bar.child("search")).w > 200.0
+        assert view.x + view.w <= redframe.home.W - 21.0 && rect_of(w, bar.child("search")).w > 200.0
     }
     assert widths[0] < widths[1] && widths[1] < widths[2]
     // Smaller cards fit more columns.
-    assert reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[0]) > reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[2])
+    assert redframe.home.library_columns(redframe.home.W, redframe.home.THUMB_WS[0]) > redframe.home.library_columns(redframe.home.W, redframe.home.THUMB_WS[2])
     // The list: one full-width row per item, with a small thumbnail and the length for recordings.
     s.settings.library_list = true
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let r0 = reel.home.card_id(s, 0)
-    assert r0.child("th") != reel.home.card_id(s, 2).child("th")
+    let r0 = redframe.home.card_id(s, 0)
+    assert r0.child("th") != redframe.home.card_id(s, 2).child("th")
     let row = rect_of(w, r0)
-    assert row.w > 600.0 && rect_of(w, r0.child("th")).w == reel.home.LIST_THUMB_W
-    assert has(w, r0.child("meta").child("len")) && rect_of(w, reel.home.card_id(s, 1)).y > row.y
+    assert row.w > 600.0 && rect_of(w, r0.child("th")).w == redframe.home.LIST_THUMB_W
+    assert has(w, r0.child("meta").child("len")) && rect_of(w, redframe.home.card_id(s, 1)).y > row.y
     // The size buttons hide in the list.
     assert !has(w, ui.key("root").child("lib").child("bar").child("size"))
-    assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
+    assert redframe.home.thumb_size(s) == (redframe.home.LIST_THUMB_W, redframe.home.LIST_THUMB_H)
 }
 
 test "thumbnail slots go to the cards on screen, stay with cards that leave, and are taken back only when needed" {
     let s = lib_state()
     for k in 4..120u64 {
-        s.library.push(reel.store.Item { dir: "/lib/x$k", name: "x$k", source: "App", still: true })
+        s.library.push(redframe.store.Item { dir: "/lib/x$k", name: "x$k", source: "App", still: true })
     }
-    reel.home.reset_thumbs(mut s)
-    let w = ui.Scene.open<reel.app.Msg>(65536u64, reel.home.W, reel.home.H)
+    redframe.home.reset_thumbs(mut s)
+    let w = ui.Scene.open<redframe.app.Msg>(65536u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let wanted = reel.home.visible_thumbs(w, s)
+    let wanted = redframe.home.visible_thumbs(w, s)
     // The first cards are on screen; the last ones are far below.
     assert wanted[0] && wanted[2] && !wanted[119]
     let none: Vec<bool> = []
-    assert reel.home.assign_slots(mut s, wanted, none.clone())
-    assert s.thumb_slot[0] >= reel.home.THUMB_SLOT && s.thumb_slot[119] == 0u32
+    assert redframe.home.assign_slots(mut s, wanted, none.clone())
+    assert s.thumb_slot[0] >= redframe.home.THUMB_SLOT && s.thumb_slot[119] == 0u32
     // Every slot in use is distinct and in range.
     let seen: Vec<u32> = []
     for sl in s.thumb_slot {
         if sl == 0u32 { continue }
-        assert sl < reel.home.THUMB_SLOT + reel.home.THUMB_SLOTS && !seen.contains(sl)
+        assert sl < redframe.home.THUMB_SLOT + redframe.home.THUMB_SLOTS && !seen.contains(sl)
         seen.push(sl)
     }
     // Nothing changed: no work.
     s.thumbs[0] = true
-    assert !reel.home.assign_slots(mut s, wanted, none.clone())
+    assert !redframe.home.assign_slots(mut s, wanted, none.clone())
     assert s.thumbs[0]
     // Off screen (another tab): the card keeps its slot and its picture, ready to come back.
     let far: Vec<bool> = Vec.filled(120, false)
     far[119] = true
-    let _ = reel.home.assign_slots(mut s, far, none.clone())
-    assert s.thumb_slot[0] > 0u32 && s.thumbs[0] && s.thumb_slot[119] >= reel.home.THUMB_SLOT
+    let _ = redframe.home.assign_slots(mut s, far, none.clone())
+    assert s.thumb_slot[0] > 0u32 && s.thumbs[0] && s.thumb_slot[119] >= redframe.home.THUMB_SLOT
     // Spare slots go to the first cards of the other tabs.
     let spare: Vec<bool> = Vec.filled(120, false)
     spare[100] = true
-    let _ = reel.home.assign_slots(mut s, far, spare.clone())
+    let _ = redframe.home.assign_slots(mut s, far, spare.clone())
     assert s.thumb_slot[100] > 0u32
     // When every slot is in use, a wanted card takes one from a card that is not wanted, a
     // spare one last.
     let given0: u64 = 0
     for sl in s.thumb_slot { if sl > 0u32 { given0 += 1 } }
     let more: Vec<bool> = Vec.filled(120, false)
-    for k in 60..(60 + reel.home.THUMB_SLOTS.to_u64() - given0 + 1) { more[k] = true }
-    let _ = reel.home.assign_slots(mut s, more, spare.clone())
-    for k in 60..(60 + reel.home.THUMB_SLOTS.to_u64() - given0 + 1) { assert s.thumb_slot[k] > 0u32 }
+    for k in 60..(60 + redframe.home.THUMB_SLOTS.to_u64() - given0 + 1) { more[k] = true }
+    let _ = redframe.home.assign_slots(mut s, more, spare.clone())
+    for k in 60..(60 + redframe.home.THUMB_SLOTS.to_u64() - given0 + 1) { assert s.thumb_slot[k] > 0u32 }
     assert s.thumb_slot[100] > 0u32
     // More cards than slots: the extra ones wait with their placeholder.
     let all: Vec<bool> = Vec.filled(120, true)
-    let _ = reel.home.assign_slots(mut s, all, none.clone())
+    let _ = redframe.home.assign_slots(mut s, all, none.clone())
     let given: u64 = 0
     for sl in s.thumb_slot { if sl > 0u32 { given += 1 } }
-    assert given == reel.home.THUMB_SLOTS.to_u64()
+    assert given == redframe.home.THUMB_SLOTS.to_u64()
 }
 
 test "symbol boxes are whole, even points, so icons stay sharp" {
-    assert reel.widgets.symbol_box(28.0 * 0.62) == 18.0
-    assert reel.widgets.symbol_box(30.0 * 0.62) == 18.0
-    assert reel.widgets.symbol_box(1.0) == 2.0
-    let s = reel.app.State {}
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    assert redframe.widgets.symbol_box(28.0 * 0.62) == 18.0
+    assert redframe.widgets.symbol_box(30.0 * 0.62) == 18.0
+    assert redframe.widgets.symbol_box(1.0) == 2.0
+    let s = redframe.app.State {}
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let b = ui.key("root").child("main").child("bottom").child("transport").child("tzo")
@@ -1199,12 +1199,12 @@ test "symbol boxes are whole, even points, so icons stay sharp" {
 }
 
 test "a recording with a camera has a Camera tab and a Camera track; the corner picker sets the corner" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.rec.meta.duration = 10.0
     s.doc.rec.meta.has_camera = true
-    s.tab = reel.app.TAB_FACE
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 800.0)
+    s.tab = redframe.app.TAB_FACE
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let mid = ui.key("root").child("main").child("mid")
@@ -1219,14 +1219,14 @@ test "a recording with a camera has a Camera tab and a Camera track; the corner 
     assert s.doc.project.face.corner == 0
     // Without a camera: neither.
     s.doc.rec.meta.has_camera = false
-    s.tab = reel.app.TAB_LOOK
+    s.tab = redframe.app.TAB_LOOK
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w, mid.child("inspector").child("tabs").child("t5"))
     assert !has(w, ui.key("root").child("main").child("bottom").child("timeline").child("area").child("tracks").child("face"))
 }
 
-priv fn corner_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn corner_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .FaceCorner { i } => s.doc.project.face.corner = i
         _ => {}
@@ -1235,19 +1235,19 @@ priv fn corner_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
 }
 
 test "Backspace and Space edit a transcript line instead of running editor shortcuts" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.rec.meta.duration = 10.0
-    s.doc.rec.words = [reel.captions.Word { t: 1.0, d: 0.3, w: "Helo" }, reel.captions.Word { t: 1.4, d: 0.3, w: "wrld." }]
+    s.doc.rec.words = [redframe.captions.Word { t: 1.0, d: 0.3, w: "Helo" }, redframe.captions.Word { t: 1.4, d: 0.3, w: "wrld." }]
     s.model.update(s.doc.project, s.doc.rec)
-    s.captions = reel.captions.READY
-    s.tab = reel.app.TAB_CAPTIONS
+    s.captions = redframe.captions.READY
+    s.tab = redframe.app.TAB_CAPTIONS
     s.cap_sel = 1.0
     s.cap_text = "Helo wrld."
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 800.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let id = reel.app.editor_field_ids()[3]
+    let id = redframe.app.editor_field_ids()[3]
     assert has(w, id)
     let r = rect_of(w, id)
     let x = r.x + r.w - 4.0
@@ -1255,7 +1255,7 @@ test "Backspace and Space edit a transcript line instead of running editor short
     w.input_with(mut s, ui.Input.Down { x, y }, draw_editor, editor_on)
     w.input_with(mut s, ui.Input.Up { x, y }, draw_editor, editor_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    assert reel.app.is_editor_field(w.focused())
+    assert redframe.app.is_editor_field(w.focused())
     s.typing = true
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
@@ -1268,7 +1268,7 @@ test "Backspace and Space edit a transcript line instead of running editor short
 }
 
 /// The fill a node shows now: its hover fill while it is painted hovered, else its own.
-priv fn shown_fill(w: ui.Scene<reel.app.Msg>, id: ui.Id) -> Option<ui.Color> {
+priv fn shown_fill(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> Option<ui.Color> {
     let .Some(ix) = w.slab.shown.find(id) else { return .None }
     let st = w.slab.shown.style[ix]
     if (w.slab.shown.state[ix] & ui.engine.HOVER) != 0u8 && st.hover_bg is .Some(_) { return st.hover_bg }
@@ -1279,11 +1279,11 @@ test "a library card and a list row stay hovered while the pointer moves over th
     for list in [false, true] {
         let s = lib_state()
         s.settings.library_list = list
-        let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+        let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
         w.prefer(.Full)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let c0 = reel.home.card_id(s, 0)
+        let c0 = redframe.home.card_id(s, 0)
         let rest = shown_fill(w, c0)
         let r0 = rect_of(w, c0)
         let th = rect_of(w, c0.child("th"))
@@ -1296,7 +1296,7 @@ test "a library card and a list row stay hovered while the pointer moves over th
             for _ in 0..2u64 {
                 let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
                 let f = shown_fill(w, c0)
-                assert f != rest && has(w, reel.home.actions_id(s, 0).child("rn"))
+                assert f != rest && has(w, redframe.home.actions_id(s, 0).child("rn"))
                 if hot is .None { hot = f } else { assert f == hot }
             }
         }
@@ -1308,27 +1308,27 @@ test "a library card and a list row stay hovered while the pointer moves over th
 }
 
 test "export: upscaled sizes get a heading badge and tooltips, not a loose note" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.has_doc = true
     s.doc.rec.meta.width = 1920
     s.doc.rec.meta.height = 1080
     s.doc.project.look.none = true
-    s.tab = reel.app.TAB_EXPORT
+    s.tab = redframe.app.TAB_EXPORT
     s.doc.project.output.height = 2
     let sh = ui.FakeShell {}
-    let w = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 1400.0)
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 1400.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let res = ui.key("root").child("main").child("mid").child("inspector").child("body").child("res")
     // 1080p fits: the note, no badge, and tips only on 1440p and 4K.
     assert w.slab.shown.find(res.child("h").child("n")) is .Some(_)
     assert w.slab.shown.find(res.child("h").child("b")) is .None
     let up: u64 = 0
-    for t in reel.tips.editor(s) { if t.text.starts_with("Larger than the recording (1080p)") { up += 1 } }
+    for t in redframe.tips.editor(s) { if t.text.starts_with("Larger than the recording (1080p)") { up += 1 } }
     assert up == 2
     // 4K: the badge shows, and the heading keeps its height.
     let h0 = rect_of(w, res.child("h")).h
     s.doc.project.output.height = 4
-    let w2 = ui.Scene.open<reel.app.Msg>(2048u64, 1200.0, 1400.0)
+    let w2 = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 1400.0)
     let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert w2.slab.shown.find(res.child("h").child("b")) is .Some(_)
     assert rect_of(w2, res.child("h")).h == h0
@@ -1336,14 +1336,14 @@ test "export: upscaled sizes get a heading badge and tooltips, not a loose note"
 
 test "the matched row and the extra presets line up with the preset grid; texture controls follow the choice" {
     let s = still_state()
-    s.pic_colors = [reel.palette.Swatch { color: 0x3060C0, share: 0.6 }]
+    s.pic_colors = [redframe.palette.Swatch { color: 0x3060C0, share: 0.6 }]
     let sh = ui.FakeShell {}
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let bg = look_body().child("bg")
     // Four matched swatches, from the first column; no label line under the grid.
-    let first = reel.palette.SHOWN[0]
-    let last4 = reel.palette.SHOWN[3]
+    let first = redframe.palette.SHOWN[0]
+    let last4 = redframe.palette.SHOWN[3]
     assert has(w, bg.child("mt").child("m$first")) && has(w, bg.child("mt").child("m$last4")) && !has(w, bg.child("extra")) && !has(w, bg.child("namerow"))
     assert rect_of(w, bg.child("mt").child("m$first")).x == rect_of(w, bg.child("sw").child("none")).x
     assert rect_of(w, bg.child("mt").child("m$last4")).x == rect_of(w, bg.child("sw").child("b2")).x
@@ -1352,30 +1352,30 @@ test "the matched row and the extra presets line up with the preset grid; textur
     assert mr.y > rect_of(w, bg.child("mt")).y && mr.x == rect_of(w, bg.child("sw")).x && mr.w < 100.0
     assert has(w, look_body().child("tex").child("seg")) && !has(w, look_body().child("tex").child("amt"))
     s.bg_more = true
-    s.doc.project.look.texture = reel.project.TEX_GRAIN
-    let w2 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    s.doc.project.look.texture = redframe.project.TEX_GRAIN
+    let w2 = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let last = reel.project.MORE_BACKGROUNDS[reel.project.MORE_BACKGROUNDS.len() - 1]
+    let last = redframe.project.MORE_BACKGROUNDS[redframe.project.MORE_BACKGROUNDS.len() - 1]
     assert has(w2, bg.child("extra").child("b$last"))
     assert rect_of(w2, bg.child("extra")).y > rect_of(w2, bg.child("more")).y
     assert has(w2, look_body().child("tex").child("amt")) && !has(w2, look_body().child("tex").child("size"))
     // No background: no texture section.
     s.doc.project.look.none = true
-    let w3 = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 1400.0)
+    let w3 = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 1400.0)
     let _ = w3.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w3, look_body().child("tex"))
 }
 
 test "background swatches name themselves in tooltips" {
     let s = still_state()
-    s.pic_colors = [reel.palette.Swatch { color: 0x3060C0, share: 0.6 }]
-    let tips = reel.tips.editor(s)
+    s.pic_colors = [redframe.palette.Swatch { color: 0x3060C0, share: 0.6 }]
+    let tips = redframe.tips.editor(s)
     assert tip_named(tips, "Dusk") && tip_named(tips, "Your own color or image") && tip_named(tips, "Soft, in colors from your screenshot")
     assert tip_named(tips, "Blur: the screenshot itself, blurred")
     assert !tip_named(tips, "Aurora")
 }
 
-priv fn tip_named(tips: [reel.tips.Tip], text: str) -> bool {
+priv fn tip_named(tips: [redframe.tips.Tip], text: str) -> bool {
     for t in tips { if t.text == text { return true } }
     false
 }
@@ -1383,15 +1383,15 @@ priv fn tip_named(tips: [reel.tips.Tip], text: str) -> bool {
 test "a click anywhere on a list row opens it, even on the title" {
     let s = dated_library()
     s.settings.library_list = true
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     for k in 0..3u64 {
         let i: u64 = 2
-        let row = rect_of(w, reel.home.card_id(s, i))
-        let t = rect_of(w, reel.home.card_id(s, i).child("meta").child("txt").child("a"))
+        let row = rect_of(w, redframe.home.card_id(s, i))
+        let t = rect_of(w, redframe.home.card_id(s, i).child("meta").child("txt").child("a"))
         // The title, the date line, and the empty space at the row's right.
         let (x, y) = if k == 0 { (t.x + 10.0, t.y + t.h * 0.5) } else if k == 1 { (t.x + 10.0, t.y + t.h + 8.0) } else { (row.x + row.w - 140.0, row.y + row.h * 0.5) }
         s.notice = ""
@@ -1404,10 +1404,10 @@ test "a click anywhere on a list row opens it, even on the title" {
 }
 
 test "the area card explains that Record and Screenshot both ask for the area" {
-    let s = reel.app.State {}
+    let s = redframe.app.State {}
     s.mode = 2
     s.screen_ok = true
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let card = ui.key("root").child("side").child("src").child("area")
@@ -1421,10 +1421,10 @@ test "switching inspector tabs starts the new tab at the top" {
     let s = still_state()
     s.doc.rec.meta.kind = "display"
     s.doc.rec.meta.duration = 10.0
-    s.tab = reel.app.TAB_LOOK
+    s.tab = redframe.app.TAB_LOOK
     s.bg_more = true
     let sh = ui.FakeShell {}
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 700.0)
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, 1200.0, 700.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let body = look_body()
     let r = rect_of(w, body)
@@ -1434,16 +1434,16 @@ test "switching inspector tabs starts the new tab at the top" {
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     }
     assert w.scroll_of(body) > 50.0
-    let _ = reel.app.tab_scroll(mut s, mut w)
-    s.tab = reel.app.TAB_CURSOR
-    assert reel.app.tab_scroll(mut s, mut w)
+    let _ = redframe.app.tab_scroll(mut s, mut w)
+    s.tab = redframe.app.TAB_CURSOR
+    assert redframe.app.tab_scroll(mut s, mut w)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert w.scroll_of(body) == 0.0
     // Staying on the tab leaves the scroll alone.
-    assert !reel.app.tab_scroll(mut s, mut w)
+    assert !redframe.app.tab_scroll(mut s, mut w)
 }
 
-priv fn hover_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+priv fn hover_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c: ui.Cmds<redframe.app.Msg>) -> ui.Cmds<redframe.app.Msg> {
     match msg {
         .HoverThumb { i } => s.hover_item = i
         .OpenItem { i } => s.notice = "open $i"
@@ -1454,11 +1454,11 @@ priv fn hover_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<
 
 test "the pointer on a recording's thumbnail tells the app, and a click still opens it" {
     let s = dated_library()
-    s.settings.library_kind = reel.library.KIND_RECS
-    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    s.settings.library_kind = redframe.library.KIND_RECS
+    let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let th = rect_of(w, reel.home.card_id(s, 1).child("th"))
+    let th = rect_of(w, redframe.home.card_id(s, 1).child("th"))
     let x = th.x + 20.0
     let y = th.y + th.h - 20.0
     w.input_with(mut s, ui.Input.Move { x, y }, draw, hover_on)
@@ -1471,12 +1471,12 @@ test "the pointer on a recording's thumbnail tells the app, and a click still op
     // Off the card: no card is hovered.
     w.input_with(mut s, ui.Input.Move { x: th.x + th.w + 6.0, y: th.y - 30.0 }, draw, hover_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.hover_item == reel.app.NO_HOVER
+    assert s.hover_item == redframe.app.NO_HOVER
 }
 
 test "the first cards of every tab get a slot ahead of time" {
     let s = dated_library()
-    let spare = reel.home.spare_thumbs(s)
+    let spare = redframe.home.spare_thumbs(s)
     // Each tab's first cards are spares; a small library is spare in full.
     for i in 0..s.library.len() { assert spare[i] }
 }

@@ -1,6 +1,6 @@
 /// The editable project saved beside each recording (`project.json`): edits and every look
 /// setting. Changing a project never changes the recording.
-namespace reel.project
+namespace redframe.project
 
 /// The shape of the output canvas.
 @derive(Copy, Eq, Show, std.Json)
@@ -58,7 +58,7 @@ pub struct Look {
     pub color: u32 = 0x8C5CFF
     /// The custom wallpaper's file name inside the project folder.
     pub image: str = ""
-    /// A background matched to the picture (`custom` is `Matched`): which of `reel.palette.NAMES`,
+    /// A background matched to the picture (`custom` is `Matched`): which of `redframe.palette.NAMES`,
     /// and its colors (kept, so the look stays the same if the picture's colors change).
     pub matched: u64 = 0
     pub matched_colors: Vec<u32> = []
@@ -78,7 +78,7 @@ pub const TEX_LINES: u64 = 4
 pub const TEXTURE_LABELS: [str; 5] = ["None", "Grain", "Dots", "Grid", "Lines"]
 
 /// The pattern's spacing in pixels on a 1080-pixel canvas.
-pub fn texture_spacing(size: f64) -> f64 { 14.0 + 50.0 * reel.math.clamp01(size) }
+pub fn texture_spacing(size: f64) -> f64 { 14.0 + 50.0 * redframe.math.clamp01(size) }
 
 /// Which custom background `Look` uses (`Off` uses the preset). `Gradient` is only read from
 /// projects made when custom gradients existed: loading turns it into `Off`.
@@ -112,7 +112,7 @@ pub struct CursorLook {
 pub struct ZoomLook {
     /// The scale new and automatic zooms use.
     pub scale: f64 = 2.0
-    pub pace: reel.camera.Pace = .Medium
+    pub pace: redframe.camera.Pace = .Medium
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -150,7 +150,7 @@ pub const AUDIO_BITS: f64 = 192000.0
 /// The video bitrate (bits per second) for a `w` × `h` MP4 at `fps`.
 pub fn video_bitrate(o: Output, w: u64, h: u64, fps: u64) -> f64 {
     let q = std.num.min<u64>(o.quality, 2)
-    let bits = reel.math.max((w * h * fps).to_f64() * BPP[q], MIN_BITS[q])
+    let bits = redframe.math.max((w * h * fps).to_f64() * BPP[q], MIN_BITS[q])
     std.f64.round(if o.codec == 1 { bits * HEVC_FACTOR } else { bits })
 }
 
@@ -164,7 +164,7 @@ pub fn jpeg_quality(o: Output) -> f64 {
 /// come out much smaller.
 pub fn mp4_bytes(o: Output, w: u64, h: u64, fps: u64, seconds: f64, audio: bool) -> u64 {
     let bits = video_bitrate(o, w, h, fps) + if audio { AUDIO_BITS } else { 0.0 }
-    std.f64.round(bits * reel.math.max(seconds, 0.0) / 8.0).to_u64()
+    std.f64.round(bits * redframe.math.max(seconds, 0.0) / 8.0).to_u64()
 }
 
 /// A file size for people: "840 KB", "48 MB", "1.2 GB".
@@ -195,11 +195,11 @@ pub struct Edits {
     pub trim_start: f64 = 0.0
     /// The trim end; a negative value means "the end of the recording".
     pub trim_end: f64 = -1.0
-    pub cuts: Vec<reel.timeline.Span> = []
-    pub speeds: Vec<reel.timeline.SpeedSpan> = []
-    pub zooms: Vec<reel.camera.Zoom> = []
+    pub cuts: Vec<redframe.timeline.Span> = []
+    pub speeds: Vec<redframe.timeline.SpeedSpan> = []
+    pub zooms: Vec<redframe.camera.Zoom> = []
     /// Facecam layout segments: stretches where the camera hides or fills the canvas.
-    pub faces: Vec<reel.face.Span> = []
+    pub faces: Vec<redframe.face.Span> = []
 }
 
 @derive(Show, std.Json)
@@ -210,11 +210,11 @@ pub struct Project {
     pub cursor: CursorLook = CursorLook {}
     pub zoom: ZoomLook = ZoomLook {}
     /// The facecam's look (recordings with a camera).
-    pub face: reel.face.Look = reel.face.Look {}
+    pub face: redframe.face.Look = redframe.face.Look {}
     /// The captions' look and the user's fixes to them.
-    pub captions: reel.captions.Look = reel.captions.Look {}
+    pub captions: redframe.captions.Look = redframe.captions.Look {}
     /// The keyboard shortcuts' look.
-    pub keys: reel.keys.Look = reel.keys.Look {}
+    pub keys: redframe.keys.Look = redframe.keys.Look {}
     pub output: Output = Output {}
     pub system_volume: f64 = 1.0
     pub mic_volume: f64 = 1.0
@@ -223,28 +223,28 @@ pub struct Project {
     /// True once automatic zooms were proposed (so reopening does not propose them again).
     pub auto_zoomed: bool = false
     /// The part of the source to show (screenshots; the whole image by default).
-    pub crop: reel.crop.Crop = reel.crop.Crop {}
+    pub crop: redframe.crop.Crop = redframe.crop.Crop {}
     /// Markup on a screenshot, in fractions of the full image (before the crop).
-    pub marks: Vec<reel.markup.Mark> = []
+    pub marks: Vec<redframe.markup.Mark> = []
     /// The name the user gave the item on Home (empty: show the source name).
     pub title: str = ""
 }
 
 /// The source size in pixels after the crop.
-pub fn Project.src_size(p: Project, meta: reel.rec.Meta) -> (u64, u64) {
+pub fn Project.src_size(p: Project, meta: redframe.rec.Meta) -> (u64, u64) {
     if p.crop.is_full() { (meta.width, meta.height) } else { p.crop.pixels(meta.width, meta.height) }
 }
 
 pub fn Project.trim_end(p: Project, duration: f64) -> f64 {
-    if p.edits.trim_end < 0.0 { duration } else { reel.math.min(p.edits.trim_end, duration) }
+    if p.edits.trim_end < 0.0 { duration } else { redframe.math.min(p.edits.trim_end, duration) }
 }
 
-pub fn Project.pieces(p: Project, duration: f64) -> Vec<reel.timeline.Piece> {
-    reel.timeline.build(duration, p.edits.trim_start, p.trim_end(duration), p.edits.cuts, p.edits.speeds)
+pub fn Project.pieces(p: Project, duration: f64) -> Vec<redframe.timeline.Piece> {
+    redframe.timeline.build(duration, p.edits.trim_start, p.trim_end(duration), p.edits.cuts, p.edits.speeds)
 }
 
-pub fn Project.cursor_params(p: Project) -> reel.cursor.Params {
-    reel.cursor.Params { smoothing: p.cursor.smoothing, glide: p.cursor.glide, hide_idle: p.cursor.hide_idle }
+pub fn Project.cursor_params(p: Project) -> redframe.cursor.Params {
+    redframe.cursor.Params { smoothing: p.cursor.smoothing, glide: p.cursor.glide, hide_idle: p.cursor.hide_idle }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -347,7 +347,7 @@ pub const RIPPLE_COLORS: [u32; 5] = [0xFFFFFF, 0x0A84FF, 0xFFD60A, 0xFF375F, 0x3
 
 /// Round to an even pixel count (video encoders need even sizes).
 pub fn even(x: f64) -> u64 {
-    let n = std.f64.round(reel.math.max(x, 2.0)).to_u64()
+    let n = std.f64.round(redframe.math.max(x, 2.0)).to_u64()
     if n % 2 == 1 { n + 1 } else { n }
 }
 
@@ -360,7 +360,7 @@ pub fn Look.framed(l: Look) -> Look {
 pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
     let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
     let ratio = look.ratio(src_aspect)
-    let h = if height == 0 { reel.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
+    let h = if height == 0 { redframe.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
     // Tall canvases keep the chosen size on their width instead (a 1080p portrait video is
     // 1080 wide).
     if ratio < 1.0 {
@@ -372,11 +372,11 @@ pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64
 }
 
 /// Where the recording sits on a canvas of the given aspect (fractions of the canvas).
-pub fn content(look: Look, src_aspect: f64) -> reel.camera.Content {
+pub fn content(look: Look, src_aspect: f64) -> redframe.camera.Content {
     let ratio = look.ratio(src_aspect)
     let look = look.framed()
     // Padding is a share of the shorter side; express it per axis.
-    let pad = reel.math.clamp(look.padding, 0.0, 0.3)
+    let pad = redframe.math.clamp(look.padding, 0.0, 0.3)
     let px = if ratio >= 1.0 { pad / ratio } else { pad }
     let py = if ratio >= 1.0 { pad } else { pad * ratio }
     let aw = 1.0 - 2.0 * px
@@ -388,7 +388,7 @@ pub fn content(look: Look, src_aspect: f64) -> reel.camera.Content {
         h = ah
         w = h * src_aspect / ratio
     }
-    reel.camera.Content { x: (1.0 - w) * 0.5, y: (1.0 - h) * 0.5, w, h }
+    redframe.camera.Content { x: (1.0 - w) * 0.5, y: (1.0 - h) * 0.5, w, h }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -421,22 +421,22 @@ pub struct RenderStyle {
     pub src_h: u64
     pub src_scale: f64
     pub cursor_dir: str
-    pub cursors: Vec<reel.rec.CursorImage>
+    pub cursors: Vec<redframe.rec.CursorImage>
     pub show_cursor: bool
     pub ripples: bool
     pub ripple_color: u32
     /// Largest ripple radius in canvas pixels.
     pub ripple_size: f64
     pub blur: f64
-    pub marks: Vec<reel.markup.Mark>
+    pub marks: Vec<redframe.markup.Mark>
     /// The facecam, when the recording has one and it is shown.
-    pub face: Option<reel.face.Style> = .None
+    pub face: Option<redframe.face.Style> = .None
     /// The captions, when there are any and they are shown (set by the caller, who has the cues).
-    pub captions: Option<reel.captions.Style> = .None
+    pub captions: Option<redframe.captions.Style> = .None
     /// The JPEG quality (0..1), for a screenshot exported as JPEG.
     pub jpeg_quality: f64 = 0.85
     /// The keyboard shortcuts, when the recording has any and they are shown (set by the caller).
-    pub keys: Option<reel.keys.Style> = .None
+    pub keys: Option<redframe.keys.Style> = .None
     /// The texture over the background (`TEX_*`), its strength, its spacing in canvas pixels, and
     /// whether its ink is white.
     pub tex_kind: u64 = 0
@@ -461,24 +461,24 @@ pub fn Paint.dark(p: Paint) -> bool {
     let c = p.colors
     if p.kind == BG_BLUR || p.kind == BG_IMAGE || c.len() == 0 { return true }
     let y = if p.kind == BG_SOLID || c.len() < 2 {
-        reel.palette.luma(c[0])
+        redframe.palette.luma(c[0])
     } else if p.kind == BG_LINEAR {
-        (reel.palette.luma(c[0]) + reel.palette.luma(c[1])) / 2.0
+        (redframe.palette.luma(c[0]) + redframe.palette.luma(c[1])) / 2.0
     } else {
-        let sum = 0.4 * reel.palette.luma(c[0])
-        for i in 1..std.num.min<u64>(c.len(), 4) { sum += 0.2 * reel.palette.luma(c[i]) }
+        let sum = 0.4 * redframe.palette.luma(c[0])
+        for i in 1..std.num.min<u64>(c.len(), 4) { sum += 0.2 * redframe.palette.luma(c[i]) }
         sum
     }
     y < 0.6
 }
 
 /// The background a project paints. A custom image that is not set falls back to the preset.
-pub fn paint(p: Project, meta: reel.rec.Meta, dir: str) -> Paint {
+pub fn paint(p: Project, meta: redframe.rec.Meta, dir: str) -> Paint {
     let l = p.look
     if l.custom == .Solid { return Paint { kind: BG_SOLID, colors: [l.color], angle: 0.0 } }
     if l.custom == .Matched && l.matched_colors.len() > 0 {
-        let k = std.num.min<u64>(l.matched, reel.palette.COUNT - 1)
-        return Paint { kind: reel.palette.KINDS[k], colors: l.matched_colors.clone(), angle: reel.palette.ANGLES[k] }
+        let k = std.num.min<u64>(l.matched, redframe.palette.COUNT - 1)
+        return Paint { kind: redframe.palette.KINDS[k], colors: l.matched_colors.clone(), angle: redframe.palette.ANGLES[k] }
     }
     if l.custom == .Image && l.image.len() > 0 {
         return Paint { kind: BG_IMAGE, colors: [0x1C1C1E], angle: 0.0, image: std.path.join(dir, l.image) }
@@ -496,15 +496,15 @@ pub fn paint(p: Project, meta: reel.rec.Meta, dir: str) -> Paint {
     Paint { kind: bg.kind, colors, angle: bg.angle }
 }
 
-pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
+pub fn render_style(p: Project, meta: redframe.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
     let (sw, sh) = p.src_size(meta)
     let src_aspect = if sh == 0 { 16.0 / 9.0 } else { sw.to_f64() / sh.to_f64() }
     let c = content(p.look, src_aspect)
     let w = out_w.to_f64()
     let h = out_h.to_f64()
-    let unit = reel.math.min(w, h) / 1080.0
+    let unit = redframe.math.min(w, h) / 1080.0
     let bg = paint(p, meta, dir)
-    let cursors: Vec<reel.rec.CursorImage> = []
+    let cursors: Vec<redframe.rec.CursorImage> = []
     for ci in meta.cursors { cursors.push(ci.clone()) }
     let content_px_w = c.w * w
     RenderStyle {
@@ -535,12 +535,12 @@ pub fn render_style(p: Project, meta: reel.rec.Meta, dir: str, out_w: u64, out_h
         // A still has no cursor track: any cursor is already in the image.
         show_cursor: p.cursor.show && meta.kind != "still"
         ripples: p.cursor.ripples && meta.kind != "still"
-        ripple_color: RIPPLE_COLORS[reel.math.min(p.cursor.ripple_color.to_f64(), (RIPPLE_COLORS.len() - 1).to_f64()).to_u64()]
+        ripple_color: RIPPLE_COLORS[redframe.math.min(p.cursor.ripple_color.to_f64(), (RIPPLE_COLORS.len() - 1).to_f64()).to_u64()]
         // About a fingertip on the recording, grown with the cursor size.
-        ripple_size: content_px_w / reel.math.max(sw.to_f64(), 1.0) * meta.scale * 22.0 * reel.math.max(1.0, p.cursor.size * 0.75)
+        ripple_size: content_px_w / redframe.math.max(sw.to_f64(), 1.0) * meta.scale * 22.0 * redframe.math.max(1.0, p.cursor.size * 0.75)
         blur: p.cursor.blur
         marks: p.marks.clone()
-        face: if meta.has_camera && p.face.show && meta.kind != "still" { .Some(reel.face.style(p.face)) } else { .None }
+        face: if meta.has_camera && p.face.show && meta.kind != "still" { .Some(redframe.face.style(p.face)) } else { .None }
     }
 }
 
@@ -559,12 +559,12 @@ test "canvas sizes are even and follow the aspect" {
 test "content fits inside the padding and keeps the recording's shape" {
     let look = Look { padding: 0.1, aspect: .Wide }
     let c = content(look, 16.0 / 9.0)
-    assert reel.math.abs(c.y - 0.1) < 1e-9
-    assert reel.math.abs(c.h - 0.8) < 1e-9
-    assert reel.math.abs(c.w - 0.8) < 1e-9
+    assert redframe.math.abs(c.y - 0.1) < 1e-9
+    assert redframe.math.abs(c.h - 0.8) < 1e-9
+    assert redframe.math.abs(c.w - 0.8) < 1e-9
     let tall = content(Look { padding: 0.1, aspect: .Square }, 16.0 / 9.0)
     // A wide recording on a square canvas is limited by width.
-    assert reel.math.abs(tall.w - 0.8) < 1e-9
+    assert redframe.math.abs(tall.w - 0.8) < 1e-9
     assert tall.h < tall.w
     let none = content(Look { padding: 0.0 }, 1.5)
     assert none.w == 1.0 && none.h == 1.0
@@ -572,8 +572,8 @@ test "content fits inside the padding and keeps the recording's shape" {
 
 test "projects round trip through json" {
     let p = Project {}
-    p.edits.cuts.push(reel.timeline.Span { start: 1.0, end: 2.0 })
-    p.edits.zooms.push(reel.camera.Zoom { start: 3.0, end: 5.0, focus: .Point { x: 0.2, y: 0.3 } })
+    p.edits.cuts.push(redframe.timeline.Span { start: 1.0, end: 2.0 })
+    p.edits.zooms.push(redframe.camera.Zoom { start: 3.0, end: 5.0, focus: .Point { x: 0.2, y: 0.3 } })
     let text = std.json.encode(p)
     let back: Project = std.json.decode(text)?
     assert back.edits.cuts.len() == 1
@@ -603,7 +603,7 @@ test "hex colors print and parse" {
 }
 
 test "the background paint: presets, blur, custom colors and images" {
-    let m = reel.rec.Meta {}
+    let m = redframe.rec.Meta {}
     let p = Project {}
     assert paint(p, m, "/r").kind == BG_MESH
     // Blur: a movie blurs the frame at the trim start; a still blurs its own image.

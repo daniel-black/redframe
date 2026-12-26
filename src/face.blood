@@ -8,7 +8,7 @@
 /// to the other side so it never covers what the zoom is showing.
 ///
 /// Positions are fractions of the output canvas from the top left.
-namespace reel.face
+namespace redframe.face
 
 pub const SHAPE_CIRCLE: u64 = 0
 pub const SHAPE_SQUARE: u64 = 1
@@ -62,8 +62,8 @@ pub fn shape_aspect(shape: u64) -> f64 { if shape == SHAPE_RECT { 4.0 / 3.0 } el
 
 /// The bubble's size in canvas fractions (width, height) on a canvas `ratio` wide per unit high.
 pub fn bubble_size(l: Look, ratio: f64) -> (f64, f64) {
-    let h = reel.math.clamp(l.size, 0.08, 0.6)
-    (h * shape_aspect(l.shape) / reel.math.max(ratio, 0.1), h)
+    let h = redframe.math.clamp(l.size, 0.08, 0.6)
+    (h * shape_aspect(l.shape) / redframe.math.max(ratio, 0.1), h)
 }
 
 /// The space between the bubble and the canvas edges: a share of the canvas height.
@@ -72,7 +72,7 @@ pub const MARGIN: f64 = 0.04
 /// The bubble's center in `corner`.
 pub fn corner_center(l: Look, corner: u64, ratio: f64) -> (f64, f64) {
     let (bw, bh) = bubble_size(l, ratio)
-    let mx = MARGIN / reel.math.max(ratio, 0.1)
+    let mx = MARGIN / redframe.math.max(ratio, 0.1)
     let left = corner == CORNER_TL || corner == CORNER_BL
     let top = corner == CORNER_TL || corner == CORNER_TR
     let x = if left { mx + bw * 0.5 } else { 1.0 - mx - bw * 0.5 }
@@ -105,32 +105,32 @@ const GLIDE: f64 = 7.0
 const ZOOMED: f64 = 1.05
 
 pub struct Path {
-    pub show: reel.math.Track = reel.math.Track {}
-    pub full: reel.math.Track = reel.math.Track {}
-    pub x: reel.math.Track = reel.math.Track {}
-    pub y: reel.math.Track = reel.math.Track {}
+    pub show: redframe.math.Track = redframe.math.Track {}
+    pub full: redframe.math.Track = redframe.math.Track {}
+    pub x: redframe.math.Track = redframe.math.Track {}
+    pub y: redframe.math.Track = redframe.math.Track {}
 }
 
 /// How far into span `s` time `t` is, eased at both edges (0 outside, 1 well inside).
 pub fn envelope(s: Span, t: f64) -> f64 {
     if t <= s.start || t >= s.end { return 0.0 }
-    let ramp = reel.math.min(RAMP, (s.end - s.start) * 0.5)
+    let ramp = redframe.math.min(RAMP, (s.end - s.start) * 0.5)
     if ramp <= 0.0 { return 0.0 }
-    reel.math.min(reel.math.smooth((t - s.start) / ramp), reel.math.smooth((s.end - t) / ramp))
+    redframe.math.min(redframe.math.smooth((t - s.start) / ramp), redframe.math.smooth((s.end - t) / ramp))
 }
 
 /// Whether the point (x, y) is inside the bubble centered at (cx, cy), with some room around it.
 priv fn near_bubble(l: Look, ratio: f64, cx: f64, cy: f64, x: f64, y: f64) -> bool {
     let (bw, bh) = bubble_size(l, ratio)
     let room = 0.04
-    reel.math.abs(x - cx) <= bw * 0.5 + room / reel.math.max(ratio, 0.1) && reel.math.abs(y - cy) <= bh * 0.5 + room
+    redframe.math.abs(x - cx) <= bw * 0.5 + room / redframe.math.max(ratio, 0.1) && redframe.math.abs(y - cy) <= bh * 0.5 + room
 }
 
 /// Builds the facecam paths over `duration` seconds of source time. `ratio` is the canvas's
 /// width over height; `cam` and `cursor` give where the zoom looks and where the pointer is (in
 /// canvas fractions, through `content`).
-pub fn build(l: Look, spans: [Span], cam: reel.camera.Path, cursor: reel.cursor.Path, content: reel.camera.Content, ratio: f64, duration: f64) -> Path {
-    let n = reel.math.sample_count(duration, HZ)
+pub fn build(l: Look, spans: [Span], cam: redframe.camera.Path, cursor: redframe.cursor.Path, content: redframe.camera.Content, ratio: f64, duration: f64) -> Path {
+    let n = redframe.math.sample_count(duration, HZ)
     let shows: Vec<f64> = Vec.with_capacity(n)
     let fulls: Vec<f64> = Vec.with_capacity(n)
     let xs: Vec<f64> = Vec.with_capacity(n)
@@ -149,8 +149,8 @@ pub fn build(l: Look, spans: [Span], cam: reel.camera.Path, cursor: reel.cursor.
         for s in spans {
             let e = envelope(s, t)
             match s.mode {
-                .Hidden => hidden = reel.math.max(hidden, e)
-                .Full => full = reel.math.max(full, e)
+                .Hidden => hidden = redframe.math.max(hidden, e)
+                .Full => full = redframe.math.max(full, e)
             }
         }
         // Out of the way of zoomed-in content: where the cursor shows on the output.
@@ -177,18 +177,18 @@ pub fn build(l: Look, spans: [Span], cam: reel.camera.Path, cursor: reel.cursor.
             }
         }
         let (gx, gy) = corner_center(l, corner, ratio)
-        reel.math.spring_step(mut x, mut vx, gx, GLIDE, dt)
-        reel.math.spring_step(mut y, mut vy, gy, GLIDE, dt)
+        redframe.math.spring_step(mut x, mut vx, gx, GLIDE, dt)
+        redframe.math.spring_step(mut y, mut vy, gy, GLIDE, dt)
         shows.push(1.0 - hidden)
         fulls.push(full)
         xs.push(x)
         ys.push(y)
     }
     Path {
-        show: reel.math.Track { hz: HZ, v: shows }
-        full: reel.math.Track { hz: HZ, v: fulls }
-        x: reel.math.Track { hz: HZ, v: xs }
-        y: reel.math.Track { hz: HZ, v: ys }
+        show: redframe.math.Track { hz: HZ, v: shows }
+        full: redframe.math.Track { hz: HZ, v: fulls }
+        x: redframe.math.Track { hz: HZ, v: xs }
+        y: redframe.math.Track { hz: HZ, v: ys }
     }
 }
 
@@ -215,15 +215,15 @@ pub struct Style {
 pub fn style(l: Look) -> Style {
     Style {
         shape: l.shape
-        size: reel.math.clamp(l.size, 0.08, 0.6)
+        size: redframe.math.clamp(l.size, 0.08, 0.6)
         mirror: l.mirror
         bg: l.bg
-        blur: reel.math.clamp(l.blur, 0.0, 1.0)
+        blur: redframe.math.clamp(l.blur, 0.0, 1.0)
         border: l.border
         border_color: l.border_color
         border_w: 0.015
         shadow: l.shadow
-        frame_zoom: reel.math.clamp(l.frame_zoom, 1.0, 2.5)
+        frame_zoom: redframe.math.clamp(l.frame_zoom, 1.0, 2.5)
         frame_x: 0.5
         frame_y: 0.5
     }
@@ -259,11 +259,11 @@ pub fn sort(mut spans: Vec<Span>) {
 // Tests
 // ---------------------------------------------------------------------------------------------
 
-priv fn still_cursor(x: f64, y: f64, duration: f64) -> reel.cursor.Path {
-    let n = reel.math.sample_count(duration, reel.cursor.HZ)
-    reel.cursor.Path {
-        x: reel.math.Track { hz: reel.cursor.HZ, v: Vec.filled(n, x) }
-        y: reel.math.Track { hz: reel.cursor.HZ, v: Vec.filled(n, y) }
+priv fn still_cursor(x: f64, y: f64, duration: f64) -> redframe.cursor.Path {
+    let n = redframe.math.sample_count(duration, redframe.cursor.HZ)
+    redframe.cursor.Path {
+        x: redframe.math.Track { hz: redframe.cursor.HZ, v: Vec.filled(n, x) }
+        y: redframe.math.Track { hz: redframe.cursor.HZ, v: Vec.filled(n, y) }
     }
 }
 
@@ -271,29 +271,29 @@ test "the bubble sits in its corner, inside the margin, whatever the canvas shap
     let l = Look {}
     let (x, y) = corner_center(l, CORNER_BR, 16.0 / 9.0)
     let (bw, bh) = bubble_size(l, 16.0 / 9.0)
-    assert reel.math.abs(y + bh * 0.5 - (1.0 - MARGIN)) < 1e-9
+    assert redframe.math.abs(y + bh * 0.5 - (1.0 - MARGIN)) < 1e-9
     assert x + bw * 0.5 < 1.0 && x > 0.5
     // A circle is as wide as it is tall in pixels.
-    assert reel.math.abs(bw * 16.0 / 9.0 - bh) < 1e-9
+    assert redframe.math.abs(bw * 16.0 / 9.0 - bh) < 1e-9
     let (tx, ty) = corner_center(l, CORNER_TL, 1.0)
     assert tx < 0.5 && ty < 0.5
     let r = Look { shape: SHAPE_RECT }
-    assert reel.math.abs(bubble_size(r, 1.0).0 - bubble_size(r, 1.0).1 * 4.0 / 3.0) < 1e-9
+    assert redframe.math.abs(bubble_size(r, 1.0).0 - bubble_size(r, 1.0).1 * 4.0 / 3.0) < 1e-9
     assert across(CORNER_BR) == CORNER_BL && across(CORNER_TL) == CORNER_TR
 }
 
 test "layout segments hide the camera or grow it, easing at their edges" {
     let l = Look {}
     let spans: Vec<Span> = [Span { start: 2.0, end: 4.0, mode: .Hidden }, Span { start: 6.0, end: 9.0, mode: .Full }]
-    let cam = reel.camera.build([], still_cursor(0.5, 0.5, 10.0), reel.camera.Content {}, 10.0, .Medium)
-    let p = build(l, spans, cam, still_cursor(0.5, 0.5, 10.0), reel.camera.Content {}, 16.0 / 9.0, 10.0)
+    let cam = redframe.camera.build([], still_cursor(0.5, 0.5, 10.0), redframe.camera.Content {}, 10.0, .Medium)
+    let p = build(l, spans, cam, still_cursor(0.5, 0.5, 10.0), redframe.camera.Content {}, 16.0 / 9.0, 10.0)
     assert p.show.at(1.0) == 1.0 && p.show.at(3.0) < 0.01
     // Half-way through the ramp, half shown.
     assert p.show.at(2.0 + RAMP * 0.5) > 0.3 && p.show.at(2.0 + RAMP * 0.5) < 0.7
     assert p.full.at(5.0) == 0.0 && p.full.at(7.5) > 0.99 && p.full.at(9.5) == 0.0
     // Without zooms the bubble stays home.
     let (hx, hy) = corner_center(l, CORNER_BR, 16.0 / 9.0)
-    assert reel.math.abs(p.x.at(8.0) - hx) < 1e-6 && reel.math.abs(p.y.at(8.0) - hy) < 1e-6
+    assert redframe.math.abs(p.x.at(8.0) - hx) < 1e-6 && redframe.math.abs(p.y.at(8.0) - hy) < 1e-6
 }
 
 test "while zoomed, the bubble moves aside from the cursor, then comes home" {
@@ -301,19 +301,19 @@ test "while zoomed, the bubble moves aside from the cursor, then comes home" {
     let dur = 12.0
     // The cursor rests at the bottom right of the recording, under the bubble once zoomed.
     let cur = still_cursor(0.97, 0.95, dur)
-    let zooms: Vec<reel.camera.Zoom> = [reel.camera.Zoom { start: 2.0, end: 7.0, scale: 2.0, focus: .Point { x: 0.97, y: 0.95 } }]
-    let cam = reel.camera.build(zooms, cur, reel.camera.Content {}, dur, .Medium)
-    let p = build(l, [], cam, cur, reel.camera.Content {}, 16.0 / 9.0, dur)
+    let zooms: Vec<redframe.camera.Zoom> = [redframe.camera.Zoom { start: 2.0, end: 7.0, scale: 2.0, focus: .Point { x: 0.97, y: 0.95 } }]
+    let cam = redframe.camera.build(zooms, cur, redframe.camera.Content {}, dur, .Medium)
+    let p = build(l, [], cam, cur, redframe.camera.Content {}, 16.0 / 9.0, dur)
     let (hx, _) = corner_center(l, CORNER_BR, 16.0 / 9.0)
     let (ax, _) = corner_center(l, CORNER_BL, 16.0 / 9.0)
-    assert reel.math.abs(p.x.at(1.0) - hx) < 1e-6
+    assert redframe.math.abs(p.x.at(1.0) - hx) < 1e-6
     // Well into the zoom it sits bottom left...
-    assert reel.math.abs(p.x.at(5.5) - ax) < 0.01
+    assert redframe.math.abs(p.x.at(5.5) - ax) < 0.01
     // ...and after the zoom it is back home.
-    assert reel.math.abs(p.x.at(11.5) - hx) < 0.01
+    assert redframe.math.abs(p.x.at(11.5) - hx) < 0.01
     // Switched off: it stays put.
-    let still = build(Look { avoid: false }, [], cam, cur, reel.camera.Content {}, 16.0 / 9.0, dur)
-    assert reel.math.abs(still.x.at(5.5) - hx) < 1e-6
+    let still = build(Look { avoid: false }, [], cam, cur, redframe.camera.Content {}, 16.0 / 9.0, dur)
+    assert redframe.math.abs(still.x.at(5.5) - hx) < 1e-6
 }
 
 test "the style keeps values in range" {

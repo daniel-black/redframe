@@ -1,6 +1,6 @@
 /// Backgrounds that match the picture: the native renderer finds the picture's main colors, and
 /// this turns them into a few gradients and fills that go with it.
-namespace reel.palette
+namespace redframe.palette
 
 /// One of the picture's main colors and its share of the picture (0 to 1).
 @derive(Copy, Eq, Show)
@@ -32,17 +32,17 @@ pub fn to_hsl(c: u32) -> Hsl {
     let r = channel(c, 16)
     let g = channel(c, 8)
     let b = channel(c, 0)
-    let hi = reel.math.max(r, reel.math.max(g, b))
-    let lo = reel.math.min(r, reel.math.min(g, b))
+    let hi = redframe.math.max(r, redframe.math.max(g, b))
+    let lo = redframe.math.min(r, redframe.math.min(g, b))
     let l = (hi + lo) / 2.0
     let d = hi - lo
     if d < 1e-9 { return Hsl { h: 0.0, s: 0.0, l } }
-    let s = d / (1.0 - reel.math.abs(2.0 * l - 1.0))
+    let s = d / (1.0 - redframe.math.abs(2.0 * l - 1.0))
     let h = if hi == r { 60.0 * (((g - b) / d) + (if g < b { 6.0 } else { 0.0 })) } else if hi == g { 60.0 * ((b - r) / d + 2.0) } else { 60.0 * ((r - g) / d + 4.0) }
-    Hsl { h, s: reel.math.clamp01(s), l }
+    Hsl { h, s: redframe.math.clamp01(s), l }
 }
 
-priv fn byte(x: f64) -> u32 { std.f64.round(reel.math.clamp01(x) * 255.0).to_u64().to_u32() }
+priv fn byte(x: f64) -> u32 { std.f64.round(redframe.math.clamp01(x) * 255.0).to_u64().to_u32() }
 
 /// The hue as a 0..360 angle, whatever the input.
 pub fn wrap(h: f64) -> f64 {
@@ -51,12 +51,12 @@ pub fn wrap(h: f64) -> f64 {
 }
 
 pub fn from_hsl(x: Hsl) -> u32 {
-    let s = reel.math.clamp01(x.s)
-    let l = reel.math.clamp01(x.l)
-    let c = (1.0 - reel.math.abs(2.0 * l - 1.0)) * s
+    let s = redframe.math.clamp01(x.s)
+    let l = redframe.math.clamp01(x.l)
+    let c = (1.0 - redframe.math.abs(2.0 * l - 1.0)) * s
     let hp = wrap(x.h) / 60.0
     let m2 = hp - 2.0 * std.f64.floor(hp / 2.0)
-    let xx = c * (1.0 - reel.math.abs(m2 - 1.0))
+    let xx = c * (1.0 - redframe.math.abs(m2 - 1.0))
     let z: f64 = 0.0
     let (r, g, b) = if hp < 1.0 { (c, xx, z) } else if hp < 2.0 { (xx, c, z) } else if hp < 3.0 { (z, c, xx) } else if hp < 4.0 { (z, xx, c) } else if hp < 5.0 { (xx, z, c) } else { (c, z, xx) }
     let m = l - c / 2.0
@@ -65,7 +65,7 @@ pub fn from_hsl(x: Hsl) -> u32 {
 
 /// The distance between two hues around the color wheel (0 to 180).
 pub fn hue_gap(a: f64, b: f64) -> f64 {
-    let d = reel.math.abs(wrap(a) - wrap(b))
+    let d = redframe.math.abs(wrap(a) - wrap(b))
     if d > 180.0 { 360.0 - d } else { d }
 }
 
@@ -78,7 +78,7 @@ pub fn accents(colors: [Swatch]) -> Vec<Hsl> {
         let x = to_hsl(c.color)
         // Colorful, not near black or white, and not a speck.
         cand.push(x)
-        score.push(x.s * (1.0 - reel.math.min(reel.math.abs(x.l - 0.5) * 1.6, 0.95)) * std.f64.sqrt(c.share + 0.02))
+        score.push(x.s * (1.0 - redframe.math.min(redframe.math.abs(x.l - 0.5) * 1.6, 0.95)) * std.f64.sqrt(c.share + 0.02))
     }
     let out: Vec<Hsl> = []
     let used: Vec<bool> = []
@@ -109,7 +109,7 @@ pub fn accents(colors: [Swatch]) -> Vec<Hsl> {
     if out.len() == 1 { out.push(Hsl { h: wrap(a + 40.0), s: s0, l: 0.5 }) }
     if out.len() == 2 { out.push(Hsl { h: wrap(a - 40.0), s: s0, l: 0.5 }) }
     // Rich but not loud.
-    for i in 0..out.len() { out[i].s = reel.math.clamp(out[i].s, 0.45, 0.85) }
+    for i in 0..out.len() { out[i].s = redframe.math.clamp(out[i].s, 0.45, 0.85) }
     out
 }
 
@@ -122,7 +122,7 @@ pub fn colors(pic: [Swatch], i: u64) -> [u32; 4] {
     let a1 = a[1]
     let a2 = a[2]
     match i {
-        0 => [at(a0, reel.math.min(a0.s, 0.7), 0.14), at(a0, a0.s, 0.55), at(a1, a1.s, 0.6), at(a2, a2.s, 0.5)]
+        0 => [at(a0, redframe.math.min(a0.s, 0.7), 0.14), at(a0, a0.s, 0.55), at(a1, a1.s, 0.6), at(a2, a2.s, 0.5)]
         1 => [at(a0, 0.45, 0.9), at(a1, 0.6, 0.8), at(a2, 0.55, 0.84), at(a0, 0.6, 0.78)]
         2 => [at(a0, a0.s, 0.58), at(a1, a1.s, 0.45), 0, 0]
         3 => [at(a0, 0.55, 0.24), at(a1, 0.6, 0.08), 0, 0]
@@ -137,9 +137,9 @@ pub fn colors(pic: [Swatch], i: u64) -> [u32; 4] {
 }
 
 /// Matched background `i` as a preset.
-pub fn background(pic: [Swatch], i: u64) -> reel.project.Background {
+pub fn background(pic: [Swatch], i: u64) -> redframe.project.Background {
     let k = std.num.min<u64>(i, COUNT - 1)
-    reel.project.Background { name: NAMES[k].clone(), kind: KINDS[k], colors: colors(pic, k), angle: ANGLES[k] }
+    redframe.project.Background { name: NAMES[k].clone(), kind: KINDS[k], colors: colors(pic, k), angle: ANGLES[k] }
 }
 
 /// How light a color looks, 0 to 1.

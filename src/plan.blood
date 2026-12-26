@@ -3,7 +3,7 @@
 /// `Model` caches the expensive parts (the cursor and camera paths) and rebuilds each one only
 /// when the settings it depends on change. `Model.spec` fills one frame's numbers; the native
 /// renderer reads them by the field indexes below.
-namespace reel.plan
+namespace redframe.plan
 
 /// Numbers per frame.
 pub const SPEC: u64 = 32
@@ -35,17 +35,17 @@ pub const F_KEY_SHOW: u64 = 31
 
 pub struct Model {
     pub duration: f64 = 0.0
-    pub pieces: Vec<reel.timeline.Piece> = []
-    pub cursor: reel.cursor.Path = reel.cursor.Path {}
-    pub camera: reel.camera.Path = reel.camera.Path {}
-    pub content: reel.camera.Content = reel.camera.Content {}
-    pub face: reel.face.Path = reel.face.Path {}
+    pub pieces: Vec<redframe.timeline.Piece> = []
+    pub cursor: redframe.cursor.Path = redframe.cursor.Path {}
+    pub camera: redframe.camera.Path = redframe.camera.Path {}
+    pub content: redframe.camera.Content = redframe.camera.Content {}
+    pub face: redframe.face.Path = redframe.face.Path {}
     /// The caption cues, in source time.
-    pub cues: Vec<reel.captions.Cue> = []
+    pub cues: Vec<redframe.captions.Cue> = []
     /// The keyboard shortcut cues, in source time.
-    pub key_cues: Vec<reel.keys.Cue> = []
+    pub key_cues: Vec<redframe.keys.Cue> = []
     /// The settings each cache was built from.
-    priv cursor_key: Option<reel.cursor.Params> = .None
+    priv cursor_key: Option<redframe.cursor.Params> = .None
     priv camera_key: str = ""
     priv face_key: str = ""
     priv cues_key: str = ""
@@ -55,22 +55,22 @@ pub struct Model {
 pub fn Model.new() -> Model { Model {} }
 
 /// Brings every cache up to date with `p`. Cheap when nothing relevant changed.
-pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording) {
+pub fn Model.update(mut m: Model, p: redframe.project.Project, r: redframe.rec.Recording) {
     m.duration = r.meta.duration
     m.pieces = p.pieces(m.duration)
     let params = p.cursor_params()
     let cursor_changed = !(m.cursor_key == .Some(params))
     if cursor_changed {
-        m.cursor = reel.cursor.build(r, params)
+        m.cursor = redframe.cursor.build(r, params)
         m.cursor_key = .Some(params)
     }
-    m.content = reel.project.content(p.look, r.aspect())
+    m.content = redframe.project.content(p.look, r.aspect())
     // The camera depends on the zooms, their pace, the layout and the cursor path.
     let key = std.json.encode(p.edits.zooms)
     key.push("|${p.zoom.pace.ramp_in()}|${m.content.x}|${m.content.y}|${m.content.w}|${m.content.h}")
     let camera_changed = cursor_changed || !(key == m.camera_key)
     if camera_changed {
-        m.camera = reel.camera.build(p.edits.zooms, m.cursor, m.content, m.duration, p.zoom.pace)
+        m.camera = redframe.camera.build(p.edits.zooms, m.cursor, m.content, m.duration, p.zoom.pace)
         m.camera_key = key
     }
     // The facecam follows its look and segments, and moves aside from zoomed content.
@@ -81,7 +81,7 @@ pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording
         fkey.push(std.json.encode(p.edits.faces))
         fkey.push("|$ratio")
         if camera_changed || !(fkey == m.face_key) {
-            m.face = reel.face.build(p.face, p.edits.faces, m.camera, m.cursor, m.content, ratio, m.duration)
+            m.face = redframe.face.build(p.face, p.edits.faces, m.camera, m.cursor, m.content, ratio, m.duration)
             m.face_key = fkey
         }
     }
@@ -95,26 +95,26 @@ pub fn Model.update(mut m: Model, p: reel.project.Project, r: reel.rec.Recording
     let kkey = "${r.shortcuts.len()}"
     if r.shortcuts.len() > 0 { kkey.push("|${r.shortcuts[0].t}|${r.shortcuts[r.shortcuts.len() - 1].t}") }
     if !(kkey == m.keys_key) {
-        m.key_cues = reel.keys.build(r.shortcuts)
+        m.key_cues = redframe.keys.build(r.shortcuts)
         m.keys_key = kkey
     }
     if !(ckey == m.cues_key) {
-        m.cues = reel.captions.build(r.words, p.captions.fixes)
+        m.cues = redframe.captions.build(r.words, p.captions.fixes)
         m.cues_key = ckey
     }
 }
 
 /// The length of the edited video.
-pub fn Model.out_duration(m: Model) -> f64 { reel.timeline.out_duration(m.pieces) }
+pub fn Model.out_duration(m: Model) -> f64 { redframe.timeline.out_duration(m.pieces) }
 
 /// Writes the numbers for output time `t` into `out[at..at + SPEC]`.
-pub fn Model.spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, t: f64, mut out: Vec<f64>, at: u64) {
-    let src = reel.timeline.src_at(m.pieces, t)
+pub fn Model.spec(m: Model, p: redframe.project.Project, r: redframe.rec.Recording, t: f64, mut out: Vec<f64>, at: u64) {
+    let src = redframe.timeline.src_at(m.pieces, t)
     write_spec(m, p, r, src, mut out, at)
 }
 
 /// Writes the numbers for source time `src` into `out[at..at + SPEC]`.
-pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src: f64, mut out: Vec<f64>, at: u64) {
+pub fn write_spec(m: Model, p: redframe.project.Project, r: redframe.rec.Recording, src: f64, mut out: Vec<f64>, at: u64) {
     while out.len() < at + SPEC { out.push(0.0) }
     out[at + F_SRC_T] = src
     out[at + F_ZOOM] = m.camera.zoom.at(src)
@@ -122,26 +122,26 @@ pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src:
     out[at + F_CAM_Y] = m.camera.y.at(src)
     out[at + F_CUR_X] = m.cursor.x.at(src)
     out[at + F_CUR_Y] = m.cursor.y.at(src)
-    let press = if p.cursor.press { reel.cursor.press_scale(r.clicks, src, 0) } else { 1.0 }
+    let press = if p.cursor.press { redframe.cursor.press_scale(r.clicks, src, 0) } else { 1.0 }
     out[at + F_CUR_SCALE] = p.cursor.size * press
     out[at + F_CUR_ALPHA] = if p.cursor.show { m.cursor.alpha.at(src) } else { 0.0 }
     out[at + F_CUR_SHAPE] = m.cursor.shape_at(src).to_f64()
-    let h = 1.0 / reel.cursor.HZ
+    let h = 1.0 / redframe.cursor.HZ
     out[at + F_CUR_VX] = (m.cursor.x.at(src + h) - m.cursor.x.at(src - h)) / (2.0 * h)
     out[at + F_CUR_VY] = (m.cursor.y.at(src + h) - m.cursor.y.at(src - h)) / (2.0 * h)
     out[at + F_FACE_SHOW] = if r.meta.has_camera { m.face.show.at(src) } else { 0.0 }
     out[at + F_FACE_FULL] = m.face.full.at(src)
     out[at + F_FACE_X] = m.face.x.at(src)
     out[at + F_FACE_Y] = m.face.y.at(src)
-    let (cue, show, word): (f64, f64, f64) = if p.captions.show { reel.captions.spec_at(m.cues, src) } else { (-1.0, 0.0, -1.0) }
+    let (cue, show, word): (f64, f64, f64) = if p.captions.show { redframe.captions.spec_at(m.cues, src) } else { (-1.0, 0.0, -1.0) }
     out[at + F_CAP_CUE] = cue
     out[at + F_CAP_SHOW] = show
     out[at + F_CAP_WORD] = word
-    let (kc, ks): (f64, f64) = if p.keys.show { reel.keys.spec_at(m.key_cues, src) } else { (-1.0, 0.0) }
+    let (kc, ks): (f64, f64) = if p.keys.show { redframe.keys.spec_at(m.key_cues, src) } else { (-1.0, 0.0) }
     out[at + F_KEY_CUE] = kc
     out[at + F_KEY_SHOW] = ks
-    let rp: Vec<reel.cursor.Ripple> = if p.cursor.ripples && p.cursor.show { reel.cursor.ripples(r.clicks, src) } else { [] }
-    for k in 0..reel.cursor.MAX_RIPPLES {
+    let rp: Vec<redframe.cursor.Ripple> = if p.cursor.ripples && p.cursor.show { redframe.cursor.ripples(r.clicks, src) } else { [] }
+    for k in 0..redframe.cursor.MAX_RIPPLES {
         let base = at + F_RIPPLES + k * 3
         if rp.get_view(k) is .Some(q) {
             out[base] = q.x
@@ -156,7 +156,7 @@ pub fn write_spec(m: Model, p: reel.project.Project, r: reel.rec.Recording, src:
 }
 
 /// Specs for every frame of the edited video at `fps`.
-pub fn Model.frames(m: Model, p: reel.project.Project, r: reel.rec.Recording, fps: u64) -> Vec<f64> {
+pub fn Model.frames(m: Model, p: redframe.project.Project, r: redframe.rec.Recording, fps: u64) -> Vec<f64> {
     let total = m.out_duration()
     let count = std.f64.ceil(total * fps.to_f64() - 1e-6).to_u64()
     let out: Vec<f64> = Vec.with_capacity(count * SPEC)
@@ -166,30 +166,30 @@ pub fn Model.frames(m: Model, p: reel.project.Project, r: reel.rec.Recording, fp
     out
 }
 
-priv fn sample_rec() -> reel.rec.Recording {
-    let r = reel.rec.Recording { meta: reel.rec.Meta { duration: 10.0, width: 1920, height: 1080 } }
-    r.moves.push(reel.rec.Move { t: 0.0, x: 0.2, y: 0.2, cursor: 1 })
-    r.moves.push(reel.rec.Move { t: 2.0, x: 0.6, y: 0.5, cursor: 1 })
-    r.clicks.push(reel.rec.Click { t: 3.0, up: 3.1, x: 0.6, y: 0.5, button: 0 })
+priv fn sample_rec() -> redframe.rec.Recording {
+    let r = redframe.rec.Recording { meta: redframe.rec.Meta { duration: 10.0, width: 1920, height: 1080 } }
+    r.moves.push(redframe.rec.Move { t: 0.0, x: 0.2, y: 0.2, cursor: 1 })
+    r.moves.push(redframe.rec.Move { t: 2.0, x: 0.6, y: 0.5, cursor: 1 })
+    r.clicks.push(redframe.rec.Click { t: 3.0, up: 3.1, x: 0.6, y: 0.5, button: 0 })
     r
 }
 
 test "frames cover the edited length" {
     let r = sample_rec()
-    let p = reel.project.Project {}
-    p.edits.cuts.push(reel.timeline.Span { start: 4.0, end: 6.0 })
+    let p = redframe.project.Project {}
+    p.edits.cuts.push(redframe.timeline.Span { start: 4.0, end: 6.0 })
     let m = Model {}
     m.update(p, r)
-    assert reel.math.abs(m.out_duration() - 8.0) < 1e-9
+    assert redframe.math.abs(m.out_duration() - 8.0) < 1e-9
     let f = m.frames(p, r, 30)
     assert f.len() == 240 * SPEC
     // Output 4.0 s shows source 6.0 s.
-    assert reel.math.abs(f[120 * SPEC + F_SRC_T] - 6.0) < 1e-9
+    assert redframe.math.abs(f[120 * SPEC + F_SRC_T] - 6.0) < 1e-9
 }
 
 test "a click shows a ripple and presses the cursor" {
     let r = sample_rec()
-    let p = reel.project.Project {}
+    let p = redframe.project.Project {}
     let m = Model {}
     m.update(p, r)
     let out: Vec<f64> = []
@@ -203,7 +203,7 @@ test "a click shows a ripple and presses the cursor" {
 
 test "model caches rebuild only on relevant changes" {
     let r = sample_rec()
-    let p = reel.project.Project {}
+    let p = redframe.project.Project {}
     let m = Model {}
     m.update(p, r)
     let before = m.cursor.x.at(1.0)
@@ -213,5 +213,5 @@ test "model caches rebuild only on relevant changes" {
     p.cursor.smoothing = 0.0
     p.cursor.glide = false
     m.update(p, r)
-    assert reel.math.abs(m.cursor.x.at(1.0) - 0.4) < 1e-9
+    assert redframe.math.abs(m.cursor.x.at(1.0) - 0.4) < 1e-9
 }

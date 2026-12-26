@@ -1,7 +1,7 @@
 // Rendering: the Core Image compositor, the preview player and the exporter.
 //
 // Blood decides everything about a frame (which source moment, the camera, the cursor, the
-// ripples) and passes it as a frame spec (`reel.h`). This file only draws: the background,
+// ripples) and passes it as a frame spec (`redframe.h`). This file only draws: the background,
 // the shadowed and rounded recording, ripples and the cursor, then the camera crop.
 //
 // The preview plays an AVComposition built from Blood's pieces (kept stretches of the source
@@ -10,7 +10,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #import <CoreImage/CoreImage.h>
@@ -24,7 +24,7 @@
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-#define RLOG(...) do { if (getenv("REEL_LOG")) { fprintf(stderr, "reel: " __VA_ARGS__); fputc(10, stderr); } } while (0)
+#define RLOG(...) do { if (getenv("REDFRAME_LOG")) { fprintf(stderr, "redframe: " __VA_ARGS__); fputc(10, stderr); } } while (0)
 
 // ---------------------------------------------------------------------------------------------
 // Shared Core Image context
@@ -42,7 +42,7 @@ static CIContext *ctx(void) {
         if (!g_ctx) {
             id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
             // No intermediate cache: every frame is new, so cached intermediates only pile up.
-            NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel"};
+            NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"redframe"};
             g_ctx = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
         }
         return g_ctx;
@@ -69,14 +69,14 @@ static CIColor *rgb(uint32_t c, double a) {
 // The style (parsed from Blood's RenderStyle JSON) and its cached layers
 // ---------------------------------------------------------------------------------------------
 
-@interface ReelCursorSprite : NSObject
+@interface RedframeCursorSprite : NSObject
 @property(nonatomic, strong) CIImage *image;
 @property(nonatomic) double w, h, hx, hy; // points
 @end
-@implementation ReelCursorSprite
+@implementation RedframeCursorSprite
 @end
 
-@interface ReelStyle : NSObject
+@interface RedframeStyle : NSObject
 @property(nonatomic) double W, H;           // canvas pixels
 @property(nonatomic) CGRect content;        // canvas pixels, Core Image coordinates
 @property(nonatomic) CGRect crop;           // the part of the source to show: fractions from the top left
@@ -87,7 +87,7 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic) uint32_t rippleColor;
 @property(nonatomic, strong) CIImage *base;  // background + shadow, rendered once
 @property(nonatomic, strong) CIImage *mask;  // rounded content mask
-@property(nonatomic, strong) NSDictionary<NSNumber *, ReelCursorSprite *> *cursors;
+@property(nonatomic, strong) NSDictionary<NSNumber *, RedframeCursorSprite *> *cursors;
 // Markup (screenshots): the marks as parsed JSON, and the layers drawn from them for one source
 // size. `markOver` holds arrows, boxes, text and steps; `markHi` the highlights (multiplied).
 @property(nonatomic, strong) NSArray<NSDictionary *> *marks;
@@ -120,7 +120,7 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic, strong) NSMutableArray *keyCache;
 @end
 
-@implementation ReelStyle
+@implementation RedframeStyle
 @end
 
 // A decoded background source (a wallpaper, a still, or one movie frame), at most `max_px` on
@@ -354,7 +354,7 @@ static double face_num(NSDictionary *f, NSString *key, double def) {
 }
 
 // Reads the facecam look. Blood sends null for "no facecam"; only an object turns it on.
-static void parse_face(ReelStyle *s, id f) {
+static void parse_face(RedframeStyle *s, id f) {
     s.faceOn = [f isKindOfClass:[NSDictionary class]];
     if (!s.faceOn) return;
     s.faceShape = (int)clampd(face_num(f, @"shape", 0), 0, 2);
@@ -373,7 +373,7 @@ static void parse_face(ReelStyle *s, id f) {
 
 // Reads the captions. Only an object with cues turns them on. A cue that is not an object keeps
 // its place (cue indexes must stay aligned with Blood's) with no words, so it draws nothing.
-static void parse_captions(ReelStyle *s, id c) {
+static void parse_captions(RedframeStyle *s, id c) {
     s.capCache = [NSMutableArray array];
     s.capOn = NO;
     if (![c isKindOfClass:[NSDictionary class]]) return;
@@ -409,7 +409,7 @@ static void parse_captions(ReelStyle *s, id c) {
 
 // Reads the keyboard shortcut overlay, like the captions: only an object with cues turns it on,
 // and a cue that is not an object keeps its place with no caps.
-static void parse_keys(ReelStyle *s, id k) {
+static void parse_keys(RedframeStyle *s, id k) {
     s.keyCache = [NSMutableArray array];
     s.keyOn = NO;
     if (![k isKindOfClass:[NSDictionary class]]) return;
@@ -438,10 +438,10 @@ static void parse_keys(ReelStyle *s, id k) {
     s.keyMargin = clampd(face_num(k, @"margin", 0.05 * s.H), 0, s.H);
 }
 
-static ReelStyle *parse_style(NSString *json) {
+static RedframeStyle *parse_style(NSString *json) {
     NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![j isKindOfClass:[NSDictionary class]]) return nil;
-    ReelStyle *s = [[ReelStyle alloc] init];
+    RedframeStyle *s = [[RedframeStyle alloc] init];
     s.W = [j[@"out_w"] doubleValue];
     s.H = [j[@"out_h"] doubleValue];
     if (s.W < 2 || s.H < 2) return nil;
@@ -495,7 +495,7 @@ static ReelStyle *parse_style(NSString *json) {
     CGImageRef cg = NULL;
     @autoreleasepool {
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"reel-base"};
+        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"redframe-base"};
         CIContext *once = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
         cg = [once createCGImage:base fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
     }
@@ -508,7 +508,7 @@ static ReelStyle *parse_style(NSString *json) {
         NSString *path = [dir stringByAppendingPathComponent:c[@"file"]];
         CIImage *img = [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:path]];
         if (!img) continue;
-        ReelCursorSprite *sp = [[ReelCursorSprite alloc] init];
+        RedframeCursorSprite *sp = [[RedframeCursorSprite alloc] init];
         sp.image = img;
         sp.w = [c[@"w"] doubleValue];
         sp.h = [c[@"h"] doubleValue];
@@ -521,8 +521,8 @@ static ReelStyle *parse_style(NSString *json) {
 }
 
 // A plain arrow, for recordings that saved no cursor image.
-static ReelCursorSprite *fallback_cursor(void) {
-    static ReelCursorSprite *sp;
+static RedframeCursorSprite *fallback_cursor(void) {
+    static RedframeCursorSprite *sp;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSCursor *c = [NSCursor arrowCursor];
@@ -534,7 +534,7 @@ static ReelCursorSprite *fallback_cursor(void) {
         NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
         [c.image drawInRect:NSMakeRect(0, 0, pw, ph)];
         [NSGraphicsContext restoreGraphicsState];
-        sp = [[ReelCursorSprite alloc] init];
+        sp = [[RedframeCursorSprite alloc] init];
         sp.image = [[CIImage alloc] initWithBitmapImageRep:rep];
         sp.w = sz.width;
         sp.h = sz.height;
@@ -734,7 +734,7 @@ static CIImage *mk_layer(NSArray<NSDictionary *> *marks, double W, double H, BOO
 
 // The source with its marks: redactions pixelate the real pixels, highlights multiply, and the
 // other marks go on top. `src` is the whole image (before the crop), origin at (0, 0).
-static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
+static CIImage *apply_marks(RedframeStyle *st, CIImage *src) {
     if (!st.marks.count || !src) return src;
     CGRect e = src.extent;
     double W = e.size.width, H = e.size.height;
@@ -780,7 +780,7 @@ static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
 
 // Person segmentation for one stream of camera frames (the preview, or one export). Vision's
 // sequence handler keeps state between frames, so each stream has its own.
-@interface ReelSeg : NSObject
+@interface RedframeSeg : NSObject
 @property(nonatomic, strong) VNSequenceRequestHandler *handler;
 @property(nonatomic, strong) VNGeneratePersonSegmentationRequest *req;
 // The last result, keyed by buffer and time: a paused preview redraws often with one frame.
@@ -793,15 +793,15 @@ static CIImage *apply_marks(ReelStyle *st, CIImage *src) {
 @property(nonatomic) double accT;
 @end
 
-@implementation ReelSeg
+@implementation RedframeSeg
 @end
 
 // Measured on an M2 for a 1080p frame: .accurate takes about 44 ms and .balanced about 12 ms.
 // Exports would use .accurate only under ~25 ms a frame, so they use .balanced too.
 static const BOOL SEG_EXPORT_ACCURATE = NO;
 
-static ReelSeg *seg_new(BOOL accurate) {
-    ReelSeg *s = [[ReelSeg alloc] init];
+static RedframeSeg *seg_new(BOOL accurate) {
+    RedframeSeg *s = [[RedframeSeg alloc] init];
     s.handler = [[VNSequenceRequestHandler alloc] init];
     s.req = [[VNGeneratePersonSegmentationRequest alloc] init];
     s.req.qualityLevel = accurate ? VNGeneratePersonSegmentationRequestQualityLevelAccurate : VNGeneratePersonSegmentationRequestQualityLevelBalanced;
@@ -813,7 +813,7 @@ static ReelSeg *seg_new(BOOL accurate) {
 // The person mask for one camera frame (`pb`, or `cg` when there is no buffer) at time `t`, in
 // the frame's own pixel coordinates (`extent`): white is the person. Consecutive frames are
 // averaged with the previous mask, so the edge does not flicker. nil when Vision fails.
-static CIImage *seg_mask(ReelSeg *seg, CVPixelBufferRef pb, CGImageRef cg, double t, CGRect extent) {
+static CIImage *seg_mask(RedframeSeg *seg, CVPixelBufferRef pb, CGImageRef cg, double t, CGRect extent) {
     const void *key = pb ? (const void *)pb : (const void *)cg;
     // The same buffer again within a camera frame's time is the same frame (the preview composes
     // at 60 fps from a 30 fps camera; a paused preview redraws one frame). Decoders reuse
@@ -873,8 +873,8 @@ static CIImage *upright(CIImage *img, CGImagePropertyOrientation o) {
 // person mask in the same coordinates when the style blurs or removes the background (`seg` set).
 // nil when no bubble shows: no facecam in the style, hidden, or no camera frame at this moment.
 // `ready`, when set, is the mask already made for this frame (in stored coordinates).
-static CIImage *face_input(ReelStyle *st, const double *spec, CVPixelBufferRef pb, CGImageRef cg, double t,
-    CGImagePropertyOrientation o, ReelSeg *seg, CIImage *ready, CIImage **mask) {
+static CIImage *face_input(RedframeStyle *st, const double *spec, CVPixelBufferRef pb, CGImageRef cg, double t,
+    CGImagePropertyOrientation o, RedframeSeg *seg, CIImage *ready, CIImage **mask) {
     *mask = nil;
     if (!st.faceOn || spec[F_FACE_SHOW] < 0.002 || (!pb && !cg)) return nil;
     CIImage *raw = pb ? [CIImage imageWithCVPixelBuffer:pb] : [CIImage imageWithCGImage:cg];
@@ -917,7 +917,7 @@ static CIImage *soft_shadow(CIImage *shape, double sigma, double dy, double alph
 }
 
 // The facecam layer on the canvas (Core Image coordinates), or nil. `cam` comes from face_input.
-static CIImage *face_layer(ReelStyle *st, const double *spec, CIImage *cam, CIImage *mask) {
+static CIImage *face_layer(RedframeStyle *st, const double *spec, CIImage *cam, CIImage *mask) {
     double show = clampd(spec[F_FACE_SHOW], 0, 1);
     if (!cam || !st.faceOn || show < 0.002) return nil;
     double W = st.W, H = st.H, full = clampd(spec[F_FACE_FULL], 0, 1);
@@ -991,12 +991,12 @@ static CIImage *face_layer(ReelStyle *st, const double *spec, CIImage *cam, CIIm
 // One rendered caption: the image (origin at 0, 0) and the caption block inside it (the box, or
 // for the shadow style where the box would be), in Core Image coordinates. `size` is the font
 // size used, after any shrinking.
-@interface ReelCaption : NSObject
+@interface RedframeCaption : NSObject
 @property(nonatomic, strong) NSString *key;
 @property(nonatomic, strong) CIImage *image;
 @property(nonatomic) double bx, by, bw, bh, size;
 @end
-@implementation ReelCaption
+@implementation RedframeCaption
 @end
 
 static const NSUInteger CAP_CACHE_MAX = 8;
@@ -1067,7 +1067,7 @@ static CTLineRef cap_line_fit(NSArray<NSString *> *words, NSUInteger a, NSUInteg
 // Layout: one line when it fits; else two lines split where the longer one is shortest (a
 // balanced pair reads better than a full line over a stub); else the font shrinks down to 70%;
 // else the first line takes what fits and the second ends in an ellipsis.
-static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, long hi) {
+static RedframeCaption *caption_render(RedframeStyle *st, NSArray<NSString *> *words, long hi) {
     NSUInteger n = words.count;
     double base = st.capSize;
     double padX0 = 0.42, padY0 = 0.22;
@@ -1123,7 +1123,7 @@ static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, lo
     double sp = st.capStyle == 1 ? ceil(0.6 * size) : 1;
     size_t iw = (size_t)(bw + 2 * sp), ih = (size_t)(bh + 2 * sp);
     CGContextRef g = CGBitmapContextCreate(NULL, iw, ih, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    ReelCaption *cap = nil;
+    RedframeCaption *cap = nil;
     if (g) {
         CGContextSetShouldSmoothFonts(g, false);
         CGContextSetShouldSubpixelQuantizeFonts(g, false);
@@ -1161,7 +1161,7 @@ static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, lo
         CGImageRef img = CGBitmapContextCreateImage(g);
         CGContextRelease(g);
         if (img) {
-            cap = [[ReelCaption alloc] init];
+            cap = [[RedframeCaption alloc] init];
             cap.image = [CIImage imageWithCGImage:img];
             CGImageRelease(img);
             cap.bx = sp;
@@ -1181,10 +1181,10 @@ static ReelCaption *caption_render(ReelStyle *st, NSArray<NSString *> *words, lo
 // The rendered caption for cue `cue` with word `hi` highlighted (-1 for none), from the style's
 // small cache when it was drawn lately. Thread safe: the preview and an export can share it.
 // A small most-recently-used cache of rendered overlays (captions, key groups). Thread safe.
-static ReelCaption *overlay_cached(NSMutableArray *cache, NSString *key) {
+static RedframeCaption *overlay_cached(NSMutableArray *cache, NSString *key) {
     @synchronized (cache) {
         for (NSUInteger i = cache.count; i-- > 0;) {
-            ReelCaption *c = cache[i];
+            RedframeCaption *c = cache[i];
             if ([c.key isEqualToString:key]) {
                 if (i + 1 != cache.count) { [cache removeObjectAtIndex:i]; [cache addObject:c]; }
                 return c;
@@ -1194,7 +1194,7 @@ static ReelCaption *overlay_cached(NSMutableArray *cache, NSString *key) {
     return nil;
 }
 
-static void overlay_keep(NSMutableArray *cache, ReelCaption *c, NSString *key) {
+static void overlay_keep(NSMutableArray *cache, RedframeCaption *c, NSString *key) {
     c.key = key;
     @synchronized (cache) {
         [cache addObject:c];
@@ -1202,9 +1202,9 @@ static void overlay_keep(NSMutableArray *cache, ReelCaption *c, NSString *key) {
     }
 }
 
-static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
+static RedframeCaption *caption_for(RedframeStyle *st, long cue, long hi) {
     NSString *key = [NSString stringWithFormat:@"%ld|%ld", cue, hi];
-    ReelCaption *c = overlay_cached(st.capCache, key);
+    RedframeCaption *c = overlay_cached(st.capCache, key);
     if (c) return c;
     c = caption_render(st, st.capWords[cue], hi);
     if (c) overlay_keep(st.capCache, c, key);
@@ -1213,7 +1213,7 @@ static ReelCaption *caption_for(ReelStyle *st, long cue, long hi) {
 
 // The caption layer on the canvas (Core Image coordinates), or nil when no caption shows.
 // `block` gets the caption block where it is drawn this frame, and `shown` its fade.
-static CIImage *caption_layer(ReelStyle *st, const double *spec, CGRect *block, double *shown) {
+static CIImage *caption_layer(RedframeStyle *st, const double *spec, CGRect *block, double *shown) {
     *block = CGRectNull;
     *shown = 0;
     if (!st.capOn) return nil;
@@ -1227,7 +1227,7 @@ static CIImage *caption_layer(ReelStyle *st, const double *spec, CGRect *block, 
     show = MIN(show, 1);
     double fw = spec[F_CAP_WORD];
     long hi = st.capHlOn && st.capHl[cue].boolValue && fw >= 0 && fw < (double)words.count ? (long)fw : -1;
-    ReelCaption *c = caption_for(st, cue, hi);
+    RedframeCaption *c = caption_for(st, cue, hi);
     if (!c) return nil;
     // Whole pixels keep the text crisp; it rises toward the center as it fades in.
     double rise = round((1 - show) * 0.25 * c.size);
@@ -1250,7 +1250,7 @@ static CGPathRef key_path(CGRect r, double radius) {
 // Renders the key group of cue `cue`: one dark rounded key per cap, then "×N" when the shortcut
 // was pressed N times in a row. Same layout as a caption: the block (the keys and the count) at
 // (bx, by) inside an image with room for the soft shadow.
-static ReelCaption *keys_render(ReelStyle *st, long cue) {
+static RedframeCaption *keys_render(RedframeStyle *st, long cue) {
     NSArray<NSString *> *caps = st.keyCaps[cue];
     long count = st.keyCounts[cue].longValue;
     double size = st.keySize;
@@ -1286,7 +1286,7 @@ static ReelCaption *keys_render(ReelStyle *st, long cue) {
     double sp = ceil(0.6 * size);
     size_t iw = (size_t)(bw + 2 * sp), ih = (size_t)(bh + 2 * sp);
     CGContextRef g = CGBitmapContextCreate(NULL, iw, ih, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-    ReelCaption *out = nil;
+    RedframeCaption *out = nil;
     if (g) {
         CGContextSetShouldSmoothFonts(g, false);
         CGContextSetShouldSubpixelQuantizeFonts(g, false);
@@ -1347,7 +1347,7 @@ static ReelCaption *keys_render(ReelStyle *st, long cue) {
         CGImageRef img = CGBitmapContextCreateImage(g);
         CGContextRelease(g);
         if (img) {
-            out = [[ReelCaption alloc] init];
+            out = [[RedframeCaption alloc] init];
             out.image = [CIImage imageWithCGImage:img];
             CGImageRelease(img);
             out.bx = sp;
@@ -1366,9 +1366,9 @@ static ReelCaption *keys_render(ReelStyle *st, long cue) {
     return out;
 }
 
-static ReelCaption *keys_for(ReelStyle *st, long cue) {
+static RedframeCaption *keys_for(RedframeStyle *st, long cue) {
     NSString *key = [NSString stringWithFormat:@"%ld", cue];
-    ReelCaption *c = overlay_cached(st.keyCache, key);
+    RedframeCaption *c = overlay_cached(st.keyCache, key);
     if (c) return c;
     c = keys_render(st, cue);
     if (c) overlay_keep(st.keyCache, c, key);
@@ -1378,14 +1378,14 @@ static ReelCaption *keys_for(ReelStyle *st, long cue) {
 // The key group on the canvas (Core Image coordinates), or nil when none shows. A caption on the
 // same side (`capBlock`, drawn this frame with fade `capShow`) pushes the group past it; the
 // push follows the caption's fade, so the keys glide instead of jumping.
-static CIImage *keys_layer(ReelStyle *st, const double *spec, CGRect capBlock, double capShow) {
+static CIImage *keys_layer(RedframeStyle *st, const double *spec, CGRect capBlock, double capShow) {
     if (!st.keyOn) return nil;
     double show = spec[F_KEY_SHOW], fc = spec[F_KEY_CUE];
     if (!(show >= 0.002) || !(fc >= 0) || fc >= (double)st.keyCaps.count) return nil;
     long cue = (long)fc;
     if (!st.keyCaps[cue].count) return nil;
     show = MIN(show, 1);
-    ReelCaption *c = keys_for(st, cue);
+    RedframeCaption *c = keys_for(st, cue);
     if (!c) return nil;
     double edge = st.keyPos == 1 ? st.H - st.keyMargin : st.keyMargin;
     if (!CGRectIsNull(capBlock) && st.capPos == st.keyPos) {
@@ -1408,7 +1408,7 @@ static CIImage *keys_layer(ReelStyle *st, const double *spec, CGRect capBlock, d
     return with_alpha([c.image imageByApplyingTransform:t], show);
 }
 
-static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage *cam, CIImage *camMask) {
+static CIImage *compose(RedframeStyle *st, CIImage *src, const double *spec, CIImage *cam, CIImage *camMask) {
     double W = st.W, H = st.H;
     CGRect canvas = CGRectMake(0, 0, W, H);
     CGRect c = st.content;
@@ -1455,7 +1455,7 @@ static CIImage *compose(ReelStyle *st, CIImage *src, const double *spec, CIImage
     }
     double alpha = spec[F_CUR_ALPHA];
     if (st.showCursor && alpha > 0.002) {
-        ReelCursorSprite *sp = st.cursors[@((uint32_t)spec[F_CUR_SHAPE])];
+        RedframeCursorSprite *sp = st.cursors[@((uint32_t)spec[F_CUR_SHAPE])];
         if (!sp) sp = st.cursors.count ? nil : fallback_cursor();
         if (!sp && st.cursors.count) sp = st.cursors.allValues.firstObject;
         if (sp && sp.h > 0) {
@@ -1571,9 +1571,9 @@ static BOOL cam_has(CMTime t) { return spans_have(g_cam_spans, t); }
 // Uses the audio file at `path` in place of the open recording's microphone track in the preview
 // and exports (it starts where the microphone track starts). An empty path uses the microphone
 // track itself. Returns 1 when the file is in use.
-uint64_t reel_media_voice(const uint8_t *p, size_t n) {
+uint64_t redframe_media_voice(const uint8_t *p, size_t n) {
     @autoreleasepool {
-    NSString *path = reel_str(p, n);
+    NSString *path = redframe_str(p, n);
     g_voice = nil;
     g_voice_asset = nil;
     if (!path.length) return 0;
@@ -1699,7 +1699,7 @@ static CVPixelBufferRef g_last_src;
 //
 // With a camera track, the player item gets a video composition whose compositor passes the
 // screen frame through untouched and keeps the camera frame it was handed for the same
-// composition time. reel_preview_render then takes the camera frame for the exact time of the
+// composition time. redframe_preview_render then takes the camera frame for the exact time of the
 // screen frame it shows, so the two never drift apart, during playback or seeks.
 
 // The player composes frames about 0.2 s ahead of the screen (12 to 15 frames at 60 fps), so
@@ -1726,7 +1726,7 @@ static CIImage *g_last_cam_mask;
 static _Atomic(int) g_preview_face_bg;
 // The current item composites the camera, at this frame duration (seconds); 0 when it does not.
 static double g_cam_fd;
-static ReelSeg *g_preview_seg;
+static RedframeSeg *g_preview_seg;
 
 static void cam_slot_free(CamSlot *s) {
     if (s->pb) CVPixelBufferRelease(s->pb);
@@ -1783,7 +1783,7 @@ static CVPixelBufferRef cam_ring_get(CMTime t, double fd, CIImage **mask) {
 }
 
 // The one instruction of a camera composition: which track is the screen, which the camera.
-@interface ReelFaceInstruction : NSObject <AVVideoCompositionInstruction>
+@interface RedframeFaceInstruction : NSObject <AVVideoCompositionInstruction>
 @property(nonatomic) CMTimeRange timeRange;
 @property(nonatomic) BOOL enablePostProcessing;
 @property(nonatomic) BOOL containsTweening;
@@ -1795,7 +1795,7 @@ static CVPixelBufferRef cam_ring_get(CMTime t, double fd, CIImage **mask) {
 @property(nonatomic) uint64_t gen;
 @end
 
-@implementation ReelFaceInstruction
+@implementation RedframeFaceInstruction
 @end
 
 static NSDictionary *bgra_attrs(void) {
@@ -1803,14 +1803,14 @@ static NSDictionary *bgra_attrs(void) {
 }
 
 // Passes the screen frame through and stashes the camera frame for the same time.
-@interface ReelFaceCompositor : NSObject <AVVideoCompositing>
+@interface RedframeFaceCompositor : NSObject <AVVideoCompositing>
 @end
 
-@implementation ReelFaceCompositor {
+@implementation RedframeFaceCompositor {
     // The last screen frame, shown again where the screen track has a hole.
     CVPixelBufferRef _lastScreen;
     // Person segmentation for this item's camera frames.
-    ReelSeg *_seg;
+    RedframeSeg *_seg;
 }
 
 - (void)dealloc {
@@ -1824,7 +1824,7 @@ static NSDictionary *bgra_attrs(void) {
 - (void)renderContextChanged:(AVVideoCompositionRenderContext *)newRenderContext {}
 
 - (void)startVideoCompositionRequest:(AVAsynchronousVideoCompositionRequest *)r {
-    ReelFaceInstruction *ins = (ReelFaceInstruction *)r.videoCompositionInstruction;
+    RedframeFaceInstruction *ins = (RedframeFaceInstruction *)r.videoCompositionInstruction;
     CVPixelBufferRef screen = [r sourceFrameByTrackID:ins.screenID];
     // Stashed before the frame is finished, so it is there when the output hands the frame on.
     CVPixelBufferRef cam = spans_have(ins.cameraSpans, r.compositionTime) ? [r sourceFrameByTrackID:ins.cameraID] : NULL;
@@ -1852,7 +1852,7 @@ static NSDictionary *bgra_attrs(void) {
     }
     // Nothing shown yet: a black frame.
     CVPixelBufferRef blank = [r.renderContext newPixelBuffer];
-    if (!blank) { [r finishWithError:[NSError errorWithDomain:@"reel" code:1 userInfo:nil]]; return; }
+    if (!blank) { [r finishWithError:[NSError errorWithDomain:@"redframe" code:1 userInfo:nil]]; return; }
     CVPixelBufferLockBaseAddress(blank, 0);
     memset(CVPixelBufferGetBaseAddress(blank), 0, CVPixelBufferGetBytesPerRow(blank) * CVPixelBufferGetHeight(blank));
     CVPixelBufferUnlockBaseAddress(blank, 0);
@@ -1900,13 +1900,13 @@ static void cam_open(NSString *path) {
 // Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
 // the number of audio tracks; with room for six, also 1 when a facecam (`camera.mov`) is there
 // (else 0) and the facecam's aspect (width / height, upright; 0 without one).
-uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
+uint64_t redframe_media_open(const uint8_t *p, size_t n, double *info, size_t info_n) {
     @autoreleasepool {
-    NSString *path = reel_str(p, n);
+    NSString *path = redframe_str(p, n);
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
     AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!v) return 0;
-    reel_still_close();
+    redframe_still_close();
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
     g_output = nil;
     g_voice = nil;
@@ -1934,7 +1934,7 @@ uint64_t reel_media_open(const uint8_t *p, size_t n, double *info, size_t info_n
 // ---------------------------------------------------------------------------------------------
 
 static AVPlayer *g_player;
-static ReelStyle *g_preview_style;
+static RedframeStyle *g_preview_style;
 static CVPixelBufferPoolRef g_pool;
 static size_t g_pool_w, g_pool_h;
 // The part of the canvas the preview shows (fractions from the top left) and the pixel size it
@@ -1960,7 +1960,7 @@ static void seek_done(void) {
         g_seek_pending = -1;
         seek_now(t);
     } else {
-        reel_post(@"seeked");
+        redframe_post(@"seeked");
     }
 }
 
@@ -1980,7 +1980,7 @@ static void seek_now(double t) {
 
 // Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and seeks to `at`
 // (output seconds).
-uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
+uint64_t redframe_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
     @autoreleasepool {
     if (!g_asset) return 0;
     Built b = build_composition(g_asset, pieces, n, sys_vol, mic_vol);
@@ -1995,7 +1995,7 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
         // Without a camera the item stays exactly as before: no video composition at all.
         AVAssetTrack *sv = [g_asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
         double fps = sv.nominalFrameRate > 61 ? 120 : 60;
-        ReelFaceInstruction *ins = [[ReelFaceInstruction alloc] init];
+        RedframeFaceInstruction *ins = [[RedframeFaceInstruction alloc] init];
         ins.timeRange = CMTimeRangeMake(kCMTimeZero, b.comp.duration);
         ins.containsTweening = YES;
         ins.passthroughTrackID = kCMPersistentTrackID_Invalid;
@@ -2005,7 +2005,7 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
         ins.cameraSpans = b.cameraSpans;
         ins.gen = atomic_load(&g_cam_gen);
         AVMutableVideoComposition *vc = [AVMutableVideoComposition videoComposition];
-        vc.customVideoCompositorClass = [ReelFaceCompositor class];
+        vc.customVideoCompositorClass = [RedframeFaceCompositor class];
         vc.frameDuration = CMTimeMake(1, (int32_t)fps);
         vc.renderSize = sv.naturalSize;
         vc.instructions = @[ins];
@@ -2027,7 +2027,7 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
     }
     if (g_end_observer) [[NSNotificationCenter defaultCenter] removeObserver:g_end_observer];
     g_end_observer = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
-        object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) { reel_post(@"ended"); }];
+        object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) { redframe_post(@"ended"); }];
     g_seek_pending = -1;
     seek_now(at);
     if (wasPlaying) [g_player play];
@@ -2036,18 +2036,18 @@ uint64_t reel_preview_timeline(const double *pieces, size_t n, double sys_vol, d
     }
 }
 
-void reel_player_play(double rate) {
+void redframe_player_play(double rate) {
     if (!g_player) { g_pending_rate = rate > 0 ? rate : 1.0; return; }
     g_player.rate = rate > 0 ? rate : 1.0;
 }
 
-void reel_player_pause(void) { g_pending_rate = 0; [g_player pause]; }
+void redframe_player_pause(void) { g_pending_rate = 0; [g_player pause]; }
 
-uint64_t reel_player_playing(void) { return g_player && g_player.rate != 0 ? 1 : 0; }
+uint64_t redframe_player_playing(void) { return g_player && g_player.rate != 0 ? 1 : 0; }
 
 // Seeks the preview to `t` output seconds. Seeks requested while one runs collapse into the
 // latest, so scrubbing stays responsive.
-void reel_player_seek(double t) {
+void redframe_player_seek(double t) {
     @autoreleasepool {
     if (!g_player) return;
     if (g_seeking) {
@@ -2060,7 +2060,7 @@ void reel_player_seek(double t) {
 }
 
 // The output time on screen now.
-double reel_player_time(void) {
+double redframe_player_time(void) {
     @autoreleasepool {
     if (!g_player || !g_player.currentItem) return 0;
     if (g_seeking) return g_seek_target;
@@ -2071,9 +2071,9 @@ double reel_player_time(void) {
 }
 
 // Sets the preview look (Blood's RenderStyle JSON at the preview's pixel size).
-uint64_t reel_preview_style(const uint8_t *p, size_t n) {
+uint64_t redframe_preview_style(const uint8_t *p, size_t n) {
     @autoreleasepool {
-    ReelStyle *s = parse_style(reel_str(p, n));
+    RedframeStyle *s = parse_style(redframe_str(p, n));
     if (!s) return 0;
     g_preview_style = s;
     atomic_store(&g_preview_face_bg, s.faceOn ? s.faceBg : 0);
@@ -2083,10 +2083,10 @@ uint64_t reel_preview_style(const uint8_t *p, size_t n) {
 
 // Sets the preview's marks (a JSON array, as in the style's "marks"), without rebuilding the
 // rest of the look, so dragging a mark stays smooth. Returns 1 on success.
-uint64_t reel_preview_marks(const uint8_t *p, size_t n) {
+uint64_t redframe_preview_marks(const uint8_t *p, size_t n) {
     @autoreleasepool {
     if (!g_preview_style) return 0;
-    NSData *d = [reel_str(p, n) dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *d = [redframe_str(p, n) dataUsingEncoding:NSUTF8StringEncoding];
     id marks = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
     g_preview_style.marks = [marks isKindOfClass:[NSArray class]] ? marks : @[];
     g_preview_style.markOver = nil;
@@ -2131,23 +2131,23 @@ static CIImage *load_image(NSString *path) {
 }
 
 // Shows the still at `path` in the preview instead of a movie. Returns 1 on success.
-uint64_t reel_still_open(const uint8_t *p, size_t n) {
+uint64_t redframe_still_open(const uint8_t *p, size_t n) {
     @autoreleasepool {
     [g_player pause];
     cam_close();
-    g_still = load_image(reel_str(p, n));
+    g_still = load_image(redframe_str(p, n));
     return g_still ? 1 : 0;
     }
 }
 
-void reel_still_close(void) { g_still = nil; }
+void redframe_still_close(void) { g_still = nil; }
 
 // Frees everything the preview holds once the editor closes: the player item, the decoded
 // frames, the still, the cached background layer, the frame pool and Core Image's GPU caches.
 // Full-size frames are large (about 20 MB each on a wide display), and without this they stay
 // alive while Redframe waits in the menu bar. The next document rebuilds them on demand; the UI
 // keeps its own reference to any frame it still shows.
-void reel_preview_release(void) {
+void redframe_preview_release(void) {
     @autoreleasepool {
     [g_player pause];
     [g_player replaceCurrentItemWithPlayerItem:nil];
@@ -2246,22 +2246,22 @@ static void still_spec(double *spec) {
 
 // Renders the still at `src` with the look in `style` (RenderStyle JSON at full size). Writes a
 // PNG to `out` (when not empty) and/or copies it to the clipboard. Returns 1 on success.
-uint64_t reel_still_export(const uint8_t *sp, size_t sn, const uint8_t *jp, size_t jn, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
+uint64_t redframe_still_export(const uint8_t *sp, size_t sn, const uint8_t *jp, size_t jn, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
     @autoreleasepool {
-    ReelStyle *st = parse_style(reel_str(jp, jn));
-    CIImage *src = st ? [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:reel_str(sp, sn)]] : nil;
+    RedframeStyle *st = parse_style(redframe_str(jp, jn));
+    CIImage *src = st ? [CIImage imageWithContentsOfURL:[NSURL fileURLWithPath:redframe_str(sp, sn)]] : nil;
     if (!src) return 0;
     double spec[SPEC_LEN];
     still_spec(spec);
-    return deliver(compose(st, src, spec, nil, nil), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale, st.jpegQ);
+    return deliver(compose(st, src, spec, nil, nil), CGRectMake(0, 0, st.W, st.H), redframe_str(op, on), clipboard, scale, st.jpegQ);
     }
 }
 
 // Renders one movie frame (source time `src_t`) with the look in `style` and the frame `spec`,
 // all at full size. Writes a PNG to `out` and/or copies it. Returns 1 on success.
-uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const double *spec, size_t n, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
+uint64_t redframe_frame_export(double src_t, const uint8_t *jp, size_t jn, const double *spec, size_t n, const uint8_t *op, size_t on, uint64_t clipboard, double scale) {
     @autoreleasepool {
-    ReelStyle *st = parse_style(reel_str(jp, jn));
+    RedframeStyle *st = parse_style(redframe_str(jp, jn));
     if (!st || !g_asset || n < SPEC_LEN) return 0;
     AVAssetImageGenerator *gen = [AVAssetImageGenerator assetImageGeneratorWithAsset:g_asset];
     gen.requestedTimeToleranceBefore = kCMTimeZero;
@@ -2282,7 +2282,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
     }
     CIImage *mask = nil;
     CIImage *cam = face_input(st, spec, NULL, camFrame, src_t, g_cam_orient, st.faceBg ? seg_new(YES) : nil, nil, &mask);
-    uint64_t ok = deliver(compose(st, src, spec, cam, mask), CGRectMake(0, 0, st.W, st.H), reel_str(op, on), clipboard, scale, st.jpegQ);
+    uint64_t ok = deliver(compose(st, src, spec, cam, mask), CGRectMake(0, 0, st.W, st.H), redframe_str(op, on), clipboard, scale, st.jpegQ);
     CGImageRelease(frame);
     if (camFrame) CGImageRelease(camFrame);
     return ok;
@@ -2292,7 +2292,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
 // Blood to show (Redframe keeps it alive until a later call), or 0 when there is nothing yet.
 
-void reel_preview_view(double x, double y, double w, double h, uint64_t out_w, uint64_t out_h) {
+void redframe_preview_view(double x, double y, double w, double h, uint64_t out_w, uint64_t out_h) {
     g_view = CGRectMake(x, y, w, h);
     g_view_w = (size_t)out_w;
     g_view_h = (size_t)out_h;
@@ -2300,10 +2300,10 @@ void reel_preview_view(double x, double y, double w, double h, uint64_t out_w, u
 
 static BOOL view_zoomed(void) { return g_view.size.width < 0.9999 && g_view_w >= 2 && g_view_h >= 2; }
 
-uint64_t reel_preview_render(double t, const double *spec, size_t n) {
+uint64_t redframe_preview_render(double t, const double *spec, size_t n) {
     @autoreleasepool {
     CVPixelBufferRef *shown = g_shown;
-    ReelStyle *st = g_preview_style;
+    RedframeStyle *st = g_preview_style;
     if (!st || n < SPEC_LEN) return 0;
     if (g_output) {
         CMTime it = CMTimeMakeWithSeconds(t, 600000);
@@ -2369,7 +2369,7 @@ static uint64_t g_hover_w, g_hover_h;
 static CVPixelBufferRef g_hover_pb[3];
 static int g_hover_next;
 
-void reel_hover_close(void) {
+void redframe_hover_close(void) {
     if (g_hover_end) [[NSNotificationCenter defaultCenter] removeObserver:g_hover_end];
     g_hover_end = nil;
     [g_hover_player pause];
@@ -2379,10 +2379,10 @@ void reel_hover_close(void) {
 
 // Starts playing `path` muted and looping, for frames `w` x `h` pixels (filled and cropped like
 // the card's thumbnail). Returns 1 when it opened.
-uint64_t reel_hover_open(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
+uint64_t redframe_hover_open(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
-    reel_hover_close();
-    NSString *path = reel_str(p, n);
+    redframe_hover_close();
+    NSString *path = redframe_str(p, n);
     if (!path.length || w < 2 || h < 2 || ![[NSFileManager defaultManager] fileExistsAtPath:path]) return 0;
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
     AVPlayerItemVideoOutput *out = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:bgra_attrs()];
@@ -2406,7 +2406,7 @@ uint64_t reel_hover_open(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
 }
 
 // The newest preview frame, or 0 when there is no new one.
-uint64_t reel_hover_frame(void) {
+uint64_t redframe_hover_frame(void) {
     @autoreleasepool {
     if (!g_hover_out) return 0;
     CMTime t = [g_hover_out itemTimeForHostTime:CACurrentMediaTime()];
@@ -2431,9 +2431,9 @@ uint64_t reel_hover_frame(void) {
 // The main colors of a picture (a still, a wallpaper or one movie frame at `t`), for
 // backgrounds that match it: k-means over a small copy. Writes up to `n / 2` pairs (0xRRGGBB,
 // share of the picture from 0 to 1) to `out`, biggest share first, and returns how many.
-uint64_t reel_image_palette(const uint8_t *p, size_t pn, double t, double *out, size_t n) {
+uint64_t redframe_image_palette(const uint8_t *p, size_t pn, double t, double *out, size_t n) {
     @autoreleasepool {
-    CIImage *img = bg_source(reel_str(p, pn), t, 1024);
+    CIImage *img = bg_source(redframe_str(p, pn), t, 1024);
     if (!img || n < 2) return 0;
     enum { S = 48, K = 6 };
     CGRect e = img.extent;
@@ -2511,26 +2511,26 @@ static _Atomic(double) g_export_progress;
 static _Atomic(bool) g_export_cancel;
 static _Atomic(bool) g_exporting;
 
-double reel_export_progress(void) { return atomic_load(&g_export_progress); }
+double redframe_export_progress(void) { return atomic_load(&g_export_progress); }
 
-void reel_export_cancel(void) { atomic_store(&g_export_cancel, true); }
+void redframe_export_cancel(void) { atomic_store(&g_export_cancel, true); }
 
 static void export_fail(NSString *path, NSString *msg) {
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
     atomic_store(&g_exporting, false);
-    reel_post([NSString stringWithFormat:@"export-error %@", msg]);
+    redframe_post([NSString stringWithFormat:@"export-error %@", msg]);
 }
 
 // Exports the edited video. `frames` holds one spec per output frame at `fps`; `pieces` and the
 // volumes describe the edit as for the preview. `format` 0 writes MP4 (H.264 + AAC), 1 writes
 // an animated GIF, 2 writes MP4 (HEVC + AAC). `bitrate` is the video bits per second (0 for a
 // generous default). Posts `export-done PATH` or `export-error MESSAGE`.
-uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *style_p, size_t style_n,
+uint64_t redframe_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *style_p, size_t style_n,
     const double *frames, size_t frames_n, uint64_t fps, uint64_t format, double bitrate,
     const double *pieces, size_t pieces_n, double sys_vol, double mic_vol) {
     if (atomic_load(&g_exporting) || !g_asset || fps == 0) return 0;
-    NSString *path = reel_str(path_p, path_n);
-    ReelStyle *st = parse_style(reel_str(style_p, style_n));
+    NSString *path = redframe_str(path_p, path_n);
+    RedframeStyle *st = parse_style(redframe_str(style_p, style_n));
     if (!st) return 0;
     NSData *specs = [NSData dataWithBytes:frames length:frames_n * sizeof(double)];
     NSData *pcs = [NSData dataWithBytes:pieces length:pieces_n * sizeof(double)];
@@ -2567,7 +2567,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 if (creader && [creader canAddOutput:cout]) [creader addOutput:cout]; else { creader = nil; cout = nil; }
                 if (creader && ![creader startReading]) { creader = nil; cout = nil; }
             }
-            ReelSeg *seg = cout && st.faceBg ? seg_new(SEG_EXPORT_ACCURATE) : nil;
+            RedframeSeg *seg = cout && st.faceBg ? seg_new(SEG_EXPORT_ACCURATE) : nil;
             AVAssetReader *areader = nil;
             AVAssetReaderAudioMixOutput *aout = nil;
             if (format != 1 && b.audio.count) {
@@ -2699,7 +2699,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 dispatch_group_enter(group);
                 __block size_t i = 0;
                 __block BOOL vdone = NO;
-                [vin requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.video", DISPATCH_QUEUE_SERIAL) usingBlock:^{
+                [vin requestMediaDataWhenReadyOnQueue:dispatch_queue_create("redframe.export.video", DISPATCH_QUEUE_SERIAL) usingBlock:^{
                     while (!vdone && vin.readyForMoreMediaData) {
                         BOOL stop = i >= count || atomic_load(&g_export_cancel) || atomic_load(&aborted) || writer.status == AVAssetWriterStatusFailed;
                         if (!stop) {
@@ -2733,7 +2733,7 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 if (ain) {
                     dispatch_group_enter(group);
                     __block BOOL adone = NO;
-                    [ain requestMediaDataWhenReadyOnQueue:dispatch_queue_create("reel.export.audio", DISPATCH_QUEUE_SERIAL) usingBlock:^{
+                    [ain requestMediaDataWhenReadyOnQueue:dispatch_queue_create("redframe.export.audio", DISPATCH_QUEUE_SERIAL) usingBlock:^{
                         while (!adone && ain.readyForMoreMediaData) {
                             if (atomic_load(&aborted)) {
                                 adone = YES;
@@ -2804,12 +2804,12 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
                 BOOL cancelled = atomic_load(&g_export_cancel);
                 [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
                 atomic_store(&g_exporting, false);
-                reel_post(cancelled ? @"export-cancelled" : @"export-error The export stopped unexpectedly.");
+                redframe_post(cancelled ? @"export-cancelled" : @"export-error The export stopped unexpectedly.");
                 return;
             }
             atomic_store(&g_export_progress, 1.0);
             atomic_store(&g_exporting, false);
-            reel_post([NSString stringWithFormat:@"export-done %@", path]);
+            redframe_post([NSString stringWithFormat:@"export-done %@", path]);
         }
     });
     return 1;
@@ -2821,13 +2821,13 @@ uint64_t reel_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *
 
 static NSMutableDictionary<NSString *, id> *g_thumbs;
 static NSMutableArray<NSString *> *g_thumb_order;
-static const NSUInteger REEL_THUMB_MAX = 200;
+static const NSUInteger REDFRAME_THUMB_MAX = 200;
 
 // Drops cached thumbnails for `prefix` (a trashed file or folder path).
-void reel_thumbs_forget_prefix(NSString *prefix) {
+void redframe_thumbs_forget_prefix(NSString *prefix) {
     if (!prefix.length || !g_thumbs) return;
     if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ reel_thumbs_forget_prefix(prefix); });
+        dispatch_async(dispatch_get_main_queue(), ^{ redframe_thumbs_forget_prefix(prefix); });
         return;
     }
     NSString *dirPrefix = [prefix hasSuffix:@"/"] ? prefix : [prefix stringByAppendingString:@"/"];
@@ -2875,9 +2875,9 @@ static NSMutableSet<NSString *> *g_thumb_pending;
 // The thumbnail of the image at `path` at `w` x `h` pixels, as a BGRA CVPixelBufferRef, if it is
 // ready. Never blocks: when it is not ready it is decoded in the background, and "thumb-ready"
 // is posted when it is. Cached per path and size; Redframe keeps it alive. 0 when not ready.
-uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
+uint64_t redframe_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
-    NSString *path = reel_str(p, n);
+    NSString *path = redframe_str(p, n);
     if (!path.length || w == 0 || h == 0) return 0;
     NSString *key = [NSString stringWithFormat:@"%@|%llux%llu", path, w, h];
     if (!g_thumbs) {
@@ -2904,12 +2904,12 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
             if (!pb) return;
             g_thumbs[key] = (__bridge_transfer id)pb;
             [g_thumb_order addObject:key];
-            while (g_thumb_order.count > REEL_THUMB_MAX) {
+            while (g_thumb_order.count > REDFRAME_THUMB_MAX) {
                 NSString *old = g_thumb_order.firstObject;
                 [g_thumb_order removeObjectAtIndex:0];
                 [g_thumbs removeObjectForKey:old];
             }
-            reel_post(@"thumb-ready");
+            redframe_post(@"thumb-ready");
         });
     });
     return 0;

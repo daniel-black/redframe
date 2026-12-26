@@ -1,7 +1,7 @@
 /// Keyboard shortcuts shown over the video: the shortcuts a recording logged (events.tsv `s`
 /// lines), grouped into cues of key caps, with a repeat count for the same shortcut pressed
 /// again quickly.
-namespace reel.keys
+namespace redframe.keys
 
 /// Modifier bits as the recorder writes them.
 pub const CMD: u64 = 1
@@ -71,7 +71,7 @@ pub fn caps(mods: u64, key: str) -> Vec<str> {
 
 /// Groups the shortcuts (sorted by time) into cues. The same shortcut again while it shows adds
 /// to its count; another one replaces it.
-pub fn build(shortcuts: [reel.rec.Shortcut]) -> Vec<Cue> {
+pub fn build(shortcuts: [redframe.rec.Shortcut]) -> Vec<Cue> {
     let out: Vec<Cue> = []
     for k in shortcuts {
         let c = caps(k.mods, k.key)
@@ -90,7 +90,7 @@ pub fn build(shortcuts: [reel.rec.Shortcut]) -> Vec<Cue> {
 
 /// The cue showing at source time `t`, if any.
 pub fn at(cues: [Cue], t: f64) -> Option<u64> {
-    reel.timeline.sorted_at(cues.len(), t, { i => cues[i].start }, { i => cues[i].end })
+    redframe.timeline.sorted_at(cues.len(), t, { i => cues[i].start }, { i => cues[i].end })
 }
 
 /// The spec fields at source time `t`: the cue (-1 for none) and its fade.
@@ -100,9 +100,9 @@ pub fn spec_at(cues: [Cue], t: f64) -> (f64, f64) {
     // One shortcut right after another swaps at once.
     let joined_before = i > 0 && cues[i - 1].end >= c.start - 0.001
     let joined_after = i + 1 < cues.len() && cues[i + 1].start <= c.end + 0.001
-    let fin = if joined_before { 1.0 } else { reel.math.clamp01((t - c.start) / FADE_IN) }
-    let fout = if joined_after { 1.0 } else { reel.math.clamp01((c.end - t) / FADE_OUT) }
-    (i.to_f64(), reel.math.min(fin, fout))
+    let fin = if joined_before { 1.0 } else { redframe.math.clamp01((t - c.start) / FADE_IN) }
+    let fout = if joined_after { 1.0 } else { redframe.math.clamp01((c.end - t) / FADE_OUT) }
+    (i.to_f64(), redframe.math.min(fin, fout))
 }
 
 /// One cue as the renderer takes it.
@@ -130,13 +130,13 @@ pub fn style(l: Look, cues: [Cue], w: u64, h: u64) -> Option<Style> {
     let fh = h.to_f64()
     .Some(Style {
         cues: out
-        size: std.f64.round(reel.math.clamp(l.size, 0.02, 0.07) * reel.math.min(fw, fh))
+        size: std.f64.round(redframe.math.clamp(l.size, 0.02, 0.07) * redframe.math.min(fw, fh))
         pos: std.num.min<u64>(l.pos, 1)
         margin: std.f64.round(fh * 0.06)
     })
 }
 
-priv fn sc(t: f64, mods: u64, key: str) -> reel.rec.Shortcut { reel.rec.Shortcut { t, mods, key: key.clone() } }
+priv fn sc(t: f64, mods: u64, key: str) -> redframe.rec.Shortcut { redframe.rec.Shortcut { t, mods, key: key.clone() } }
 
 test "caps put modifiers in the macOS order and name special keys" {
     let c = caps(CMD | SHIFT | CTRL | OPT, "4")
@@ -145,7 +145,7 @@ test "caps put modifiers in the macOS order and name special keys" {
 }
 
 test "a repeated shortcut counts up; another one replaces it at once" {
-    let ks: Vec<reel.rec.Shortcut> = [sc(1.0, CMD, "Z"), sc(1.5, CMD, "Z"), sc(2.0, CMD, "Z"), sc(2.4, CMD | SHIFT, "Z"), sc(9.0, CMD, "S")]
+    let ks: Vec<redframe.rec.Shortcut> = [sc(1.0, CMD, "Z"), sc(1.5, CMD, "Z"), sc(2.0, CMD, "Z"), sc(2.4, CMD | SHIFT, "Z"), sc(9.0, CMD, "S")]
     let c = build(ks)
     assert c.len() == 3
     assert c[0].count == 3 && c[0].start == 1.0 && c[0].end == 2.4

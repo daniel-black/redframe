@@ -94,7 +94,7 @@ permission across rebuilds, create a local signing certificate once:
 ./scripts/bundle.sh          # now signs with it
 ```
 
-For development, `blood build --dev -o build/reel-dev && ./build/reel-dev` runs without a bundle.
+For development, `blood build --dev -o build/redframe-dev && ./build/redframe-dev` runs without a bundle.
 Permissions then belong to the terminal app that starts it.
 
 ## Use
@@ -131,7 +131,7 @@ as `project.json.bak` and starts fresh. Settings are in `~/Movies/Redframe/.sett
 | `--export` | Exports the opened recording with its saved settings. |
 | `--play` | Starts playback when the editor opens. |
 
-Set `REEL_LOG=1` to print export progress to stderr.
+Set `REDFRAME_LOG=1` to print export progress to stderr.
 
 ## How it works
 
@@ -150,7 +150,7 @@ draws frames with Core Image, plays the preview through AVFoundation, and writes
 | `src/store.blood` | Library, recording and project files. |
 | `src/settings.blood` | Settings and the Settings window. |
 | `src/native.blood` | The native calls: `Native` (a service; `Native.Live` forwards to the extern `NativeSys`). |
-| `src/fake_tests.blood` | A fake `Native` and state-flow tests that drive `reel.app.on` end to end. |
+| `src/fake_tests.blood` | A fake `Native` and state-flow tests that drive `redframe.app.on` end to end. |
 | `native/capture.m` | Permissions, sources, recording (pause, failure handling), input sampling, area picker, hotkeys. |
 | `native/still.m` | Screenshots. |
 | `native/render.m` | Compositor, preview player, export, thumbnails. |

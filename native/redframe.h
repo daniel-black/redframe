@@ -1,5 +1,5 @@
 // Shared declarations for Redframe's native layer (capture, rendering, events).
-// Blood calls the `reel_*` functions through `extern service reel.native.Native`
+// Blood calls the `redframe_*` functions through `extern service redframe.native.Native`
 // (src/native.blood). Slices arrive as (pointer, length) pairs.
 #pragma once
 #import <Foundation/Foundation.h>
@@ -7,13 +7,13 @@
 #include <stddef.h>
 
 // Queues one event line for Blood and wakes its event fd. Thread safe.
-void reel_post(NSString *line);
+void redframe_post(NSString *line);
 
 // Builds an NSString from a Blood byte slice.
-NSString *reel_str(const uint8_t *p, size_t n);
+NSString *redframe_str(const uint8_t *p, size_t n);
 
 // Copies `s` (UTF-8) into `buf`. Returns the full length, which can exceed `cap`.
-uint64_t reel_copy_out(NSString *s, uint8_t *buf, size_t cap);
+uint64_t redframe_copy_out(NSString *s, uint8_t *buf, size_t cap);
 
 // Field indexes of one frame spec (must match src/plan.blood).
 enum {
@@ -52,14 +52,14 @@ enum {
 // The frontmost window of another app under `p` (global top-left points), to name an area
 // capture after: "App — Title" (or the app's name) and the app's bundle id (still.m). NO when
 // there is none, such as over the desktop.
-BOOL reel_window_at(CGPoint p, NSString **name, NSString **bundle);
+BOOL redframe_window_at(CGPoint p, NSString **name, NSString **bundle);
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.
-void reel_still_close(void);
+void redframe_still_close(void);
 
 // Drops cached library thumbnails for a file or folder that left the library (render.m).
-void reel_thumbs_forget_prefix(NSString *prefix);
+void redframe_thumbs_forget_prefix(NSString *prefix);
 
 // Feeds one microphone sample buffer (PCM) to the level meter (audio.m). Thread safe.
 #import <CoreMedia/CoreMedia.h>
-void reel_meter_feed_sample(CMSampleBufferRef sb);
+void redframe_meter_feed_sample(CMSampleBufferRef sb);

@@ -6,7 +6,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <Cocoa/Cocoa.h>
 #import <ImageIO/ImageIO.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -29,7 +29,7 @@ static void still_fail(NSString *dir, NSString *msg) {
     if (dir.length) [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
     g_shooting = NO;
     g_shot_token++;
-    reel_post([NSString stringWithFormat:@"still-error %@", msg]);
+    redframe_post([NSString stringWithFormat:@"still-error %@", msg]);
 }
 
 // Writes `img` as PNG (with `scale` recorded as DPI, so it pastes at its point size).
@@ -89,7 +89,7 @@ static CGWindowID front_window(void) {
     return found;
 }
 
-BOOL reel_window_at(CGPoint p, NSString **name, NSString **bundle) {
+BOOL redframe_window_at(CGPoint p, NSString **name, NSString **bundle) {
     pid_t me = getpid();
     CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
     BOOL found = NO;
@@ -139,9 +139,9 @@ static void play_shutter(void) {
 //    "cursor": bool, "hide_desktop": bool, "source_name": "..." (empty = name it after the source),
 //    "sound": bool (the camera sound)}
 // Posts `still-done DIR` or `still-error MESSAGE`. Returns 0 if a shot is already running.
-uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
+uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     @autoreleasepool {
-    NSData *data = [reel_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *data = [redframe_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     if (![cfg isKindOfClass:[NSDictionary class]]) return 0;
     if (g_shooting) {
@@ -241,7 +241,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                     // Named after the app under the area's middle (the desktop: "Area").
                     if (sourceName.length == 0) {
                         NSString *n = nil, *b = nil;
-                        if (reel_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) { name = n; bundle = b; } else { name = @"Area"; }
+                        if (redframe_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) { name = n; bundle = b; } else { name = @"Area"; }
                     }
                 }
             }
@@ -283,7 +283,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                         [d writeToFile:[dir stringByAppendingPathComponent:@"meta.json"] atomically:YES];
                         g_shooting = NO;
                         g_shot_token++;
-                        reel_post([NSString stringWithFormat:@"still-done %@", dir]);
+                        redframe_post([NSString stringWithFormat:@"still-done %@", dir]);
                         }
                     });
                 }];

@@ -3,7 +3,7 @@
 /// Edits never change the recording. The editor keeps a trim range, cut spans (removed) and
 /// speed spans (played faster), all in source seconds. `build` turns them into pieces: the
 /// kept stretches of the source, each with one speed, laid end to end in output time.
-namespace reel.timeline
+namespace redframe.timeline
 
 /// A stretch of source time.
 @derive(Copy, Eq, Show, std.Json)
@@ -42,8 +42,8 @@ pub const EPS: f64 = 0.0005
 
 /// The pieces for a recording of `duration` seconds.
 pub fn build(duration: f64, trim_start: f64, trim_end: f64, cuts: [Span], speeds: [SpeedSpan]) -> Vec<Piece> {
-    let a = reel.math.clamp(trim_start, 0.0, duration)
-    let b = reel.math.clamp(trim_end, a, duration)
+    let a = redframe.math.clamp(trim_start, 0.0, duration)
+    let b = redframe.math.clamp(trim_end, a, duration)
     let edges: Vec<f64> = [a, b]
     for c in cuts {
         if c.start > a && c.start < b { edges.push(c.start) }
@@ -71,7 +71,7 @@ pub fn build(duration: f64, trim_start: f64, trim_end: f64, cuts: [Span], speeds
             if mid >= s.start && mid < s.end && s.speed > 0.0 { speed = s.speed }
         }
         let n = out.len()
-        if n > 0 && reel.math.abs(out[n - 1].src_end - s0) < 1e-9 && out[n - 1].speed == speed {
+        if n > 0 && redframe.math.abs(out[n - 1].src_end - s0) < 1e-9 && out[n - 1].speed == speed {
             out[n - 1].src_end = s1
         } else {
             out.push(Piece { src_start: s0, src_end: s1, out_start: t_out, speed })
@@ -105,7 +105,7 @@ pub fn src_at(pieces: [Piece], t: f64) -> f64 {
     let n = pieces.len()
     if n == 0 { return 0.0 }
     let p = pieces[piece_at(pieces, t)]
-    let d = reel.math.clamp(t - p.out_start, 0.0, p.out_len())
+    let d = redframe.math.clamp(t - p.out_start, 0.0, p.out_len())
     p.src_start + d * p.speed
 }
 
@@ -140,7 +140,7 @@ pub fn flat(pieces: [Piece]) -> Vec<f64> {
     out
 }
 
-priv fn near(a: f64, b: f64) -> bool { reel.math.abs(a - b) < 1e-9 }
+priv fn near(a: f64, b: f64) -> bool { redframe.math.abs(a - b) < 1e-9 }
 
 /// Of `n` sorted spans that do not overlap (span `i` runs from `start(i)` to `end(i)`), the one
 /// showing at `t`: the last one that starts at or before `t`, if `t` is before its end.

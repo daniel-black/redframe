@@ -1,7 +1,7 @@
 // Screenshot extras: drag the screenshot out of the quick-actions panel, and pin a screenshot
 // as a small floating window.
 #import <Cocoa/Cocoa.h>
-#import "reel.h"
+#import "redframe.h"
 
 // ---------------------------------------------------------------------------------------------
 // Dragging out of the panel
@@ -9,11 +9,11 @@
 
 // A transparent view over the panel's thumbnail. A drag carries the PNG file to any app; a plain
 // click posts "shot-click" (Blood opens the editor).
-@interface ReelDragView : NSView <NSDraggingSource>
+@interface RedframeDragView : NSView <NSDraggingSource>
 @property(nonatomic, copy) NSString *path;
 @end
 
-@implementation ReelDragView {
+@implementation RedframeDragView {
     NSPoint _down;
     BOOL _dragging;
 }
@@ -39,24 +39,24 @@
     [self beginDraggingSessionWithItems:@[item] event:e source:self];
 }
 - (void)mouseUp:(NSEvent *)e {
-    if (!_dragging) reel_post(@"shot-click");
+    if (!_dragging) redframe_post(@"shot-click");
     _dragging = NO;
 }
 - (NSDragOperation)draggingSession:(NSDraggingSession *)s sourceOperationMaskForDraggingContext:(NSDraggingContext)c {
     return NSDragOperationCopy;
 }
 - (void)draggingSession:(NSDraggingSession *)s endedAtPoint:(NSPoint)p operation:(NSDragOperation)op {
-    if (op != NSDragOperationNone) reel_post(@"shot-dragged");
+    if (op != NSDragOperationNone) redframe_post(@"shot-dragged");
 }
 @end
 
-static ReelDragView *g_drag_view;
+static RedframeDragView *g_drag_view;
 
 // Puts the drag area over the panel window titled `title`, at (x, y, w, h) in points from the
 // window's top left, for the file at `path`. An empty path removes it.
-void reel_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, double h, const uint8_t *pp, size_t pn) {
-    NSString *title = reel_str(tp, tn);
-    NSString *path = reel_str(pp, pn);
+void redframe_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, double h, const uint8_t *pp, size_t pn) {
+    NSString *title = redframe_str(tp, tn);
+    NSString *path = redframe_str(pp, pn);
     if (!path.length || w <= 0 || h <= 0) {
         [g_drag_view removeFromSuperview];
         g_drag_view = nil;
@@ -69,7 +69,7 @@ void reel_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, 
     NSRect r = host.isFlipped ? NSMakeRect(x, y, w, h) : NSMakeRect(x, host.bounds.size.height - y - h, w, h);
     if (!g_drag_view || g_drag_view.superview != host) {
         [g_drag_view removeFromSuperview];
-        g_drag_view = [[ReelDragView alloc] initWithFrame:r];
+        g_drag_view = [[RedframeDragView alloc] initWithFrame:r];
         [host addSubview:g_drag_view positioned:NSWindowAbove relativeTo:nil];
     }
     g_drag_view.frame = r;
@@ -84,11 +84,11 @@ void reel_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, 
 
 // The image in a pinned window. It drags the file out like the panel does; a drag on the
 // image with the Option key held moves the window instead (the background moves it too).
-@interface ReelPinView : NSImageView <NSDraggingSource>
+@interface RedframePinView : NSImageView <NSDraggingSource>
 @property(nonatomic, copy) NSString *path;
 @end
 
-@implementation ReelPinView {
+@implementation RedframePinView {
     NSPoint _down;
     BOOL _dragged;
 }
@@ -117,10 +117,10 @@ void reel_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double w, 
 }
 @end
 
-@interface ReelPinPanel : NSPanel
+@interface RedframePinPanel : NSPanel
 @end
 
-@implementation ReelPinPanel
+@implementation RedframePinPanel
 - (BOOL)canBecomeKeyWindow { return YES; }
 - (void)cancelOperation:(id)sender { [self close]; }
 @end
@@ -129,8 +129,8 @@ static NSMutableArray<NSWindow *> *g_pins;
 
 // Opens the image at `path` in a small floating window that stays above other windows.
 // Esc or a double-click closes it; drag the image into any app; drag the title bar to move it.
-uint64_t reel_pin(const uint8_t *p, size_t n) {
-    NSString *path = reel_str(p, n);
+uint64_t redframe_pin(const uint8_t *p, size_t n) {
+    NSString *path = redframe_str(p, n);
     NSImage *img = [[NSImage alloc] initWithContentsOfFile:path];
     if (!img || img.size.width <= 0 || img.size.height <= 0) return 0;
     // The PNG records its pixel density, so size is in points. Start at most 480 x 360.
@@ -139,7 +139,7 @@ uint64_t reel_pin(const uint8_t *p, size_t n) {
     NSSize show = NSMakeSize(round(sz.width * k), round(sz.height * k));
     NSPoint m = [NSEvent mouseLocation];
     NSRect frame = NSMakeRect(m.x - show.width / 2, m.y - show.height / 2, show.width, show.height);
-    ReelPinPanel *w = [[ReelPinPanel alloc] initWithContentRect:frame
+    RedframePinPanel *w = [[RedframePinPanel alloc] initWithContentRect:frame
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskUtilityWindow
         backing:NSBackingStoreBuffered defer:NO];
     w.title = @"Pinned Screenshot";
@@ -153,7 +153,7 @@ uint64_t reel_pin(const uint8_t *p, size_t n) {
     w.contentAspectRatio = sz;
     w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
     w.minSize = NSMakeSize(80, 60);
-    ReelPinView *v = [[ReelPinView alloc] initWithFrame:NSMakeRect(0, 0, show.width, show.height)];
+    RedframePinView *v = [[RedframePinView alloc] initWithFrame:NSMakeRect(0, 0, show.width, show.height)];
     v.image = img;
     v.path = path;
     v.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -175,8 +175,8 @@ uint64_t reel_pin(const uint8_t *p, size_t n) {
 
 // Puts a file on the clipboard, so it pastes into Messages, Slack, Mail or Finder.
 // Runs only when the user clicks Copy. Returns 1 on success.
-uint64_t reel_copy_file(const uint8_t *p, size_t n) {
-    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+uint64_t redframe_copy_file(const uint8_t *p, size_t n) {
+    NSURL *url = [NSURL fileURLWithPath:redframe_str(p, n)];
     if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return 0;
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
@@ -184,8 +184,8 @@ uint64_t reel_copy_file(const uint8_t *p, size_t n) {
 }
 
 // Puts plain text on the clipboard (the captions' transcript). Returns 1 on success.
-uint64_t reel_copy_string(const uint8_t *p, size_t n) {
-    NSString *text = reel_str(p, n);
+uint64_t redframe_copy_string(const uint8_t *p, size_t n) {
+    NSString *text = redframe_str(p, n);
     if (text.length == 0) return 0;
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
@@ -228,14 +228,14 @@ static NSString *ocr_text(NSURL *url, double cx, double cy, double cw, double ch
 // Recognizes the text in the image at `path` (inside the crop x, y, w, h, fractions from the top
 // left) and puts it on the clipboard. Runs when the user clicks Copy Text. Posts
 // "ocr-done CHARS" (0 when the image has no text) or "ocr-error MESSAGE".
-void reel_copy_text(const uint8_t *p, size_t n, double cx, double cy, double cw, double ch) {
-    NSString *path = reel_str(p, n);
+void redframe_copy_text(const uint8_t *p, size_t n, double cx, double cy, double cw, double ch) {
+    NSString *path = redframe_str(p, n);
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
         NSError *err = nil;
         NSString *text = ocr_text([NSURL fileURLWithPath:path], cx, cy, cw, ch, &err);
         if (!text) {
-            reel_post([@"ocr-error " stringByAppendingString:err.localizedDescription ?: @"text recognition failed"]);
+            redframe_post([@"ocr-error " stringByAppendingString:err.localizedDescription ?: @"text recognition failed"]);
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -244,7 +244,7 @@ void reel_copy_text(const uint8_t *p, size_t n, double cx, double cy, double cw,
                 [pb clearContents];
                 [pb setString:text forType:NSPasteboardTypeString];
             }
-            reel_post([NSString stringWithFormat:@"ocr-done %lu", (unsigned long)text.length]);
+            redframe_post([NSString stringWithFormat:@"ocr-done %lu", (unsigned long)text.length]);
         });
         }
     });

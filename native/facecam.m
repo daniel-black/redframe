@@ -8,7 +8,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #import <CoreMedia/CoreMedia.h>
@@ -17,27 +17,27 @@
 
 // Receives each camera frame on the camera's output queue, with its presentation time
 // converted to the host clock (the clock of ScreenCaptureKit's timestamps).
-typedef void (^ReelCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
+typedef void (^RedframeCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
 
-// Internal to the native layer (capture.m declares them). The names have no `reel_` prefix,
+// Internal to the native layer (capture.m declares them). The names have no `redframe_` prefix,
 // so Blood does not bind them.
-uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSString **err);
+uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err);
 void facecam_detach(uint64_t token);
 
 // ---------------------------------------------------------------------------------------------
 // Permission and the camera list
 // ---------------------------------------------------------------------------------------------
 
-// Camera permission: 0 not asked yet, 1 denied, 2 allowed (like `reel_mic_access`). With
+// Camera permission: 0 not asked yet, 1 denied, 2 allowed (like `redframe_mic_access`). With
 // `request` and not asked yet, shows the prompt and posts `camera-access 0|1` when the user
 // answers.
-uint64_t reel_camera_access(uint64_t request) {
+uint64_t redframe_camera_access(uint64_t request) {
     AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
     if (st == AVAuthorizationStatusAuthorized) return 2;
     if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) return 1;
     if (request) {
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
-            reel_post([NSString stringWithFormat:@"camera-access %d", granted ? 1 : 0]);
+            redframe_post([NSString stringWithFormat:@"camera-access %d", granted ? 1 : 0]);
         }];
     }
     return 0;
@@ -70,10 +70,10 @@ static BOOL g_post_camera_changes;
 static void watch_devices(void);
 
 // The cameras as JSON: [{"id": "...", "name": "..."}, ...]. The id goes to
-// `reel_camera_bubble` and to the record config's "camera" key. Returns the full length (call
+// `redframe_camera_bubble` and to the record config's "camera" key. Returns the full length (call
 // again with a bigger buffer if it exceeds `cap`). The first call also starts posting
 // `cameras-changed` each time a camera connects or disconnects.
-uint64_t reel_cameras_json(uint8_t *buf, size_t cap) {
+uint64_t redframe_cameras_json(uint8_t *buf, size_t cap) {
     @autoreleasepool {
     g_post_camera_changes = YES;
     watch_devices();
@@ -83,7 +83,7 @@ uint64_t reel_cameras_json(uint8_t *buf, size_t cap) {
     }
     NSData *data = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
     NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]";
-    return reel_copy_out(json, buf, cap);
+    return redframe_copy_out(json, buf, cap);
     }
 }
 
@@ -124,7 +124,7 @@ static CMTime frame_duration_30(AVCaptureDeviceFormat *f) {
     return kCMTimeInvalid;
 }
 
-@interface ReelCamera : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@interface RedframeCamera : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property(nonatomic, strong) AVCaptureSession *session;
 @property(nonatomic, strong) AVCaptureVideoDataOutput *output;
 @property(nonatomic, strong) AVCaptureVideoPreviewLayer *preview;
@@ -132,10 +132,10 @@ static CMTime frame_duration_30(AVCaptureDeviceFormat *f) {
 - (void)apply:(BOOL)force;
 @end
 
-static ReelCamera *g_cam;
+static RedframeCamera *g_cam;
 static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
 
-@implementation ReelCamera {
+@implementation RedframeCamera {
 @public
     // Who wants the camera (main thread only). `_recID` is nil when no recording uses it.
     BOOL _bubbleOn;
@@ -147,7 +147,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     NSString *_lastUID;
     // The recorder's sink, read on the output queue.
     os_unfair_lock _lock;
-    ReelCameraSink _sink;
+    RedframeCameraSink _sink;
     uint64_t _sinkToken;
     // The configured device (session queue only).
     NSString *_activeUID;
@@ -158,8 +158,8 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     if ((self = [super init])) {
         _lock = OS_UNFAIR_LOCK_INIT;
         // startRunning and stopRunning block, so the session changes on its own queue.
-        _sessionQ = dispatch_queue_create("reel.camera.session", DISPATCH_QUEUE_SERIAL);
-        _outputQ = dispatch_queue_create("reel.camera.frames", DISPATCH_QUEUE_SERIAL);
+        _sessionQ = dispatch_queue_create("redframe.camera.session", DISPATCH_QUEUE_SERIAL);
+        _outputQ = dispatch_queue_create("redframe.camera.frames", DISPATCH_QUEUE_SERIAL);
         dispatch_queue_set_specific(_outputQ, OUTPUT_QUEUE_KEY, OUTPUT_QUEUE_KEY, NULL);
         _session = [[AVCaptureSession alloc] init];
         _output = [[AVCaptureVideoDataOutput alloc] init];
@@ -172,7 +172,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
         [[NSNotificationCenter defaultCenter] addObserverForName:AVCaptureSessionRuntimeErrorNotification
             object:_session queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
             NSError *e = note.userInfo[AVCaptureSessionErrorKey];
-            reel_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"The camera stopped."]);
+            redframe_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"The camera stopped."]);
         }];
     }
     return self;
@@ -193,8 +193,8 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     if (!force && [key isEqualToString:_lastKey ?: @""]) return;
     _lastKey = key;
     _lastUID = uid;
-    if ([key isEqualToString:@"<denied>"]) reel_post(@"camera-error Redframe has no camera access.");
-    if ([key isEqualToString:@"<missing>"]) reel_post(@"camera-error The camera is not connected.");
+    if ([key isEqualToString:@"<denied>"]) redframe_post(@"camera-error Redframe has no camera access.");
+    if ([key isEqualToString:@"<missing>"]) redframe_post(@"camera-error The camera is not connected.");
     dispatch_async(self.sessionQ, ^{ [self runDevice:uid]; });
 }
 
@@ -222,7 +222,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     _input = nil;
     if (!input || ![self.session canAddInput:input]) {
         [self.session commitConfiguration];
-        reel_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"Redframe cannot open the camera."]);
+        redframe_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"Redframe cannot open the camera."]);
         return NO;
     }
     [self.session addInput:input];
@@ -270,7 +270,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
 
 - (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sb fromConnection:(AVCaptureConnection *)c {
     os_unfair_lock_lock(&_lock);
-    ReelCameraSink sink = _sink;
+    RedframeCameraSink sink = _sink;
     os_unfair_lock_unlock(&_lock);
     if (!sink || !CMSampleBufferIsValid(sb)) return;
     // Camera times are on the session's clock; the screen's are on the host clock.
@@ -283,13 +283,13 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
 // A device came or went: tell Blood, and reopen or switch the camera if it is in use.
 - (void)deviceChanged:(AVCaptureDevice *)dev connected:(BOOL)connected {
     BOOL inUse = _lastUID != nil && [dev.uniqueID isEqualToString:_lastUID];
-    if (!connected && inUse) reel_post(@"camera-error The camera disconnected.");
+    if (!connected && inUse) redframe_post(@"camera-error The camera disconnected.");
     if (_bubbleOn || _recID) [self apply:YES];
 }
 @end
 
-static ReelCamera *camera_shared(void) {
-    if (!g_cam) g_cam = [[ReelCamera alloc] init];
+static RedframeCamera *camera_shared(void) {
+    if (!g_cam) g_cam = [[RedframeCamera alloc] init];
     return g_cam;
 }
 
@@ -299,7 +299,7 @@ static void watch_devices(void) {
     void (^changed)(NSNotification *, BOOL) = ^(NSNotification *note, BOOL on) {
         AVCaptureDevice *dev = note.object;
         if (![dev hasMediaType:AVMediaTypeVideo]) return;
-        if (g_post_camera_changes) reel_post(@"cameras-changed");
+        if (g_post_camera_changes) redframe_post(@"cameras-changed");
         [g_cam deviceChanged:dev connected:on];
     };
     connected = [[NSNotificationCenter defaultCenter] addObserverForName:AVCaptureDeviceWasConnectedNotification
@@ -312,12 +312,12 @@ static void watch_devices(void) {
 // session on `uid` ("" or "default": the default camera) if needed. Returns the token, with
 // the camera's name in `*name`. Returns 0 with the reason in `*err` when the camera cannot be
 // used (no permission, not connected); this never shows the permission prompt.
-uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSString **err) {
+uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err) {
     if (!camera_allowed()) { *err = @"Redframe has no camera access, so the camera was not recorded."; return 0; }
     AVCaptureDevice *dev = camera_device(uid);
     if (!dev) { *err = @"The camera is not connected, so it was not recorded."; return 0; }
     watch_devices();
-    ReelCamera *c = camera_shared();
+    RedframeCamera *c = camera_shared();
     uint64_t token = ++c->_nextToken;
     os_unfair_lock_lock(&c->_lock);
     c->_sink = [sink copy];
@@ -334,7 +334,7 @@ uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSS
 // When it returns, no frame is in the sink, so the recorder can close its writer. The session
 // keeps running if the bubble still shows it.
 void facecam_detach(uint64_t token) {
-    ReelCamera *c = g_cam;
+    RedframeCamera *c = g_cam;
     if (!c || !token) return;
     os_unfair_lock_lock(&c->_lock);
     BOOL mine = c->_sinkToken == token;
@@ -369,23 +369,23 @@ static CGFloat bubble_radius(uint64_t shape, NSSize sz) {
 }
 
 // Never key, main or activating: clicking the bubble leaves the user's app in front.
-@interface ReelBubblePanel : NSPanel
+@interface RedframeBubblePanel : NSPanel
 @end
 
-@implementation ReelBubblePanel
+@implementation RedframeBubblePanel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
 // Draws the shadow, the clipped camera image and the border, and moves the window on drag.
-@interface ReelBubbleView : NSView
+@interface RedframeBubbleView : NSView
 @property(nonatomic) uint64_t shape;
 @property(nonatomic, strong) CALayer *shadowLayer, *clipLayer;
 @end
 
 static void bubble_snap(void);
 
-@implementation ReelBubbleView {
+@implementation RedframeBubbleView {
     NSPoint _downMouse, _downOrigin;
     BOOL _moved;
 }
@@ -458,8 +458,8 @@ static void bubble_snap(void);
 }
 @end
 
-static ReelBubblePanel *g_bubble;
-static ReelBubbleView *g_bubble_view;
+static RedframeBubblePanel *g_bubble;
+static RedframeBubbleView *g_bubble_view;
 static uint64_t g_bubble_shape = UINT64_MAX, g_bubble_corner = UINT64_MAX;
 static double g_bubble_height;
 // The screen the user last dragged the bubble to (0: the main screen).
@@ -505,11 +505,11 @@ static void bubble_snap(void) {
         ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         [[g_bubble animator] setFrame:target display:YES];
     } completionHandler:nil];
-    reel_post([NSString stringWithFormat:@"camera-corner %llu", corner]);
+    redframe_post([NSString stringWithFormat:@"camera-corner %llu", corner]);
 }
 
 static void bubble_create(void) {
-    ReelBubblePanel *w = [[ReelBubblePanel alloc] initWithContentRect:NSMakeRect(0, 0, 200, 200)
+    RedframeBubblePanel *w = [[RedframeBubblePanel alloc] initWithContentRect:NSMakeRect(0, 0, 200, 200)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     w.title = @"Redframe Camera";
@@ -527,7 +527,7 @@ static void bubble_create(void) {
     w.animationBehavior = NSWindowAnimationBehaviorNone;
     w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
         | NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
-    ReelBubbleView *v = [[ReelBubbleView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    RedframeBubbleView *v = [[RedframeBubbleView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
     v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     w.contentView = v;
     [v.clipLayer addSublayer:camera_shared().preview];
@@ -541,14 +541,14 @@ static void bubble_create(void) {
 }
 
 // Shows (`on` != 0) or hides the live camera bubble: a small floating window with the camera
-// `id` (from `reel_cameras_json`; "" or "default": the default camera), mirrored like a
+// `id` (from `redframe_cameras_json`; "" or "default": the default camera), mirrored like a
 // mirror. `shape`: 0 circle, 1 rounded square, 2 rounded 4:3 rectangle. `corner`: 0 top left,
 // 1 top right, 2 bottom left, 3 bottom right of the main screen's visible area. `size`: the
 // bubble's height in points. Repeating the same values is cheap. While a recording uses the
 // camera, the bubble shows the recorded camera. The user can drag the bubble; it snaps to the
 // nearest corner and posts `camera-corner N`. Posts `camera-error MESSAGE` when the camera is
 // not allowed, missing or fails. The window title is "Redframe Camera". Main thread.
-void reel_camera_bubble(const uint8_t *id, size_t n, uint64_t on, uint64_t shape, uint64_t corner, double size) {
+void redframe_camera_bubble(const uint8_t *id, size_t n, uint64_t on, uint64_t shape, uint64_t corner, double size) {
     @autoreleasepool {
     if (!on) {
         [g_bubble orderOut:nil];
@@ -559,9 +559,9 @@ void reel_camera_bubble(const uint8_t *id, size_t n, uint64_t on, uint64_t shape
         return;
     }
     watch_devices();
-    ReelCamera *c = camera_shared();
+    RedframeCamera *c = camera_shared();
     c->_bubbleOn = YES;
-    c->_bubbleID = reel_str(id, n);
+    c->_bubbleID = redframe_str(id, n);
     [c apply:NO];
     if (!g_bubble) bubble_create();
     if (shape > 2) shape = 0;

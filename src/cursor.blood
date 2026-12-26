@@ -9,7 +9,7 @@
 ///
 /// Positions are fractions of the captured area. Physics runs in aspect-corrected units so the
 /// spring treats both axes the same.
-namespace reel.cursor
+namespace redframe.cursor
 
 /// The rate of the dense tracks.
 pub const HZ: f64 = 120.0
@@ -35,12 +35,12 @@ pub struct Params {
 }
 
 /// Spring stiffness (natural frequency, rad/s) for a smoothing amount.
-pub fn omega(smoothing: f64) -> f64 { reel.math.lerp(55.0, 6.5, reel.math.clamp01(smoothing)) }
+pub fn omega(smoothing: f64) -> f64 { redframe.math.lerp(55.0, 6.5, redframe.math.clamp01(smoothing)) }
 
 pub struct Path {
-    pub x: reel.math.Track = reel.math.Track {}
-    pub y: reel.math.Track = reel.math.Track {}
-    pub alpha: reel.math.Track = reel.math.Track {}
+    pub x: redframe.math.Track = redframe.math.Track {}
+    pub y: redframe.math.Track = redframe.math.Track {}
+    pub alpha: redframe.math.Track = redframe.math.Track {}
     /// The cursor shape per sample.
     pub shape: Vec<u32> = []
 }
@@ -48,7 +48,7 @@ pub struct Path {
 pub fn Path.shape_at(p: Path, t: f64) -> u32 {
     let n = p.shape.len()
     if n == 0 { return 1 }
-    let i = std.f64.floor(reel.math.max(t, 0.0) * HZ + 0.5).to_u64()
+    let i = std.f64.floor(redframe.math.max(t, 0.0) * HZ + 0.5).to_u64()
     if i >= n { p.shape[n - 1] } else { p.shape[i] }
 }
 
@@ -62,7 +62,7 @@ pub struct Rest {
 }
 
 /// Rests in the recording, in time order, with every click pinned as a rest at its position.
-pub fn rests(r: reel.rec.Recording) -> Vec<Rest> {
+pub fn rests(r: redframe.rec.Recording) -> Vec<Rest> {
     let aspect = r.aspect()
     let out: Vec<Rest> = []
     let n = r.moves.len()
@@ -70,11 +70,11 @@ pub fn rests(r: reel.rec.Recording) -> Vec<Rest> {
     while i < n {
         let a = r.moves[i]
         let j = i + 1
-        while j < n && reel.math.dist(a.x * aspect, a.y, r.moves[j].x * aspect, r.moves[j].y) <= REST_RADIUS {
+        while j < n && redframe.math.dist(a.x * aspect, a.y, r.moves[j].x * aspect, r.moves[j].y) <= REST_RADIUS {
             j += 1
         }
         let last = r.moves[j - 1]
-        let end = if j < n { r.moves[j].t } else { reel.math.max(last.t, r.meta.duration) }
+        let end = if j < n { r.moves[j].t } else { redframe.math.max(last.t, r.meta.duration) }
         if end - a.t >= REST_MIN {
             out.push(Rest { start: a.t, end, x: last.x, y: last.y })
             i = j
@@ -93,7 +93,7 @@ pub fn rests(r: reel.rec.Recording) -> Vec<Rest> {
                 hit = true
             }
         }
-        if !hit { out.push(Rest { start: c.t - 0.04, end: reel.math.max(c.up, c.t + 0.04), x: c.x, y: c.y }) }
+        if !hit { out.push(Rest { start: c.t - 0.04, end: redframe.math.max(c.up, c.t + 0.04), x: c.x, y: c.y }) }
     }
     out.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
     // Merge overlaps (keep the later position, which is where the pointer ended up).
@@ -124,14 +124,14 @@ priv fn glide_target(rs: [Rest], t: f64, mut k: u64) -> Option<(f64, f64)> {
     let b = rs[k + 1]
     let gap = b.start - a.end
     if gap > GLIDE_MAX || gap <= 0.0 { return .None }
-    let u = reel.math.ease_in_out((t - a.end) / gap)
-    .Some((reel.math.lerp(a.x, b.x, u), reel.math.lerp(a.y, b.y, u)))
+    let u = redframe.math.ease_in_out((t - a.end) / gap)
+    .Some((redframe.math.lerp(a.x, b.x, u), redframe.math.lerp(a.y, b.y, u)))
 }
 
 /// Builds the cursor path for the whole recording.
-pub fn build(r: reel.rec.Recording, p: Params) -> Path {
+pub fn build(r: redframe.rec.Recording, p: Params) -> Path {
     let duration = r.meta.duration
-    let n = reel.math.sample_count(duration, HZ)
+    let n = redframe.math.sample_count(duration, HZ)
     let aspect = r.aspect()
     let xs: Vec<f64> = Vec.with_capacity(n)
     let ys: Vec<f64> = Vec.with_capacity(n)
@@ -160,8 +160,8 @@ pub fn build(r: reel.rec.Recording, p: Params) -> Path {
         let target = if p.glide { glide_target(rs, t, mut k) ?? raw } else { raw }
         if follow {
             for _ in 0..SUBSTEPS {
-                reel.math.spring_step(mut px, mut vx, target.0 * aspect, w, sub)
-                reel.math.spring_step(mut py, mut vy, target.1, w, sub)
+                redframe.math.spring_step(mut px, mut vx, target.0 * aspect, w, sub)
+                redframe.math.spring_step(mut py, mut vy, target.1, w, sub)
             }
         } else {
             px = target.0 * aspect
@@ -172,7 +172,7 @@ pub fn build(r: reel.rec.Recording, p: Params) -> Path {
         let shape = r.cursor_at(t, mut shint)
         sh.push(shape)
         // Visibility: hidden shapes fade out; idle pointers fade out when asked to.
-        if reel.math.dist(raw.0 * aspect, raw.1, prev.0 * aspect, prev.1) > 0.0008 { last_active = t }
+        if redframe.math.dist(raw.0 * aspect, raw.1, prev.0 * aspect, prev.1) > 0.0008 { last_active = t }
         while ci < r.clicks.len() && r.clicks[ci].t <= t {
             last_active = t
             ci += 1
@@ -180,16 +180,16 @@ pub fn build(r: reel.rec.Recording, p: Params) -> Path {
         prev = raw
         let want: f64 = if shape == 0 || (p.hide_idle && t - last_active > IDLE_AFTER) { 0.0 } else { 1.0 }
         if want > alpha {
-            alpha = reel.math.min(want, alpha + dt / FADE_IN)
+            alpha = redframe.math.min(want, alpha + dt / FADE_IN)
         } else if want < alpha {
-            alpha = reel.math.max(want, alpha - dt / FADE_OUT)
+            alpha = redframe.math.max(want, alpha - dt / FADE_OUT)
         }
         al.push(alpha)
     }
     Path {
-        x: reel.math.Track { hz: HZ, v: xs }
-        y: reel.math.Track { hz: HZ, v: ys }
-        alpha: reel.math.Track { hz: HZ, v: al }
+        x: redframe.math.Track { hz: HZ, v: xs }
+        y: redframe.math.Track { hz: HZ, v: ys }
+        alpha: redframe.math.Track { hz: HZ, v: al }
         shape: sh
     }
 }
@@ -199,7 +199,7 @@ pub const PRESS_DEPTH: f64 = 0.16
 
 /// The cursor scale from button presses at time `t` (1 at rest, smaller while pressed).
 /// `from` is a search start into the clicks (any earlier click index is safe).
-pub fn press_scale(clicks: [reel.rec.Click], t: f64, from: u64) -> f64 {
+pub fn press_scale(clicks: [redframe.rec.Click], t: f64, from: u64) -> f64 {
     let n = clicks.len()
     let hint = from
     while hint < n && clicks[hint].up + 0.2 < t { hint += 1 }
@@ -207,9 +207,9 @@ pub fn press_scale(clicks: [reel.rec.Click], t: f64, from: u64) -> f64 {
     let i = hint
     while i < n && clicks[i].t <= t {
         let c = clicks[i]
-        let down = reel.math.smooth((t - c.t) / 0.06)
-        let up = 1.0 - reel.math.smooth((t - c.up) / 0.14)
-        let e = if t < c.up { down } else { reel.math.min(down, up) }
+        let down = redframe.math.smooth((t - c.t) / 0.06)
+        let up = 1.0 - redframe.math.smooth((t - c.up) / 0.14)
+        let e = if t < c.up { down } else { redframe.math.min(down, up) }
         if e > env { env = e }
         i += 1
     }
@@ -230,7 +230,7 @@ pub struct Ripple {
 }
 
 /// The ripples visible at time `t`, newest first (at most `MAX_RIPPLES`).
-pub fn ripples(clicks: [reel.rec.Click], t: f64) -> Vec<Ripple> {
+pub fn ripples(clicks: [redframe.rec.Click], t: f64) -> Vec<Ripple> {
     let out: Vec<Ripple> = []
     let i = clicks.len()
     while i > 0 && out.len() < MAX_RIPPLES {
@@ -247,15 +247,15 @@ pub fn ripples(clicks: [reel.rec.Click], t: f64) -> Vec<Ripple> {
     out
 }
 
-priv fn rec_with(move moves: Vec<reel.rec.Move>, move clicks: Vec<reel.rec.Click>, duration: f64) -> reel.rec.Recording {
-    reel.rec.Recording { meta: reel.rec.Meta { duration, width: 1600, height: 1000 }, moves, clicks }
+priv fn rec_with(move moves: Vec<redframe.rec.Move>, move clicks: Vec<redframe.rec.Click>, duration: f64) -> redframe.rec.Recording {
+    redframe.rec.Recording { meta: redframe.rec.Meta { duration, width: 1600, height: 1000 }, moves, clicks }
 }
 
-priv fn mv(t: f64, x: f64, y: f64) -> reel.rec.Move { reel.rec.Move { t, x, y, cursor: 1 } }
+priv fn mv(t: f64, x: f64, y: f64) -> redframe.rec.Move { redframe.rec.Move { t, x, y, cursor: 1 } }
 
 test "rests are found and clicks pin them" {
-    let moves: Vec<reel.rec.Move> = [mv(0.0, 0.1, 0.1), mv(0.5, 0.1001, 0.1), mv(0.6, 0.3, 0.3), mv(0.7, 0.5, 0.5), mv(1.5, 0.5002, 0.5)]
-    let clicks: Vec<reel.rec.Click> = [reel.rec.Click { t: 1.2, up: 1.3, x: 0.51, y: 0.49, button: 0 }]
+    let moves: Vec<redframe.rec.Move> = [mv(0.0, 0.1, 0.1), mv(0.5, 0.1001, 0.1), mv(0.6, 0.3, 0.3), mv(0.7, 0.5, 0.5), mv(1.5, 0.5002, 0.5)]
+    let clicks: Vec<redframe.rec.Click> = [redframe.rec.Click { t: 1.2, up: 1.3, x: 0.51, y: 0.49, button: 0 }]
     let r = rec_with(move moves, move clicks, 2.0)
     let rs = rests(r)
     assert rs.len() == 2
@@ -265,30 +265,30 @@ test "rests are found and clicks pin them" {
 }
 
 test "glide moves straight between rests and lands on the click" {
-    let moves: Vec<reel.rec.Move> = [mv(0.0, 0.1, 0.1), mv(0.5, 0.1, 0.1), mv(0.6, 0.4, 0.15), mv(0.7, 0.2, 0.45), mv(0.8, 0.5, 0.5), mv(2.0, 0.5, 0.5)]
-    let clicks: Vec<reel.rec.Click> = [reel.rec.Click { t: 1.5, up: 1.6, x: 0.5, y: 0.5, button: 0 }]
+    let moves: Vec<redframe.rec.Move> = [mv(0.0, 0.1, 0.1), mv(0.5, 0.1, 0.1), mv(0.6, 0.4, 0.15), mv(0.7, 0.2, 0.45), mv(0.8, 0.5, 0.5), mv(2.0, 0.5, 0.5)]
+    let clicks: Vec<redframe.rec.Click> = [redframe.rec.Click { t: 1.5, up: 1.6, x: 0.5, y: 0.5, button: 0 }]
     let r = rec_with(move moves, move clicks, 2.0)
     let path = build(r, Params { smoothing: 0.0, glide: true })
     // Without smoothing the path is the glide target: on the straight line between the rests.
     let x = path.x.at(0.65)
     let y = path.y.at(0.65)
     let u = (x - 0.1) / 0.4
-    assert reel.math.abs((0.1 + 0.4 * u) - y) < 1e-6
-    assert reel.math.abs(path.x.at(1.5) - 0.5) < 1e-6
+    assert redframe.math.abs((0.1 + 0.4 * u) - y) < 1e-6
+    assert redframe.math.abs(path.x.at(1.5) - 0.5) < 1e-6
 }
 
 test "spring path settles where the pointer stops" {
-    let moves: Vec<reel.rec.Move> = [mv(0.0, 0.2, 0.2), mv(0.1, 0.8, 0.7), mv(3.0, 0.8, 0.7)]
+    let moves: Vec<redframe.rec.Move> = [mv(0.0, 0.2, 0.2), mv(0.1, 0.8, 0.7), mv(3.0, 0.8, 0.7)]
     let r = rec_with(move moves, [], 3.0)
     let path = build(r, Params { smoothing: 0.8, glide: false })
     assert path.x.at(0.15) < 0.8
-    assert reel.math.abs(path.x.at(2.9) - 0.8) < 1e-3
-    assert reel.math.abs(path.y.at(2.9) - 0.7) < 1e-3
+    assert redframe.math.abs(path.x.at(2.9) - 0.8) < 1e-3
+    assert redframe.math.abs(path.y.at(2.9) - 0.7) < 1e-3
     assert path.alpha.at(2.9) == 1.0
 }
 
 test "idle cursor fades when asked" {
-    let moves: Vec<reel.rec.Move> = [mv(0.0, 0.2, 0.2), mv(0.1, 0.3, 0.3), mv(8.0, 0.3, 0.3)]
+    let moves: Vec<redframe.rec.Move> = [mv(0.0, 0.2, 0.2), mv(0.1, 0.3, 0.3), mv(8.0, 0.3, 0.3)]
     let r = rec_with(move moves, [], 8.0)
     let path = build(r, Params { smoothing: 0.0, glide: false, hide_idle: true })
     assert path.alpha.at(1.0) == 1.0
@@ -296,12 +296,12 @@ test "idle cursor fades when asked" {
 }
 
 test "press and ripples follow clicks" {
-    let clicks = [reel.rec.Click { t: 1.0, up: 1.2, x: 0.5, y: 0.5, button: 0 }]
+    let clicks = [redframe.rec.Click { t: 1.0, up: 1.2, x: 0.5, y: 0.5, button: 0 }]
     assert press_scale(clicks, 0.5, 0) == 1.0
-    assert reel.math.abs(press_scale(clicks, 1.1, 0) - (1.0 - PRESS_DEPTH)) < 1e-9
+    assert redframe.math.abs(press_scale(clicks, 1.1, 0) - (1.0 - PRESS_DEPTH)) < 1e-9
     assert press_scale(clicks, 2.0, 0) == 1.0
     assert ripples(clicks, 0.9).len() == 0
     let rp = ripples(clicks, 1.1)
-    assert rp.len() == 1 && reel.math.abs(rp[0].progress - 0.1 / RIPPLE_LEN) < 1e-9
+    assert rp.len() == 1 && redframe.math.abs(rp[0].progress - 0.1 / RIPPLE_LEN) < 1e-9
     assert ripples(clicks, 1.0 + RIPPLE_LEN).len() == 0
 }

@@ -1,59 +1,59 @@
 /// The editor window: a toolbar, the live preview, the inspector, the transport bar and the
 /// timeline, with the export sheet over them while exporting.
-namespace reel.editor
+namespace redframe.editor
 
-priv fn text(mut v: ui.View<reel.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(color)) })
+priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(color)) })
     v.text(key, s, st)
 }
 
-priv fn toolbar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    v.row("bar", ui.Box { w: .Fill, h: .Fixed(reel.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 80.0, top: 0.0, right: reel.app.PAD, bottom: 0.0 } }) { mut v =>
+priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(redframe.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 80.0, top: 0.0, right: redframe.app.PAD, bottom: 0.0 } }) { mut v =>
         let m = s.doc.rec.meta
         // Back to Home, next to the title, like a navigation bar.
-        reel.widgets.icon_button(mut v, "back", "chevron.left", 28.0, false, s.cropping, .ShowHome)
-        text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-        text(mut v, "d", "  ${reel.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+        redframe.widgets.icon_button(mut v, "back", "chevron.left", 28.0, false, s.cropping, .ShowHome)
+        text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+        text(mut v, "d", "  ${redframe.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
-        reel.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
-        reel.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
+        redframe.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
+        redframe.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
         if s.marking() {
             v.spacer("s4", .Fixed(6.0), .Fixed(1.0))
-            let sep = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
+            let sep = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
             v.rect("tsep", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
             v.spacer("s5", .Fixed(6.0), .Fixed(1.0))
             v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
-                for t in reel.markup.TOOLS {
-                    reel.widgets.icon_button(mut v, "t$t", reel.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
+                for t in redframe.markup.TOOLS {
+                    redframe.widgets.icon_button(mut v, "t$t", redframe.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
                 }
             }
         }
         v.spacer("s2", .Fill, .Fixed(1.0))
-        if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3) }
+        if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
         if s.cropping {
-            reel.widgets.tool_button(mut v, "creset", "arrow.counterclockwise", "Reset", s.doc.project.crop.is_full(), .CropReset)
-            reel.widgets.button_sized(mut v, "ccancel", "Cancel", .Plain, .Fixed(80.0), 30.0, 13.0, .CropCancel)
-            reel.widgets.button_sized(mut v, "cdone", "Done", .Primary, .Fixed(80.0), 30.0, 13.0, .CropDone)
+            redframe.widgets.tool_button(mut v, "creset", "arrow.counterclockwise", "Reset", s.doc.project.crop.is_full(), .CropReset)
+            redframe.widgets.button_sized(mut v, "ccancel", "Cancel", .Plain, .Fixed(80.0), 30.0, 13.0, .CropCancel)
+            redframe.widgets.button_sized(mut v, "cdone", "Done", .Primary, .Fixed(80.0), 30.0, 13.0, .CropDone)
         } else {
-            reel.widgets.icon_button(mut v, "trash", "trash", 30.0, false, false, .TrashDoc)
+            redframe.widgets.icon_button(mut v, "trash", "trash", 30.0, false, false, .TrashDoc)
             if s.is_still() {
-                reel.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
+                redframe.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
                 // Copy the image; the chevron opens a menu with Copy Text.
                 v.row("copyg", ui.Box { w: .Hug, gap: 0.0, align: .Center }) { mut v =>
-                    reel.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
-                    reel.widgets.icon_button(mut v, "copym", "chevron.down", 22.0, s.copy_menu, false, .CopyMenu { open: !s.copy_menu })
+                    redframe.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+                    redframe.widgets.icon_button(mut v, "copym", "chevron.down", 22.0, s.copy_menu, false, .CopyMenu { open: !s.copy_menu })
                 }
             } else {
-                reel.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
+                redframe.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
             }
-            reel.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
+            redframe.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
         }
     }
 }
 
 /// Places a rect at (`x`, `y`) with size `w` x `h` inside a stack.
-priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, y: f32, w: f32, h: f32, st: ui.StyleId) {
+priv fn place(mut v: ui.View<redframe.app.Msg>, key: str, x: f32, y: f32, w: f32, h: f32, st: ui.StyleId) {
     if w <= 0.0 || h <= 0.0 { return }
     v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.decorative()
@@ -63,34 +63,34 @@ priv fn place(mut v: ui.View<reel.app.Msg>, key: str, x: f32, y: f32, w: f32, h:
 
 /// The crop view over the whole image: the outside dimmed, a border with thirds and corner
 /// handles, the size, and one hit area that turns drags into `CropDrag`.
-priv fn crop_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, ph: f32) {
+priv fn crop_overlay(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, pw: f32, ph: f32) {
     let c = s.doc.project.crop
     let x0 = std.f32.round(c.x.to_f32() * pw)
     let y0 = std.f32.round(c.y.to_f32() * ph)
     let x1 = std.f32.round((c.x + c.w).to_f32() * pw)
     let y1 = std.f32.round((c.y + c.h).to_f32() * ph)
-    let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)) })
+    let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)) })
     place(mut v, "d_t", 0.0, 0.0, pw, y0, dim)
     place(mut v, "d_b", 0.0, y1, pw, ph - y1, dim)
     place(mut v, "d_l", 0.0, y0, x0, y1 - y0, dim)
     place(mut v, "d_r", x1, y0, pw - x1, y1 - y0, dim)
-    let third = v.style(ui.Style { bg: .Some(reel.theme.ca(0xFFFFFF, 0.28)) })
+    let third = v.style(ui.Style { bg: .Some(redframe.theme.ca(0xFFFFFF, 0.28)) })
     let cw = x1 - x0
     let ch = y1 - y0
     place(mut v, "g_v1", x0 + std.f32.round(cw / 3.0), y0, 1.0, ch, third)
     place(mut v, "g_v2", x0 + std.f32.round(cw * 2.0 / 3.0), y0, 1.0, ch, third)
     place(mut v, "g_h1", x0, y0 + std.f32.round(ch / 3.0), cw, 1.0, third)
     place(mut v, "g_h2", x0, y0 + std.f32.round(ch * 2.0 / 3.0), cw, 1.0, third)
-    let edge = v.style(ui.Style { border_w: 1.5, border: .Some(reel.theme.c(0xFFFFFF)) })
+    let edge = v.style(ui.Style { border_w: 1.5, border: .Some(redframe.theme.c(0xFFFFFF)) })
     place(mut v, "edge", x0, y0, cw, ch, edge)
-    let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: 2.0, shadow_blur: 4.0, shadow_alpha: 0.4 })
+    let knob = v.style(ui.Style { bg: .Some(redframe.theme.c(0xFFFFFF)), radius: 2.0, shadow_blur: 4.0, shadow_alpha: 0.4 })
     let k: f32 = 10.0
     place(mut v, "k_tl", x0 - k * 0.5, y0 - k * 0.5, k, k, knob)
     place(mut v, "k_tr", x1 - k * 0.5, y0 - k * 0.5, k, k, knob)
     place(mut v, "k_bl", x0 - k * 0.5, y1 - k * 0.5, k, k, knob)
     place(mut v, "k_br", x1 - k * 0.5, y1 - k * 0.5, k, k, knob)
     let (pxw, pxh) = c.pixels(s.doc.rec.meta.width, s.doc.rec.meta.height)
-    let tag = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.7)), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), font: reel.theme.digits(11.0), color: .Some(reel.theme.c(0xFFFFFF)) })
+    let tag = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.7)), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0), font: redframe.theme.digits(11.0), color: .Some(redframe.theme.c(0xFFFFFF)) })
     v.col("size", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0 + 6.0, top: y0 + 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.decorative()
         v.text("t", "$pxw × $pxh", tag)
@@ -99,31 +99,31 @@ priv fn crop_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, p
     v.rect("crophit", ui.Box { w: .Fill, h: .Fill, style: hit })
     v.on_drag { ev =>
         let kind = match ev.kind {
-            .Start => reel.app.DRAG_START
-            .Move => reel.app.DRAG_MOVE
-            .End => reel.app.DRAG_END
-            .Cancel => reel.app.DRAG_CANCEL
+            .Start => redframe.app.DRAG_START
+            .Move => redframe.app.DRAG_MOVE
+            .End => redframe.app.DRAG_END
+            .Cancel => redframe.app.DRAG_CANCEL
         }
         .Some(.CropDrag { kind, x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
     }
 }
 
 /// The selected mark's outline and handles, and one hit area that turns drags into `MarkDrag`.
-priv fn marks_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, ph: f32) {
+priv fn marks_overlay(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, pw: f32, ph: f32) {
     if s.sel_mark() is .Some(m) {
         let vw = s.mark_view()
         let meta = s.doc.rec.meta
-        let iw = reel.math.max(meta.width.to_f64(), 1.0)
-        let ih = reel.math.max(meta.height.to_f64(), 1.0)
+        let iw = redframe.math.max(meta.width.to_f64(), 1.0)
+        let ih = redframe.math.max(meta.height.to_f64(), 1.0)
         // The mark's box in image fractions.
-        let (l, t, r, b) = if m.kind == reel.markup.STEP {
-            let rx = reel.markup.step_radius(m, iw, ih) / iw
-            let ry = reel.markup.step_radius(m, iw, ih) / ih
+        let (l, t, r, b) = if m.kind == redframe.markup.STEP {
+            let rx = redframe.markup.step_radius(m, iw, ih) / iw
+            let ry = redframe.markup.step_radius(m, iw, ih) / ih
             (m.x0 - rx, m.y0 - ry, m.x0 + rx, m.y0 + ry)
-        } else if m.kind == reel.markup.TEXT {
-            (m.x0, m.y0, m.x0 + reel.markup.text_width(m, iw, ih) / iw, m.y0 + reel.markup.text_height(m, iw, ih) * 1.25 / ih)
+        } else if m.kind == redframe.markup.TEXT {
+            (m.x0, m.y0, m.x0 + redframe.markup.text_width(m, iw, ih) / iw, m.y0 + redframe.markup.text_height(m, iw, ih) * 1.25 / ih)
         } else {
-            (reel.math.min(m.x0, m.x1), reel.math.min(m.y0, m.y1), reel.math.max(m.x0, m.x1), reel.math.max(m.y0, m.y1))
+            (redframe.math.min(m.x0, m.x1), redframe.math.min(m.y0, m.y1), redframe.math.max(m.x0, m.x1), redframe.math.max(m.y0, m.y1))
         }
         let (cx0, cy0) = vw.to_canvas(l, t)
         let (cx1, cy1) = vw.to_canvas(r, b)
@@ -131,23 +131,23 @@ priv fn marks_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, 
         let y0 = cy0.to_f32() * ph
         let x1 = cx1.to_f32() * pw
         let y1 = cy1.to_f32() * ph
-        if m.kind != reel.markup.ARROW {
-            let edge = v.style(ui.Style { border_w: 1.0, border: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) })
+        if m.kind != redframe.markup.ARROW {
+            let edge = v.style(ui.Style { border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)) })
             place(mut v, "sel", x0 - 3.0, y0 - 3.0, x1 - x0 + 6.0, y1 - y0 + 6.0, edge)
         }
-        if m.kind == reel.markup.TEXT && m.text.len() == 0 {
+        if m.kind == redframe.markup.TEXT && m.text.len() == 0 {
             // Nothing typed yet: a faint hint where the words will go.
             let size = std.f32.max((y1 - y0) / 1.25 * 0.8, 9.0)
-            let hint = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_BOLD), color: .Some(reel.theme.ca(reel.markup.COLORS[std.num.min<u64>(m.color, 7)], 0.45)) })
+            let hint = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_BOLD), color: .Some(redframe.theme.ca(redframe.markup.COLORS[std.num.min<u64>(m.color, 7)], 0.45)) })
             v.col("ph", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0, top: y0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.decorative()
                 v.text("t", "Type…", hint)
             }
         }
-        let knob = v.style(ui.Style { bg: .Some(reel.theme.c(0xFFFFFF)), radius: 4.0, border_w: 1.5, border: .Some(reel.theme.c(reel.theme.ACCENT)), shadow_blur: 3.0, shadow_alpha: 0.35 })
+        let knob = v.style(ui.Style { bg: .Some(redframe.theme.c(0xFFFFFF)), radius: 4.0, border_w: 1.5, border: .Some(redframe.theme.c(redframe.theme.ACCENT)), shadow_blur: 3.0, shadow_alpha: 0.35 })
         let k: f32 = 8.0
         let hi: u64 = 0
-        for (_, hx, hy) in reel.markup.handles(m) {
+        for (_, hx, hy) in redframe.markup.handles(m) {
             let (px, py) = vw.to_canvas(hx, hy)
             place(mut v, "k$hi", px.to_f32() * pw - k * 0.5, py.to_f32() * ph - k * 0.5, k, k, knob)
             hi += 1
@@ -157,24 +157,24 @@ priv fn marks_overlay(s: reel.app.State, mut v: ui.View<reel.app.Msg>, pw: f32, 
     v.rect("markhit", ui.Box { w: .Fill, h: .Fill, style: hit })
     v.on_drag { ev =>
         let kind = match ev.kind {
-            .Start => reel.app.DRAG_START
-            .Move => reel.app.DRAG_MOVE
-            .End => reel.app.DRAG_END
-            .Cancel => reel.app.DRAG_CANCEL
+            .Start => redframe.app.DRAG_START
+            .Move => redframe.app.DRAG_MOVE
+            .End => redframe.app.DRAG_END
+            .Cancel => redframe.app.DRAG_CANCEL
         }
         .Some(.MarkDrag { kind, x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
     }
 }
 
 /// The Copy button's menu, under the button. A click anywhere else closes it.
-priv fn copy_menu(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn copy_menu(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if !s.copy_menu || !s.is_still() || s.cropping { return }
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.rect("menucatch", ui.Box { w: .Fill, h: .Fill, style: clear })
     v.on_click(.CopyMenu { open: false })
     // The Copy group sits left of Export (92 pt) and the gap (6 pt).
-    v.col("menuwrap", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: reel.app.TOOLBAR_H - 6.0, right: reel.app.PAD + 98.0, bottom: 0.0 } }) { mut v =>
-        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.45, pad: ui.Insets.all(4.0) })
+    v.col("menuwrap", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: redframe.app.TOOLBAR_H - 6.0, right: redframe.app.PAD + 98.0, bottom: 0.0 } }) { mut v =>
+        let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 9.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.45, pad: ui.Insets.all(4.0) })
         v.col("menu", ui.Box { w: .Fixed(210.0), style: card, gap: 0.0 }) { mut v =>
             menu_item(mut v, "img", "photo", "Copy Image", "⌘C", .CopyStill)
             menu_item(mut v, "txt", "text.viewfinder", "Copy Text", "⇧⌘C", .CopyText)
@@ -182,10 +182,10 @@ priv fn copy_menu(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
-priv fn menu_item(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: str, keys: str, move msg: reel.app.Msg) {
-    let st = v.style(ui.Style { radius: 6.0, hover_bg: .Some(reel.theme.c(reel.theme.ACCENT)), color: .Some(reel.theme.c(reel.theme.TEXT2)), hover_color: .Some(reel.theme.c(0xFFFFFF)) })
-    let lab = v.style(ui.Style { font: reel.theme.font(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)), hover_color: .Some(reel.theme.c(0xFFFFFF)), inherit_hover: true })
-    let kst = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT3)), hover_color: .Some(reel.theme.ca(0xFFFFFF, 0.8)), inherit_hover: true })
+priv fn menu_item(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str, keys: str, move msg: redframe.app.Msg) {
+    let st = v.style(ui.Style { radius: 6.0, hover_bg: .Some(redframe.theme.c(redframe.theme.ACCENT)), color: .Some(redframe.theme.c(redframe.theme.TEXT2)), hover_color: .Some(redframe.theme.c(0xFFFFFF)) })
+    let lab = v.style(ui.Style { font: redframe.theme.font(13.0), color: .Some(redframe.theme.c(redframe.theme.TEXT)), hover_color: .Some(redframe.theme.c(0xFFFFFF)), inherit_hover: true })
+    let kst = v.style(ui.Style { font: redframe.theme.font(12.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), hover_color: .Some(redframe.theme.ca(0xFFFFFF, 0.8)), inherit_hover: true })
     let g = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(28.0), style: st, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) })
         v.on_click(move msg)
         v.system_symbol("i", symbol, 16.0, 13.0, 1, .StyleInk)
@@ -195,14 +195,14 @@ priv fn menu_item(mut v: ui.View<reel.app.Msg>, key: str, symbol: str, label: st
     v.end(move g)
 }
 
-priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let (rw, rh) = s.preview_room()
     let (pw, ph) = s.preview_size()
     v.stack("stage", ui.Box { w: .Fixed(rw), h: .Fixed(rh) }) { mut v =>
         dot_grid(mut v, rw, rh)
         v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             // A hairline outline marks where the picture ends, whatever its colors.
-            let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(reel.theme.c(0x0A0808)), border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(redframe.theme.c(0x0A0808)), border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
             v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
                 if s.preview_bound {
                     let slot = ui.ExternalSlot.new(1u32) ?? ui.ExternalSlot { raw: 1u32 }
@@ -210,7 +210,7 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 } else {
                     v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
                         v.system_symbol("i", "film", 36.0, 28.0, 1, .StyleInk)
-                        text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+                        text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
                     }
                 }
                 // ⌘-scroll zooms around the pointer; a scroll pans while zoomed in.
@@ -247,29 +247,29 @@ priv fn preview(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 /// The preview's zoom control: Fit, a zoom slider (on a log scale, so each step feels the same
 /// from 1× to 8×) and the zoom.
-priv fn zoom_control(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn zoom_control(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if !s.can_zoom() { return }
     v.col("zoomw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(10.0), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         zoom_pill(s, mut v)
     }
 }
 
-priv fn zoom_pill(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let pill = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(reel.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets { left: 3.0, top: 2.0, right: 8.0, bottom: 2.0 } })
+priv fn zoom_pill(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let pill = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)), radius: 9.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets { left: 3.0, top: 2.0, right: 8.0, bottom: 2.0 } })
     v.row("zoom", ui.Box { w: .Hug, align: .Center, gap: 6.0, style: pill }) { mut v =>
         let fitted = s.pv_zoom <= 1.0
         let fit = v.style(ui.Style {
-            radius: 6.0, font: reel.theme.centered(11.5, ui.FACE_MEDIUM), bg: .Some(ui.Color.clear())
-            color: .Some(reel.theme.c(if fitted { reel.theme.TEXT3 } else { reel.theme.TEXT }))
-            hover_bg: if fitted { .None } else { .Some(reel.theme.ca(0xFFFFFF, 0.08)) }
-            pressed_bg: if fitted { .None } else { .Some(reel.theme.ca(0xFFFFFF, 0.12)) }
+            radius: 6.0, font: redframe.theme.centered(11.5, ui.FACE_MEDIUM), bg: .Some(ui.Color.clear())
+            color: .Some(redframe.theme.c(if fitted { redframe.theme.TEXT3 } else { redframe.theme.TEXT }))
+            hover_bg: if fitted { .None } else { .Some(redframe.theme.ca(0xFFFFFF, 0.08)) }
+            pressed_bg: if fitted { .None } else { .Some(redframe.theme.ca(0xFFFFFF, 0.12)) }
         })
         v.button_box("fit", "Fit", .Fixed(34.0), .Fixed(24.0), fit, .PreviewFit)
-        let lm = std.f64.ln(reel.app.PV_MAX_ZOOM)
-        let pos = std.f64.ln(reel.math.max(s.pv_zoom, 1.0)) / lm
-        reel.widgets.slider(mut v, "sl", pos, 0.0, 1.0, 110.0, { x => .PreviewZoomTo { z: std.f64.exp(x * lm) } })
+        let lm = std.f64.ln(redframe.app.PV_MAX_ZOOM)
+        let pos = std.f64.ln(redframe.math.max(s.pv_zoom, 1.0)) / lm
+        redframe.widgets.slider(mut v, "sl", pos, 0.0, 1.0, 110.0, { x => .PreviewZoomTo { z: std.f64.exp(x * lm) } })
         let label = "${std.f64.round(s.pv_zoom * 10.0) / 10.0}×"
-        v.text_box("pct", label, .Fixed(34.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(reel.theme.c(reel.theme.TEXT2)) }))
+        v.text_box("pct", label, .Fixed(34.0), .Fixed(24.0), v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_TABULAR_MONO, .Right), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) }))
     }
 }
 
@@ -278,10 +278,10 @@ const GRID: f32 = 18.0
 
 /// A faint grid of dots behind the preview, centered on the stage, so the stage reads as a
 /// surface and the picture's edge stands out from it. Each row of dots is one dashed stroke.
-priv fn dot_grid(mut v: ui.View<reel.app.Msg>, w: f32, h: f32) {
+priv fn dot_grid(mut v: ui.View<redframe.app.Msg>, w: f32, h: f32) {
     v.canvas_static("grid", ui.Size { w, h }) { mut c =>
         let dot: f32 = 1.5
-        let ink = reel.theme.ca(0xFFFFFF, 0.075)
+        let ink = redframe.theme.ca(0xFFFFFF, 0.075)
         // Start half a gap in from the center line, so the grid is symmetric.
         let cols = std.f32.floor((w * 0.5) / GRID)
         let x0 = w * 0.5 - cols * GRID - dot * 0.5
@@ -296,12 +296,12 @@ priv fn dot_grid(mut v: ui.View<reel.app.Msg>, w: f32, h: f32) {
     }
 }
 
-priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    v.row("transport", ui.Box { w: .Fill, h: .Fixed(reel.app.TRANSPORT_H), align: .Center, gap: 4.0, pad: ui.Insets.xy(reel.app.PAD, 0.0) }) { mut v =>
-        reel.widgets.icon_button(mut v, "start", "backward.end.fill", 30.0, false, false, .JumpStart)
+priv fn transport(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    v.row("transport", ui.Box { w: .Fill, h: .Fixed(redframe.app.TRANSPORT_H), align: .Center, gap: 4.0, pad: ui.Insets.xy(redframe.app.PAD, 0.0) }) { mut v =>
+        redframe.widgets.icon_button(mut v, "start", "backward.end.fill", 30.0, false, false, .JumpStart)
         let play = v.style(ui.Style {
-            radius: 17.0, bg: .Some(reel.theme.c(0xF2F2F5)), hover_bg: .Some(reel.theme.c(0xFFFFFF)), pressed_bg: .Some(reel.theme.c(0xD8D8DE))
-            color: .Some(reel.theme.c(0x151011))
+            radius: 17.0, bg: .Some(redframe.theme.c(0xF2F2F5)), hover_bg: .Some(redframe.theme.c(0xFFFFFF)), pressed_bg: .Some(redframe.theme.c(0xD8D8DE))
+            color: .Some(redframe.theme.c(0x151011))
         })
         let cg1 = v.open_stack("play", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), style: play })
             v.on_click(.TogglePlay)
@@ -309,81 +309,81 @@ priv fn transport(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             // nudge the play glyph 1.5 pt right. The pause bars are symmetric and stay put.
             let nudge: f32 = if s.playing { 0.0 } else { 3.0 }
             v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: nudge, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: reel.theme.c(0x151011) })
+                v.system_symbol("i", if s.playing { "pause.fill" } else { "play.fill" }, 18.0, 14.0, 1, .Color { color: redframe.theme.c(0x151011) })
             }
         v.end(move cg1)
-        reel.widgets.icon_button(mut v, "end", "forward.end.fill", 30.0, false, false, .JumpEnd)
+        redframe.widgets.icon_button(mut v, "end", "forward.end.fill", 30.0, false, false, .JumpEnd)
         v.spacer("g", .Fixed(8.0), .Fixed(1.0))
-        let t = v.style(ui.Style { font: reel.theme.digits(13.0), color: .Some(reel.theme.c(reel.theme.TEXT)) })
-        let t2 = v.style(ui.Style { font: reel.theme.digits(13.0), color: .Some(reel.theme.c(reel.theme.TEXT3)) })
-        v.text("now", reel.theme.clock(s.t_out, true), t)
-        v.text("tot", " / ${reel.theme.clock(s.out_duration(), true)}", t2)
+        let t = v.style(ui.Style { font: redframe.theme.digits(13.0), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
+        let t2 = v.style(ui.Style { font: redframe.theme.digits(13.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
+        v.text("now", redframe.theme.clock(s.t_out, true), t)
+        v.text("tot", " / ${redframe.theme.clock(s.out_duration(), true)}", t2)
         v.spacer("s1", .Fill, .Fixed(1.0))
-        reel.widgets.tool_button(mut v, "az", "plus.magnifyingglass", "Zoom", false, .AddZoom)
-        reel.widgets.tool_button(mut v, "sp", "forward", "Speed Up", false, .AddSpeed)
-        reel.widgets.tool_button(mut v, "cut", "scissors", "Cut", false, .AddCut)
-        let sep = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE)) })
+        redframe.widgets.tool_button(mut v, "az", "plus.magnifyingglass", "Zoom", false, .AddZoom)
+        redframe.widgets.tool_button(mut v, "sp", "forward", "Speed Up", false, .AddSpeed)
+        redframe.widgets.tool_button(mut v, "cut", "scissors", "Cut", false, .AddCut)
+        let sep = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
         v.rect("sep", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
-        reel.widgets.tool_button(mut v, "auto", "wand.and.stars", "Auto Zoom", false, .AutoZoom)
-        reel.widgets.tool_button(mut v, "idle", "hare", "Speed Up Quiet Parts", false, .SpeedUpIdle)
+        redframe.widgets.tool_button(mut v, "auto", "wand.and.stars", "Auto Zoom", false, .AutoZoom)
+        redframe.widgets.tool_button(mut v, "idle", "hare", "Speed Up Quiet Parts", false, .SpeedUpIdle)
         v.spacer("s2", .Fill, .Fixed(1.0))
         // Timeline zoom: out and in (also ⌘− and ⌘+, ⌘0 to fit, and ⌘-scroll).
-        reel.widgets.icon_button(mut v, "tzo", "minus.magnifyingglass", 28.0, false, s.tl_zoom <= 1.0, .TimelineZoom { factor: 0.5, at: -1.0 })
-        reel.widgets.icon_button(mut v, "tzi", "plus.magnifyingglass", 28.0, false, s.tl_zoom >= s.tl_max_zoom(), .TimelineZoom { factor: 2.0, at: -1.0 })
+        redframe.widgets.icon_button(mut v, "tzo", "minus.magnifyingglass", 28.0, false, s.tl_zoom <= 1.0, .TimelineZoom { factor: 0.5, at: -1.0 })
+        redframe.widgets.icon_button(mut v, "tzi", "plus.magnifyingglass", 28.0, false, s.tl_zoom >= s.tl_max_zoom(), .TimelineZoom { factor: 2.0, at: -1.0 })
         v.rect("sep2", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
-        reel.widgets.icon_button(mut v, "del", "trash", 30.0, false, s.sel == .None, .DeleteSel)
+        redframe.widgets.icon_button(mut v, "del", "trash", 30.0, false, s.sel == .None, .DeleteSel)
     }
 }
 
-priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+priv fn export_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if s.export == .Idle { return }
-    let dim = v.style(ui.Style { bg: .Some(reel.theme.ca(0x000000, 0.55)) })
+    let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: dim, align: .Center, justify: .Center }) { mut v =>
-        let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(reel.theme.c(reel.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, color: .Some(reel.theme.c(reel.theme.ACCENT_HOVER)) })
+        let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, color: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)) })
         v.col("card", ui.Box { w: .Fixed(420.0), style: card, gap: 12.0, pad: ui.Insets.all(22.0) }) { mut v =>
             match s.export {
                 .Running => {
-                    text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-                    reel.widgets.progress(mut v, "p", s.export_progress, 376.0)
+                    text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                    redframe.widgets.progress(mut v, "p", s.export_progress, 376.0)
                     v.row("r", ui.Box { w: .Fill, align: .Center }) { mut v =>
                         let pc = std.f64.round(s.export_progress * 100.0).to_u64()
-                        text(mut v, "pc", "$pc%", 12.0, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
+                        text(mut v, "pc", "$pc%", 12.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
                         v.spacer("s", .Fill, .Fixed(1.0))
-                        reel.widgets.button(mut v, "cancel", "Cancel", .Plain, .ExportCancel)
+                        redframe.widgets.button(mut v, "cancel", "Cancel", .Plain, .ExportCancel)
                     }
                 }
                 .Done => {
                     // Icon on the left; title and file name share one left edge beside it.
                     v.row("h", ui.Box { w: .Fill, align: .Start, gap: 12.0 }) { mut v =>
-                        let ok = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.GOOD)) })
+                        let ok = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.GOOD)) })
                         v.col("i", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: ok, align: .Center, justify: .Center }) { mut v =>
-                            v.system_symbol("i", "checkmark.circle.fill", 24.0, 20.0, 1, .Color { color: reel.theme.c(reel.theme.GOOD) })
+                            v.system_symbol("i", "checkmark.circle.fill", 24.0, 20.0, 1, .Color { color: redframe.theme.c(redframe.theme.GOOD) })
                         }
                         v.col("txt", ui.Box { w: .Fill, gap: 4.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                            let tt = v.style(ui.Style { font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Left), color: .Some(reel.theme.c(reel.theme.TEXT)) })
+                            let tt = v.style(ui.Style { font: ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Left), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
                             v.text_box("t", "Export finished", .Fill, .Fixed(24.0), tt)
                             let name = s.export_path.split("/").get_cloned(s.export_path.split("/").len() - 1) ?? ""
-                            let nt = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Left), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-                            let shown = if s.export_bytes > 0 { "$name  ·  ${reel.project.size_label(s.export_bytes)}" } else { name }
+                            let nt = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Left), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
+                            let shown = if s.export_bytes > 0 { "$name  ·  ${redframe.project.size_label(s.export_bytes)}" } else { name }
                             v.text_box("p", shown, .Fill, .Hug, nt)
                         }
                         // Closing is a corner ×, as well as Esc: no Done button.
-                        reel.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .DismissExport)
+                        redframe.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .DismissExport)
                     }
                     // The file's place is a quiet link; Copy and Open are the actions.
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-                        reel.widgets.tool_button(mut v, "reveal", "folder", "Show in Finder", false, .RevealExport)
+                        redframe.widgets.tool_button(mut v, "reveal", "folder", "Show in Finder", false, .RevealExport)
                         v.spacer("s", .Fill, .Fixed(1.0))
-                        reel.widgets.button(mut v, "copy", "Copy", .Plain, .CopyExport)
-                        reel.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
+                        redframe.widgets.button(mut v, "copy", "Copy", .Plain, .CopyExport)
+                        redframe.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
                     }
                 }
                 .Failed => {
-                    text(mut v, "t", "The export failed", 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-                    let st = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
+                    text(mut v, "t", "The export failed", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                    let st = v.style(ui.Style { font: redframe.theme.font(12.0), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
                     v.text_box("e", s.export_error, .Fill, .Hug, st)
                     v.row("b", ui.Box { w: .Fill, justify: .End }) { mut v =>
-                        reel.widgets.button(mut v, "close", "Close", .Plain, .DismissExport)
+                        redframe.widgets.button(mut v, "close", "Close", .Plain, .DismissExport)
                     }
                 }
                 .Idle => {}
@@ -392,22 +392,22 @@ priv fn export_sheet(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     }
 }
 
-pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
-    let root = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.BG)) })
+pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let root = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.BG)) })
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
         v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             toolbar(s, mut v)
-            v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: reel.app.PAD, pad: ui.Insets { left: reel.app.PAD, top: 0.0, right: reel.app.PAD, bottom: reel.app.PAD } }) { mut v =>
+            v.row("mid", ui.Box { w: .Fill, h: .Fill, gap: redframe.app.PAD, pad: ui.Insets { left: redframe.app.PAD, top: 0.0, right: redframe.app.PAD, bottom: redframe.app.PAD } }) { mut v =>
                 preview(s, mut v)
-                reel.inspector.draw(s, mut v)
+                redframe.inspector.draw(s, mut v)
             }
             if !s.is_still() {
-                let line = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.LINE_SOFT)) })
+                let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
                 v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
-                let panel = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)) })
+                let panel = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)) })
                 v.col("bottom", ui.Box { w: .Fill, style: panel }) { mut v =>
                     transport(s, mut v)
-                    reel.tracks.draw(s, mut v)
+                    redframe.tracks.draw(s, mut v)
                 }
             }
         }
@@ -424,8 +424,8 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.key(.Char { ch: 99u32 }, ui.Mods { cmd: true, shift: true }, .CopyText)
         v.key(.Char { ch: 67u32 }, ui.Mods { cmd: true, shift: true }, .CopyText)
         // Markup tools: one letter each, like other editors.
-        for t in reel.markup.TOOLS {
-            let ch = reel.markup.tool_char(t)
+        for t in redframe.markup.TOOLS {
+            let ch = redframe.markup.tool_char(t)
             v.key(.Char { ch }, ui.Mods {}, .MarkTool { tool: t })
         }
         v.key(.Delete, ui.Mods {}, .MarkDelete)

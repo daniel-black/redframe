@@ -6,14 +6,14 @@
 // rises at once (fast attack) and falls at a fixed rate (slow release). The release is applied
 // when the level is read, so the meter falls to zero when buffers stop coming.
 //
-// Waveform: `reel_waveform` reads every audio track of `screen.mov`, mixed to mono at a low
+// Waveform: `redframe_waveform` reads every audio track of `screen.mov`, mixed to mono at a low
 // sample rate, keeps the peak of each 1/50 s, and caches the result in `waveform.bin` next to
 // the movie. The file is "BSW1", the peak rate (u16, little endian), then one byte per peak
 // (0..255, the peak mapped from -48..0 dBFS).
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
 #include <math.h>
@@ -54,7 +54,7 @@ static double peak_to_level(float peak) {
     return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 
-void reel_meter_feed_peak(float peak) {
+void redframe_meter_feed_peak(float peak) {
     double v = peak_to_level(peak);
     double now = audio_now();
     os_unfair_lock_lock(&g_level_lock);
@@ -66,7 +66,7 @@ void reel_meter_feed_peak(float peak) {
 }
 
 // The microphone level for the meter: 0..1, roughly -60..0 dBFS. Falls to 0 without input.
-double reel_mic_level(void) {
+double redframe_mic_level(void) {
     double now = audio_now();
     os_unfair_lock_lock(&g_level_lock);
     double v = level_at(now);
@@ -123,9 +123,9 @@ static float sample_buffer_peak(CMSampleBufferRef sb) {
     return peak;
 }
 
-void reel_meter_feed_sample(CMSampleBufferRef sb) {
+void redframe_meter_feed_sample(CMSampleBufferRef sb) {
     float peak = sample_buffer_peak(sb);
-    if (peak >= 0) reel_meter_feed_peak(peak);
+    if (peak >= 0) redframe_meter_feed_peak(peak);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ static BOOL monitor_tap(AVAudioEngine *engine) {
             }
             peak = (float)m / 32768.0f;
         }
-        reel_meter_feed_peak(peak);
+        redframe_meter_feed_peak(peak);
     }];
     [engine prepare];
     NSError *err = nil;
@@ -182,7 +182,7 @@ static void monitor_stop(void) {
 // Starts (`on` != 0) or stops the microphone monitor that feeds the level meter while no
 // recording runs. Does not start without microphone permission. Returns 1 while it runs.
 // Call on the main thread.
-uint64_t reel_mic_monitor(uint64_t on) {
+uint64_t redframe_mic_monitor(uint64_t on) {
     @autoreleasepool {
     if (!on) {
         monitor_stop();
@@ -286,15 +286,15 @@ static NSData *wave_peaks(NSString *movie) {
 static dispatch_queue_t wave_queue(void) {
     static dispatch_queue_t q;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ q = dispatch_queue_create("reel.waveform", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
+    dispatch_once(&once, ^{ q = dispatch_queue_create("redframe.waveform", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
     return q;
 }
 
 // Computes the waveform peaks of the recording in `dir` off the main thread, caches them in
 // `waveform.bin`, and posts `waveform DIR` when the file is ready (also when it already was).
 // Posts `waveform-error DIR` when the movie's audio cannot be read.
-void reel_waveform(const uint8_t *p, size_t n) {
-    NSString *dir = reel_str(p, n);
+void redframe_waveform(const uint8_t *p, size_t n) {
+    NSString *dir = redframe_str(p, n);
     if (dir.length == 0) return;
     dispatch_async(wave_queue(), ^{
         @autoreleasepool {
@@ -302,7 +302,7 @@ void reel_waveform(const uint8_t *p, size_t n) {
         if (![[NSFileManager defaultManager] fileExistsAtPath:cache]) {
             NSData *peaks = wave_peaks([dir stringByAppendingPathComponent:@"screen.mov"]);
             if (!peaks) {
-                reel_post([@"waveform-error " stringByAppendingString:dir]);
+                redframe_post([@"waveform-error " stringByAppendingString:dir]);
                 return;
             }
             NSMutableData *file = [NSMutableData dataWithBytes:"BSW1" length:4];
@@ -310,11 +310,11 @@ void reel_waveform(const uint8_t *p, size_t n) {
             [file appendBytes:rate length:2];
             [file appendData:peaks];
             if (![file writeToFile:cache atomically:YES]) {
-                reel_post([@"waveform-error " stringByAppendingString:dir]);
+                redframe_post([@"waveform-error " stringByAppendingString:dir]);
                 return;
             }
         }
-        reel_post([@"waveform " stringByAppendingString:dir]);
+        redframe_post([@"waveform " stringByAppendingString:dir]);
         }
     });
 }
@@ -327,7 +327,7 @@ void reel_waveform(const uint8_t *p, size_t n) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 //
-// `reel_voice_isolate` runs the microphone track of a recording through Apple's voice isolation
+// `redframe_voice_isolate` runs the microphone track of a recording through Apple's voice isolation
 // model (the AUSoundIsolation audio unit, the same one behind the Voice Isolation mic mode) and
 // writes the result as `voice.m4a`: mono AAC at 48 kHz, starting where the microphone track
 // starts. The engine renders offline and the track streams through it, so memory stays flat for
@@ -346,7 +346,7 @@ static AVAssetTrack *mic_track(AVAsset *asset) {
 // Feeds the engine from the track: the reader's frames, silence for gaps in the track, then
 // silence for as long as the engine asks (it pushes the unit's latency out). The engine always
 // gets the frames it asks for: it drops a short last block. `real` counts the track's frames.
-@interface ReelVoiceFeed : NSObject
+@interface RedframeVoiceFeed : NSObject
 @property(nonatomic, strong) AVAssetReader *reader;
 @property(nonatomic, strong) AVAssetReaderTrackOutput *out;
 @property(nonatomic) CMTime start;
@@ -355,7 +355,7 @@ static AVAssetTrack *mic_track(AVAsset *asset) {
 @property(nonatomic) BOOL done;
 @end
 
-@implementation ReelVoiceFeed {
+@implementation RedframeVoiceFeed {
     float *_pend;
     int64_t _pendN, _pendAt, _pendCap;
     float *_chunk;
@@ -461,13 +461,13 @@ static NSString *voice_isolate_now(NSString *mov, NSString *out) API_AVAILABLE(m
     if (![engine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:MAXF error:&err]) {
         return err.localizedDescription ?: @"cannot start the audio engine";
     }
-    ReelVoiceFeed *feed = [[ReelVoiceFeed alloc] init];
+    RedframeVoiceFeed *feed = [[RedframeVoiceFeed alloc] init];
     feed.reader = reader;
     feed.out = ro;
     feed.start = track.timeRange.start;
     feed.rate = RATE;
     [engine attachNode:fx];
-    __unsafe_unretained ReelVoiceFeed *f = feed;
+    __unsafe_unretained RedframeVoiceFeed *f = feed;
     BOOL ok = [engine.inputNode setManualRenderingInputPCMFormat:fmt inputBlock:^const AudioBufferList *(AVAudioFrameCount n) { return [f frames:n]; }];
     if (!ok) return @"cannot feed the audio engine";
     [engine connect:engine.inputNode to:fx format:fmt];
@@ -522,10 +522,10 @@ static NSString *voice_isolate_now(NSString *mov, NSString *out) API_AVAILABLE(m
 // Starts isolating the voice of `mov`'s microphone track into `out`, in the background. Posts
 // `voice-ready OUT` when the file is written, or `voice-failed OUT` (with the reason logged).
 // Returns 1 when started or already running for `out`, 0 when voice isolation is unavailable.
-uint64_t reel_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, size_t on) {
+uint64_t redframe_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, size_t on) {
     @autoreleasepool {
     if (@available(macos 13.0, *)) {
-        NSString *mov = reel_str(mp, mn), *out = reel_str(op, on);
+        NSString *mov = redframe_str(mp, mn), *out = redframe_str(op, on);
         if (!mov.length || !out.length) return 0;
         static NSMutableSet<NSString *> *running;
         static dispatch_queue_t q;
@@ -542,7 +542,7 @@ uint64_t reel_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, siz
             NSString *fail = voice_isolate_now(mov, out);
             @synchronized (running) { [running removeObject:out]; }
             if (fail) NSLog(@"Redframe: voice isolation failed for %@: %@", mov, fail);
-            reel_post([NSString stringWithFormat:@"%@ %@", fail ? @"voice-failed" : @"voice-ready", out]);
+            redframe_post([NSString stringWithFormat:@"%@ %@", fail ? @"voice-failed" : @"voice-ready", out]);
         });
         return 1;
     }

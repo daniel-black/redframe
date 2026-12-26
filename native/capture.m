@@ -8,7 +8,7 @@
 #if !__has_feature(objc_arc)
 #error "Redframe's native code requires ARC"
 #endif
-#import "reel.h"
+#import "redframe.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -23,7 +23,7 @@
 // ---------------------------------------------------------------------------------------------
 
 // 1 when Redframe may record the screen. With `request`, asks macOS (once) and returns the result.
-uint64_t reel_screen_access(uint64_t request) {
+uint64_t redframe_screen_access(uint64_t request) {
     if (CGPreflightScreenCaptureAccess()) return 1;
     if (request) return CGRequestScreenCaptureAccess() ? 1 : 0;
     return 0;
@@ -31,20 +31,20 @@ uint64_t reel_screen_access(uint64_t request) {
 
 // Microphone permission: 0 not asked yet, 1 denied, 2 allowed. With `request` and not asked
 // yet, shows the prompt and posts `mic-access 0|1` when the user answers.
-uint64_t reel_mic_access(uint64_t request) {
+uint64_t redframe_mic_access(uint64_t request) {
     AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
     if (st == AVAuthorizationStatusAuthorized) return 2;
     if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) return 1;
     if (request) {
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
-            reel_post([NSString stringWithFormat:@"mic-access %d", granted ? 1 : 0]);
+            redframe_post([NSString stringWithFormat:@"mic-access %d", granted ? 1 : 0]);
         }];
     }
     return 0;
 }
 
 // Opens a Privacy & Security pane: 0 screen recording, 1 microphone, 2 camera.
-void reel_open_privacy(uint64_t which) {
+void redframe_open_privacy(uint64_t which) {
     NSString *pane = which == 1 ? @"Privacy_Microphone" : which == 2 ? @"Privacy_Camera" : which == 3 ? @"Privacy_ListenEvent" : @"Privacy_ScreenCapture";
     NSString *s = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane];
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:s]];
@@ -94,9 +94,9 @@ static BOOL is_desktop_icon_window(SCWindow *w) {
     return layer < kCGNormalWindowLevel || layer == kCGDesktopIconWindowLevel;
 }
 
-// Starts fetching displays and windows. Posts `sources` when `reel_sources_json` is ready, or
+// Starts fetching displays and windows. Posts `sources` when `redframe_sources_json` is ready, or
 // `sources-error MESSAGE`.
-void reel_sources_refresh(void) {
+void redframe_sources_refresh(void) {
     @autoreleasepool {
     // Screen names come from AppKit on this (main) thread.
     NSMutableDictionary *names = [NSMutableDictionary dictionary];
@@ -106,7 +106,7 @@ void reel_sources_refresh(void) {
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
         completionHandler:^(SCShareableContent *content, NSError *error) {
         if (error || !content) {
-            reel_post([NSString stringWithFormat:@"sources-error %@", error.localizedDescription ?: @"unknown"]);
+            redframe_post([NSString stringWithFormat:@"sources-error %@", error.localizedDescription ?: @"unknown"]);
             return;
         }
         NSMutableArray *displays = [NSMutableArray array];
@@ -137,7 +137,7 @@ void reel_sources_refresh(void) {
         NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (json) g_sources_json = json;
-            reel_post(@"sources");
+            redframe_post(@"sources");
         });
     }];
     }
@@ -145,7 +145,7 @@ void reel_sources_refresh(void) {
 
 // The latest source list as JSON. Returns the full length (call again with a bigger buffer if
 // it exceeds `cap`).
-uint64_t reel_sources_json(uint8_t *buf, size_t cap) { return reel_copy_out(g_sources_json, buf, cap); }
+uint64_t redframe_sources_json(uint8_t *buf, size_t cap) { return redframe_copy_out(g_sources_json, buf, cap); }
 
 // ---------------------------------------------------------------------------------------------
 // Cursor shapes
@@ -159,13 +159,13 @@ typedef struct {
     double w, h, hx, hy;
 } CursorInfo;
 
-@interface ReelCursorBook : NSObject
+@interface RedframeCursorBook : NSObject
 @property(nonatomic, copy) NSString *dir;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *ids;
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *list;
 @end
 
-@implementation ReelCursorBook
+@implementation RedframeCursorBook
 - (instancetype)initWithDir:(NSString *)dir {
     if ((self = [super init])) {
         _dir = [dir copy];
@@ -246,7 +246,7 @@ static double host_seconds(void) { return CMTimeGetSeconds(CMClockGetTime(CMCloc
 
 // Input Monitoring: 2 allowed, 0 not allowed. `request` 1 asks the system (it shows its prompt
 // the first time; after that the user turns it on in System Settings).
-uint64_t reel_keys_access(uint64_t request) {
+uint64_t redframe_keys_access(uint64_t request) {
     if (CGPreflightListenEventAccess()) return 2;
     if (request) CGRequestListenEventAccess();
     return 0;
@@ -317,8 +317,8 @@ static NSString *key_name(CGKeyCode code) {
 // on the camera's queue with its time on the host clock. `facecam_attach` runs on the main
 // thread and returns 0 with `*err` when the camera cannot be used; `facecam_detach` returns
 // when no frame is in the sink.
-typedef void (^ReelCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
-uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSString **err);
+typedef void (^RedframeCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
+uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err);
 void facecam_detach(uint64_t token);
 
 // A retained copy of `sb` with every timing entry shifted back by `offset` seconds, at
@@ -352,7 +352,7 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
     return copy_shifted_sample(sb, offset, 0);
 }
 
-@interface ReelRecorder : NSObject <SCStreamOutput, SCStreamDelegate>
+@interface RedframeRecorder : NSObject <SCStreamOutput, SCStreamDelegate>
 @property(nonatomic, copy) NSString *dir;
 @property(nonatomic, copy) NSString *mode;
 @property(nonatomic, copy) NSString *sourceName;
@@ -369,7 +369,7 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic, strong) AVAssetWriterInput *videoIn, *systemIn, *micIn;
 @property(nonatomic, strong) dispatch_queue_t videoQ, audioQ, sampleQ;
 @property(nonatomic, strong) dispatch_source_t sampler, cursorTimer;
-@property(nonatomic, strong) ReelCursorBook *cursors;
+@property(nonatomic, strong) RedframeCursorBook *cursors;
 @property(nonatomic, copy) NSString *created;
 // The facecam: the requested camera (nil: none), its name, and camera.mov's writer. The
 // writer is made on the camera queue at the first camera frame after the screen's first frame.
@@ -378,7 +378,7 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic, strong) AVAssetWriterInput *camIn;
 @end
 
-@interface ReelRecorder ()
+@interface RedframeRecorder ()
 - (void)stopRecordingWithFailure:(NSString *)failure discard:(BOOL)discard;
 - (void)setPaused:(BOOL)on;
 - (void)performStop:(BOOL)discard end:(double)end stream:(SCStream *)stream failure:(BOOL)failed;
@@ -386,12 +386,12 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 - (BOOL)hasStarted;
 @end
 
-static ReelRecorder *g_rec;
+static RedframeRecorder *g_rec;
 
 // How long the end of a recording waits for camera.mov after screen.mov is saved.
 static const double CAMERA_GRACE = 5.0;
 
-@implementation ReelRecorder {
+@implementation RedframeRecorder {
     FILE *_events;
     CFMachPortRef _keyTap;
     CFRunLoopSourceRef _keySource;
@@ -432,9 +432,9 @@ static const double CAMERA_GRACE = 5.0;
 
 - (instancetype)init {
     if ((self = [super init])) {
-        _videoQ = dispatch_queue_create("reel.video", DISPATCH_QUEUE_SERIAL);
-        _audioQ = dispatch_queue_create("reel.audio", DISPATCH_QUEUE_SERIAL);
-        _sampleQ = dispatch_queue_create("reel.sample", DISPATCH_QUEUE_SERIAL);
+        _videoQ = dispatch_queue_create("redframe.video", DISPATCH_QUEUE_SERIAL);
+        _audioQ = dispatch_queue_create("redframe.audio", DISPATCH_QUEUE_SERIAL);
+        _sampleQ = dispatch_queue_create("redframe.sample", DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }
@@ -507,7 +507,7 @@ static const double CAMERA_GRACE = 5.0;
     _events = fopen(events.fileSystemRepresentation, "w");
     if (!_events) { [self fail:@"cannot write the events file"]; return; }
     setvbuf(_events, NULL, _IOFBF, 1 << 16);
-    self.cursors = [[ReelCursorBook alloc] initWithDir:[self.dir stringByAppendingPathComponent:@"cursors"]];
+    self.cursors = [[RedframeCursorBook alloc] initWithDir:[self.dir stringByAppendingPathComponent:@"cursors"]];
     self.stream = [[SCStream alloc] initWithFilter:filter configuration:cfg delegate:self];
     NSError *e = nil;
     if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQ error:&e]) {
@@ -546,9 +546,9 @@ static const double CAMERA_GRACE = 5.0;
     // Cursor shapes come from AppKit on the main thread.
     self.cursorTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(self.cursorTimer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 30, NSEC_PER_MSEC);
-    __weak ReelRecorder *weak = self;
+    __weak RedframeRecorder *weak = self;
     dispatch_source_set_event_handler(self.cursorTimer, ^{
-        ReelRecorder *s = weak;
+        RedframeRecorder *s = weak;
         if (!s) return;
         NSCursor *c = [NSCursor currentSystemCursor];
         NSImage *img = c.image;
@@ -569,7 +569,7 @@ static const double CAMERA_GRACE = 5.0;
 }
 
 static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev, void *info) {
-    ReelRecorder *rec = (__bridge ReelRecorder *)info;
+    RedframeRecorder *rec = (__bridge RedframeRecorder *)info;
     [rec keyEvent:ev type:type];
     return ev;
 }
@@ -670,7 +670,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             event = @"rec-resumed";
         }
     }
-    reel_post(event);
+    redframe_post(event);
 }
 
 - (void)sample {
@@ -740,7 +740,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             _t0Time = pts;
             _t0 = CMTimeGetSeconds(pts);
             atomic_store(&_started, true);
-            reel_post(@"rec-started");
+            redframe_post(@"rec-started");
         }
         if (self.videoIn.readyForMoreMediaData) {
             if (atomic_load(&_paused)) return;
@@ -776,7 +776,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
         if (type == SCStreamOutputTypeMicrophone) {
             input = self.micIn;
             _gotMic = YES;
-            reel_meter_feed_sample(sb);
+            redframe_meter_feed_sample(sb);
         }
     }
     if (input && input.readyForMoreMediaData) {
@@ -814,13 +814,13 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
 - (void)attachCamera {
     if (!self.cameraID) return;
     NSString *name = nil, *err = nil;
-    __weak ReelRecorder *weak = self;
+    __weak RedframeRecorder *weak = self;
     _camToken = facecam_attach(self.cameraID, ^(CMSampleBufferRef sb, CMTime hostPTS) {
         [weak cameraFrame:sb at:hostPTS];
     }, &name, &err);
     if (!_camToken) {
         self.cameraID = nil;
-        reel_post([@"camera-error " stringByAppendingString:err ?: @"The camera is not available."]);
+        redframe_post([@"camera-error " stringByAppendingString:err ?: @"The camera is not available."]);
         return;
     }
     self.cameraName = name;
@@ -864,7 +864,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
 - (void)cameraFailed:(NSString *)msg {
     if (atomic_exchange(&_camFailed, true)) return;
     NSLog(@"Redframe camera: %@", msg);
-    reel_post([@"camera-error " stringByAppendingString:msg]);
+    redframe_post([@"camera-error " stringByAppendingString:msg]);
 }
 
 // Camera queue. Makes camera.mov at the camera's frame size and starts it at `_t0`. Returns
@@ -986,7 +986,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     dispatch_async(dispatch_get_main_queue(), ^{
         if (message) {
             if (g_rec == self) g_rec = nil;
-            reel_post([NSString stringWithFormat:@"rec-error %@", message]);
+            redframe_post([NSString stringWithFormat:@"rec-error %@", message]);
         }
         [self performStop:discard end:end stream:stream failure:message != nil];
     });
@@ -1016,7 +1016,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             [self.writer cancelWriting];
             [self cancelCamera];
             [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
-            reel_post(discard ? @"rec-discarded" : @"rec-error The recording stopped before any frame arrived.");
+            redframe_post(discard ? @"rec-discarded" : @"rec-error The recording stopped before any frame arrived.");
             return;
         }
         [self closeWriterAt:end];
@@ -1084,11 +1084,11 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     if (screenOK && _camPending) return;
     _delivered = YES;
     if (!screenOK) {
-        reel_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
+        redframe_post([NSString stringWithFormat:@"rec-error %@", self.writer.error.localizedDescription ?: @"the movie could not be saved"]);
         return;
     }
     [self writeMetaEnd:stop];
-    reel_post([NSString stringWithFormat:@"rec-done %@", self.dir]);
+    redframe_post([NSString stringWithFormat:@"rec-done %@", self.dir]);
 }
 
 - (void)writeMetaEnd:(double)stop {
@@ -1119,7 +1119,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
         NSData *jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.8}];
         [jpg writeToFile:path atomically:YES];
-        reel_post(@"thumb");
+        redframe_post(@"thumb");
     }];
 }
 @end
@@ -1131,18 +1131,18 @@ static uint64_t g_start_token;
 //    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
 //    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "...",
 //    "camera": "ID"}
-// "camera" (an id from `reel_cameras_json`, or "default") also records that camera into
+// "camera" (an id from `redframe_cameras_json`, or "default") also records that camera into
 // camera.mov, on screen.mov's timeline; absent or "" records no camera. A camera that cannot
 // be used posts `camera-error MESSAGE` and the recording goes on without it.
-// Posts `rec-started` at the first frame, then `rec-done DIR` after `reel_record_stop`, or
+// Posts `rec-started` at the first frame, then `rec-done DIR` after `redframe_record_stop`, or
 // `rec-error MESSAGE`.
-uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
+uint64_t redframe_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     @autoreleasepool {
     if (g_rec) return 0;
-    NSData *data = [reel_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *data = [redframe_str(cfg_p, cfg_n) dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     if (![cfg isKindOfClass:[NSDictionary class]]) return 0;
-    ReelRecorder *rec = [[ReelRecorder alloc] init];
+    RedframeRecorder *rec = [[RedframeRecorder alloc] init];
     rec.dir = cfg[@"dir"];
     rec.mode = cfg[@"mode"] ?: @"display";
     rec.sourceName = cfg[@"source_name"] ?: @"";
@@ -1232,7 +1232,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                     region = a;
                     // Named after the app under the area's middle (the desktop keeps "Area").
                     NSString *n = nil, *b = nil;
-                    if ([rec.sourceName isEqualToString:@"Area"] && reel_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) {
+                    if ([rec.sourceName isEqualToString:@"Area"] && redframe_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) {
                         rec.sourceName = n;
                         rec.sourceBundle = b;
                     }
@@ -1271,19 +1271,19 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
 
 // Pauses (`on` != 0) or resumes the recording. No-op when none is running, it has not started,
 // or it is stopping. Posts `rec-paused` / `rec-resumed` when the state changes.
-void reel_record_pause(uint64_t on) {
-    ReelRecorder *rec = g_rec;
+void redframe_record_pause(uint64_t on) {
+    RedframeRecorder *rec = g_rec;
     if (rec) [rec setPaused:on != 0];
 }
 
 // Stops the recording. With `discard`, deletes it (posts `rec-discarded`).
-void reel_record_stop(uint64_t discard) {
-    ReelRecorder *rec = g_rec;
+void redframe_record_stop(uint64_t discard) {
+    RedframeRecorder *rec = g_rec;
     g_rec = nil;
     [rec stopRecordingWithFailure:nil discard:discard != 0];
 }
 
-double reel_record_elapsed(void) { return g_rec ? [g_rec elapsed] : 0; }
+double redframe_record_elapsed(void) { return g_rec ? [g_rec elapsed] : 0; }
 
 // ---------------------------------------------------------------------------------------------
 // The global shortcut (Command-Shift-2) that stops a recording
@@ -1297,28 +1297,28 @@ static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) 
     EventHotKeyID hid = {0, 0};
     GetEventParameter(ev, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof hid, NULL, &hid);
     switch (hid.id) {
-        case 2: reel_post(@"rec-hotkey"); break;
-        case 3: reel_post(@"shot display"); break;
-        case 4: reel_post(@"shot area"); break;
-        case 5: reel_post(@"shot window"); break;
-        case 6: reel_post(@"shot previous"); break;
-        case 7: reel_post(@"rec-display-hotkey"); break;
-        case 8: reel_post(@"rec-area-hotkey"); break;
-        default: reel_post(@"hotkey"); break;
+        case 2: redframe_post(@"rec-hotkey"); break;
+        case 3: redframe_post(@"shot display"); break;
+        case 4: redframe_post(@"shot area"); break;
+        case 5: redframe_post(@"shot window"); break;
+        case 6: redframe_post(@"shot previous"); break;
+        case 7: redframe_post(@"rec-display-hotkey"); break;
+        case 8: redframe_post(@"rec-area-hotkey"); break;
+        default: redframe_post(@"hotkey"); break;
     }
     return noErr;
 }
 
 static void ensure_hotkey_handler(void);
 
-void reel_hotkey(uint64_t on) {
+void redframe_hotkey(uint64_t on) {
     if (on && !g_hotkey) {
         ensure_hotkey_handler();
-        EventHotKeyID hid = {'REEL', 1};
+        EventHotKeyID hid = {'RDFM', 1};
         OSStatus st = RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_hotkey);
         if (st != noErr) {
             g_hotkey = NULL;
-            reel_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
+            redframe_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
         }
     } else if (!on && g_hotkey) {
         UnregisterEventHotKey(g_hotkey);
@@ -1338,19 +1338,19 @@ static void ensure_hotkey_handler(void) {
 // (`rec-display-hotkey`, `rec-area-hotkey`). They stay on while Redframe runs.
 static EventHotKeyRef g_shot_keys[7];
 
-void reel_shot_hotkeys(uint64_t on) {
+void redframe_shot_hotkeys(uint64_t on) {
     // Development only: REDFRAME_NO_HOTKEYS leaves the global shortcuts to another copy.
     if (on && getenv("REDFRAME_NO_HOTKEYS")) return;
     UInt32 codes[7] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_3, kVK_ANSI_4};
     for (int i = 0; i < 7; i++) {
         if (on && !g_shot_keys[i]) {
             ensure_hotkey_handler();
-            EventHotKeyID hid = {'REEL', (UInt32)(2 + i)};
+            EventHotKeyID hid = {'RDFM', (UInt32)(2 + i)};
             UInt32 mods = optionKey | shiftKey | (i >= 5 ? controlKey : 0);
             OSStatus st = RegisterEventHotKey(codes[i], mods, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
             if (st != noErr) {
                 g_shot_keys[i] = NULL;
-                reel_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
+                redframe_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);
             }
         } else if (!on && g_shot_keys[i]) {
             UnregisterEventHotKey(g_shot_keys[i]);
@@ -1363,22 +1363,22 @@ void reel_shot_hotkeys(uint64_t on) {
 // The area picker: dims every screen; drag a rectangle, Return or release to accept, Esc to cancel
 // ---------------------------------------------------------------------------------------------
 
-@class ReelAreaView;
+@class RedframeAreaView;
 static NSMutableArray<NSWindow *> *g_area_windows;
 static void area_finish(NSRect global, BOOL ok);
 
 // The pickers are non-activating panels: they take the mouse and Esc without activating
 // Redframe, so Home or the editor never jumps in front of what is being picked, and the app
 // that was in front keeps its place.
-@interface ReelAreaWindow : NSPanel
+@interface RedframeAreaWindow : NSPanel
 @end
-@implementation ReelAreaWindow
+@implementation RedframeAreaWindow
 - (BOOL)canBecomeKeyWindow { return YES; }
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
-static ReelAreaWindow *picker_window(NSScreen *s) {
-    ReelAreaWindow *w = [[ReelAreaWindow alloc] initWithContentRect:s.frame
+static RedframeAreaWindow *picker_window(NSScreen *s) {
+    RedframeAreaWindow *w = [[RedframeAreaWindow alloc] initWithContentRect:s.frame
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     w.opaque = NO;
     w.backgroundColor = [NSColor clearColor];
@@ -1416,7 +1416,7 @@ static void own_windows_aside(void) {
     g_stepped_aside = [NSMutableArray array];
     g_aside_gen++;
     for (NSWindow *w in NSApp.windows) {
-        if (!w.isVisible || w.alphaValue < 0.01 || [w isKindOfClass:[ReelAreaWindow class]]) continue;
+        if (!w.isVisible || w.alphaValue < 0.01 || [w isKindOfClass:[RedframeAreaWindow class]]) continue;
         // The menu bar item lives in a window too.
         if ([NSStringFromClass([w class]) containsString:@"StatusBar"]) continue;
         w.alphaValue = 0;
@@ -1436,12 +1436,12 @@ static void own_windows_back(void) {
     });
 }
 
-@interface ReelAreaView : NSView
+@interface RedframeAreaView : NSView
 @property(nonatomic) NSPoint start, now;
 @property(nonatomic) BOOL dragging;
 @end
 
-@implementation ReelAreaView
+@implementation RedframeAreaView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor crosshairCursor]]; }
@@ -1524,16 +1524,16 @@ static void area_finish(NSRect r, BOOL ok) {
     for (NSWindow *w in g_area_windows) [w orderOut:nil];
     g_area_windows = nil;
     own_windows_back();
-    if (!ok) { reel_post(@"area-cancel"); return; }
+    if (!ok) { redframe_post(@"area-cancel"); return; }
     // AppKit's origin is the bottom-left of the main screen; Redframe uses the top-left.
     double top = primary_height() - (r.origin.y + r.size.height);
-    reel_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
+    redframe_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
 }
 
 // The full frame of every screen, 4 doubles each (x, y, w, h in global points from the top-left
 // of the main screen, as `area` reports). Returns the number of screens, which can exceed what
 // fits in `out`. Capture Previous Area fits the remembered area to these.
-uint64_t reel_screens(double *out, size_t n) {
+uint64_t redframe_screens(double *out, size_t n) {
     NSArray<NSScreen *> *screens = [NSScreen screens];
     double ph = primary_height();
     size_t i = 0;
@@ -1549,13 +1549,13 @@ uint64_t reel_screens(double *out, size_t n) {
     return screens.count;
 }
 
-void reel_pick_area(void) {
+void redframe_pick_area(void) {
     if (g_area_windows) return;
     own_windows_aside();
     g_area_windows = [NSMutableArray array];
     for (NSScreen *s in [NSScreen screens]) {
-        ReelAreaWindow *w = picker_window(s);
-        ReelAreaView *v = [[ReelAreaView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        RedframeAreaWindow *w = picker_window(s);
+        RedframeAreaView *v = [[RedframeAreaView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
         // The crosshair shows on every screen, key or not.
         [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:v.bounds
             options:NSTrackingCursorUpdate | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:v userInfo:nil]];
@@ -1571,20 +1571,20 @@ void reel_pick_area(void) {
 // (posts "window-picked ID NAME"); Esc or a click on no window cancels ("window-pick-cancel").
 // ---------------------------------------------------------------------------------------------
 
-@interface ReelPickWindow : NSObject
+@interface RedframePickWindow : NSObject
 @property(nonatomic) uint32_t wid;
 @property(nonatomic) NSRect frame;  // global, top-left origin, points
 @property(nonatomic, copy) NSString *name;
 @end
-@implementation ReelPickWindow
+@implementation RedframePickWindow
 @end
 
 static NSMutableArray<NSWindow *> *g_pick_windows;
-static NSArray<ReelPickWindow *> *g_pick_list;  // front to back
-static ReelPickWindow *g_pick_hot;
+static NSArray<RedframePickWindow *> *g_pick_list;  // front to back
+static RedframePickWindow *g_pick_hot;
 
 // Normal windows of other apps on screen, front to back. Taken once when the picker opens.
-static NSArray<ReelPickWindow *> *pick_candidates(void) {
+static NSArray<RedframePickWindow *> *pick_candidates(void) {
     NSMutableArray *out = [NSMutableArray array];
     NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
@@ -1596,7 +1596,7 @@ static NSArray<ReelPickWindow *> *pick_candidates(void) {
         CGRect b;
         if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
         if (b.size.width < 60 || b.size.height < 40) continue;
-        ReelPickWindow *p = [ReelPickWindow new];
+        RedframePickWindow *p = [RedframePickWindow new];
         p.wid = [w[(id)kCGWindowNumber] unsignedIntValue];
         p.frame = NSRectFromCGRect(b);
         NSString *app = w[(id)kCGWindowOwnerName] ?: @"";
@@ -1608,19 +1608,19 @@ static NSArray<ReelPickWindow *> *pick_candidates(void) {
 }
 
 // The window under a global top-left point.
-static ReelPickWindow *pick_at(NSPoint p) {
-    for (ReelPickWindow *w in g_pick_list) {
+static RedframePickWindow *pick_at(NSPoint p) {
+    for (RedframePickWindow *w in g_pick_list) {
         if (NSPointInRect(p, w.frame)) return w;
     }
     return nil;
 }
 
-static void pick_finish(ReelPickWindow *w);
+static void pick_finish(RedframePickWindow *w);
 
-@interface ReelPickView : NSView
+@interface RedframePickView : NSView
 @end
 
-@implementation ReelPickView
+@implementation RedframePickView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)resetCursorRects { [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]]; }
@@ -1634,7 +1634,7 @@ static void pick_finish(ReelPickWindow *w);
 
 - (void)updateHot:(NSEvent *)e {
     NSPoint m = [NSEvent mouseLocation];
-    ReelPickWindow *hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
+    RedframePickWindow *hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
     if (hot != g_pick_hot) {
         g_pick_hot = hot;
         for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
@@ -1687,26 +1687,26 @@ static void pick_finish(ReelPickWindow *w);
 }
 @end
 
-static void pick_finish(ReelPickWindow *w) {
+static void pick_finish(RedframePickWindow *w) {
     for (NSWindow *win in g_pick_windows) [win orderOut:nil];
     g_pick_windows = nil;
     own_windows_back();
     g_pick_list = nil;
     g_pick_hot = nil;
-    if (!w) { reel_post(@"window-pick-cancel"); return; }
+    if (!w) { redframe_post(@"window-pick-cancel"); return; }
     NSString *name = [[w.name stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
-    reel_post([NSString stringWithFormat:@"window-picked %u %@", w.wid, name]);
+    redframe_post([NSString stringWithFormat:@"window-picked %u %@", w.wid, name]);
 }
 
-void reel_pick_window(void) {
+void redframe_pick_window(void) {
     if (g_pick_windows || g_area_windows) return;
     g_pick_list = pick_candidates();
     own_windows_aside();
     g_pick_windows = [NSMutableArray array];
     for (NSScreen *s in [NSScreen screens]) {
-        ReelAreaWindow *w = picker_window(s);
+        RedframeAreaWindow *w = picker_window(s);
         w.acceptsMouseMovedEvents = YES;
-        ReelPickView *v = [[ReelPickView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        RedframePickView *v = [[RedframePickView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
         w.contentView = v;
         // Mouse moves reach only the key window; a tracking area on each screen's view gets them all.
         [v addTrackingArea:[[NSTrackingArea alloc] initWithRect:v.bounds
@@ -1721,7 +1721,7 @@ void reel_pick_window(void) {
 }
 
 // Closes the window picker without a pick (the shortcut pressed again).
-void reel_pick_window_cancel(void) {
+void redframe_pick_window_cancel(void) {
     if (g_pick_windows) pick_finish(nil);
 }
 
@@ -1733,11 +1733,11 @@ void reel_pick_window_cancel(void) {
 // panels stay above them). Recordings leave out Redframe's windows, so the dim never shows in
 // the video.
 
-@interface ReelDimView : NSView
+@interface RedframeDimView : NSView
 @property(nonatomic) NSRect hole;  // window coordinates
 @end
 
-@implementation ReelDimView
+@implementation RedframeDimView
 - (void)drawRect:(NSRect)dirty {
     [[NSColor clearColor] set];
     NSRectFillUsingOperation(self.bounds, NSCompositingOperationCopy);
@@ -1762,7 +1762,7 @@ void reel_pick_window_cancel(void) {
 static NSMutableArray<NSWindow *> *g_dim_windows;
 
 // `on` 1 dims everything outside the area (global top-left points); 0 removes the dim.
-void reel_area_dim(uint64_t on, double x, double y, double w, double h) {
+void redframe_area_dim(uint64_t on, double x, double y, double w, double h) {
     for (NSWindow *win in g_dim_windows) [win orderOut:nil];
     g_dim_windows = nil;
     if (!on || w < 1 || h < 1) return;
@@ -1779,7 +1779,7 @@ void reel_area_dim(uint64_t on, double x, double y, double w, double h) {
         win.level = NSFloatingWindowLevel - 1;
         win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
             | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
-        ReelDimView *v = [[ReelDimView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
+        RedframeDimView *v = [[RedframeDimView alloc] initWithFrame:NSMakeRect(0, 0, s.frame.size.width, s.frame.size.height)];
         v.hole = NSOffsetRect(area, -s.frame.origin.x, -s.frame.origin.y);
         win.contentView = v;
         [win orderFrontRegardless];
@@ -1792,31 +1792,31 @@ void reel_area_dim(uint64_t on, double x, double y, double w, double h) {
 // ---------------------------------------------------------------------------------------------
 
 // Shows a file or folder in Finder.
-void reel_reveal(const uint8_t *p, size_t n) {
-    NSURL *url = [NSURL fileURLWithPath:reel_str(p, n)];
+void redframe_reveal(const uint8_t *p, size_t n) {
+    NSURL *url = [NSURL fileURLWithPath:redframe_str(p, n)];
     [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
 }
 
 // Opens a file with its default app.
-void reel_open_file(const uint8_t *p, size_t n) {
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:reel_str(p, n)]];
+void redframe_open_file(const uint8_t *p, size_t n) {
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:redframe_str(p, n)]];
 }
 
 // Brings Redframe to the front.
-void reel_activate(void) { [NSApp activateIgnoringOtherApps:YES]; }
+void redframe_activate(void) { [NSApp activateIgnoringOtherApps:YES]; }
 
 // Hides or shows Redframe's Dock icon (used while recording a display, so the icon does not
 // bounce in the video). 0 regular, 1 accessory.
-void reel_set_accessory(uint64_t on) {
+void redframe_set_accessory(uint64_t on) {
     [NSApp setActivationPolicy:on ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
 }
 
 // Seconds since boot on the host clock (the clock event times use).
-double reel_host_now(void) { return host_seconds(); }
+double redframe_host_now(void) { return host_seconds(); }
 
 // The global top-left point of the main screen's center and its size, for placing panels:
 // writes x, y, w, h (points, AppKit coordinates) into `out`.
-void reel_main_screen(double *out, size_t n) {
+void redframe_main_screen(double *out, size_t n) {
     NSScreen *s = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
     if (!s || n < 4) return;
     NSRect v = s.visibleFrame;
@@ -1853,10 +1853,10 @@ static NSString *library_dir(void) {
     return dir;
 }
 
-uint64_t reel_library_dir(uint8_t *buf, size_t cap) { return reel_copy_out(library_dir(), buf, cap); }
+uint64_t redframe_library_dir(uint8_t *buf, size_t cap) { return redframe_copy_out(library_dir(), buf, cap); }
 
 // Creates a new, empty recording folder named after the local time and returns its path.
-uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
+uint64_t redframe_new_recording_dir(uint8_t *buf, size_t cap) {
     @autoreleasepool {
     NSDateFormatter *f = [[NSDateFormatter alloc] init];
     f.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
@@ -1864,13 +1864,13 @@ uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
     NSString *dir = base;
     for (int i = 2; [[NSFileManager defaultManager] fileExistsAtPath:dir]; i++) dir = [NSString stringWithFormat:@"%@ %d", base, i];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    return reel_copy_out(dir, buf, cap);
+    return redframe_copy_out(dir, buf, cap);
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Dev self-test: posts mouse events into Redframe's own event queue (never system-wide).
-// REEL_CLICKS="x,y;x,y;..." in window points from the top left; REEL_CLICK_MS spaces them out.
+// REDFRAME_CLICKS="x,y;x,y;..." in window points from the top left; REDFRAME_CLICK_MS spaces them out.
 // ---------------------------------------------------------------------------------------------
 
 static void post_mouse(NSWindow *w, NSEventType type, NSPoint top_left) {
@@ -1882,13 +1882,13 @@ static void post_mouse(NSWindow *w, NSEventType type, NSPoint top_left) {
     [NSApp postEvent:e atStart:NO];
 }
 
-void reel_selftest(void) {
-    const char *spec = getenv("REEL_CLICKS");
+void redframe_selftest(void) {
+    const char *spec = getenv("REDFRAME_CLICKS");
     if (!spec) return;
-    const char *ms = getenv("REEL_CLICK_MS");
+    const char *ms = getenv("REDFRAME_CLICK_MS");
     double gap = (ms ? atof(ms) : 400.0) / 1000.0;
     NSArray *pts = [[NSString stringWithUTF8String:spec] componentsSeparatedByString:@";"];
-    double t = getenv("REEL_CLICK_START") ? atof(getenv("REEL_CLICK_START")) : 2.0;
+    double t = getenv("REDFRAME_CLICK_START") ? atof(getenv("REDFRAME_CLICK_START")) : 2.0;
     for (NSString *ps in pts) {
         NSArray *xy = [ps componentsSeparatedByString:@","];
         if (xy.count != 2) continue;
@@ -1900,9 +1900,9 @@ void reel_selftest(void) {
             fprintf(stderr, "selftest: click %.0f,%.0f\n", p.x, p.y);
             post_mouse(w, NSEventTypeMouseMoved, p);
             post_mouse(w, NSEventTypeLeftMouseDown, p);
-            const char *jit = getenv("REEL_CLICK_JITTER");
+            const char *jit = getenv("REDFRAME_CLICK_JITTER");
             double j = jit ? atof(jit) : 0.0;
-            double hold = getenv("REEL_CLICK_HOLD") ? atof(getenv("REEL_CLICK_HOLD")) / 1000.0 : 0.0;
+            double hold = getenv("REDFRAME_CLICK_HOLD") ? atof(getenv("REDFRAME_CLICK_HOLD")) / 1000.0 : 0.0;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 if (j > 0) post_mouse(w, NSEventTypeLeftMouseDragged, NSMakePoint(p.x + j, p.y + j));
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(hold * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -1914,13 +1914,13 @@ void reel_selftest(void) {
     }
 }
 
-void reel_log(const uint8_t *p, size_t n) { fprintf(stderr, "%.*s\n", (int)n, (const char *)p); }
+void redframe_log(const uint8_t *p, size_t n) { fprintf(stderr, "%.*s\n", (int)n, (const char *)p); }
 
 // The recording controls are a rounded pill in a borderless panel. macOS gives such a panel a
 // rectangular shadow and rim (it cannot read the rounded shape from Metal content), so turn the
 // window shadow off and clip the window to the pill's corners. Returns 1 once the panel exists.
-uint64_t reel_style_panel(const uint8_t *tp, size_t tn, double radius) {
-    NSString *title = reel_str(tp, tn);
+uint64_t redframe_style_panel(const uint8_t *tp, size_t tn, double radius) {
+    NSString *title = redframe_str(tp, tn);
     for (NSWindow *w in NSApp.windows) {
         if (![w.title isEqualToString:title]) continue;
         w.hasShadow = NO;
@@ -1952,10 +1952,10 @@ static NSView *drawing_view(NSView *v) {
     return nil;
 }
 
-void reel_set_tooltips(const uint8_t *tp, size_t tn, const uint8_t *sp, size_t sn) {
+void redframe_set_tooltips(const uint8_t *tp, size_t tn, const uint8_t *sp, size_t sn) {
     @autoreleasepool {
-    NSString *title = reel_str(tp, tn);
-    NSString *spec = reel_str(sp, sn);
+    NSString *title = redframe_str(tp, tn);
+    NSString *spec = redframe_str(sp, sn);
     NSWindow *win = nil;
     for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:title]) win = w;
     if (!win) return;

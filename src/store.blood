@@ -1,6 +1,6 @@
 /// Files on disk: the source list from the native side, the recording library and each
 /// recording's project.
-namespace reel.store
+namespace redframe.store
 
 @derive(Show, std.Json)
 pub struct Display {
@@ -91,7 +91,7 @@ pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
         let meta_path = std.path.join(dir, "meta.json")
         // Folders still being written have no meta.json yet.
         let .Some(text) = read_optional(meta_path) else { continue }
-        let meta: reel.rec.Meta = try { std.json.decode(text)? } catch { std.json.Bad { .. } => continue }
+        let meta: redframe.rec.Meta = try { std.json.decode(text)? } catch { std.json.Bad { .. } => continue }
         let thumb = std.path.join(dir, "thumb.jpg")
         let has_thumb = try { std.sys.Fs.exists(thumb)? } catch { std.sys.IoError { .. } => false }
         out.push(Item {
@@ -115,8 +115,8 @@ pub fn library(root: str) -> Vec<Item> needs { std.sys.Fs } {
 /// An open recording with its project.
 pub struct Doc {
     pub dir: str
-    pub rec: reel.rec.Recording
-    pub project: reel.project.Project
+    pub rec: redframe.rec.Recording
+    pub project: redframe.project.Project
     /// The saved project could not be read; it was copied to project.json.bak.
     pub damaged: bool = false
 }
@@ -127,35 +127,35 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
         std.sys.IoError { .. } => return .Err("This recording has no meta.json. It may still be saving.")
         std.Malformed { .. } => return .Err("This recording's meta.json is damaged.")
     }
-    let meta: reel.rec.Meta = try { std.json.decode(meta_text)? } catch { std.json.Bad { .. } => return .Err("This recording's meta.json is damaged.") }
+    let meta: redframe.rec.Meta = try { std.json.decode(meta_text)? } catch { std.json.Bad { .. } => return .Err("This recording's meta.json is damaged.") }
     let t0 = meta.t0
     let still = meta.kind == "still"
-    let rec = reel.rec.Recording { meta }
+    let rec = redframe.rec.Recording { meta }
     // A recording without input events still plays; it just has no cursor.
     let events = if still { "" } else { read_optional(std.path.join(dir, "events.tsv")) ?? "" }
 
-    reel.rec.parse_events(mut rec, events, t0)
-    if !still { rec.words = reel.captions.parse(read_optional(std.path.join(dir, reel.captions.FILE)) ?? "") }
+    redframe.rec.parse_events(mut rec, events, t0)
+    if !still { rec.words = redframe.captions.parse(read_optional(std.path.join(dir, redframe.captions.FILE)) ?? "") }
     // A new recording has no project yet.
     let ptext = read_optional(std.path.join(dir, "project.json")) ?? ""
 
     let damaged = false
-    let project: reel.project.Project = if ptext.len() == 0 {
-        reel.project.Project {}
+    let project: redframe.project.Project = if ptext.len() == 0 {
+        redframe.project.Project {}
     } else {
         try { std.json.decode(ptext)? } catch {
             std.json.Bad { .. } => {
                 // Keep the unreadable edits before anything saves over them.
                 damaged = true
                 let _ = try { std.sys.write_text(std.path.join(dir, "project.json.bak"), ptext)?; true } catch { std.sys.IoError { .. } => false }
-                reel.project.Project {}
+                redframe.project.Project {}
             }
         }
     }
     // Custom gradients are gone: such a project shows its preset.
     if project.look.custom == .Gradient { project.look.custom = .Off }
     if !project.auto_zoomed && !still {
-        project.edits.zooms = reel.camera.refresh_auto(project.edits.zooms, reel.camera.auto_zooms(rec, project.zoom.scale))
+        project.edits.zooms = redframe.camera.refresh_auto(project.edits.zooms, redframe.camera.auto_zooms(rec, project.zoom.scale))
         project.auto_zoomed = true
     }
     .Ok(Doc { dir: dir.clone(), rec, project, damaged })
@@ -180,12 +180,12 @@ test "sources parse" {
 }
 
 test "titles come from project.json, and old files without one still read" {
-    let p = reel.project.Project {}
+    let p = redframe.project.Project {}
     p.title = "Launch demo"
     assert title_of(std.json.encode(p)) == "Launch demo"
-    assert title_of(std.json.encode(reel.project.Project {})) == ""
+    assert title_of(std.json.encode(redframe.project.Project {})) == ""
     assert title_of("{\"version\":1,\"auto_zoomed\":true}") == ""
     assert title_of("not json") == ""
-    let old: reel.project.Project = try { std.json.decode("{\"version\":1,\"auto_zoomed\":true}")? } catch { std.json.Bad { .. } => reel.project.Project { version: 99 } }
+    let old: redframe.project.Project = try { std.json.decode("{\"version\":1,\"auto_zoomed\":true}")? } catch { std.json.Bad { .. } => redframe.project.Project { version: 99 } }
     assert old.version == 1 && old.auto_zoomed && old.title == ""
 }

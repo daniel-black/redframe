@@ -3,7 +3,7 @@
 /// One `State` drives every window: the home window (sources, options, library), the
 /// countdown, the recording controls and the editor. Native work (capture, playback, export)
 /// reports back as text events; `Msg.Wake` drains them.
-namespace reel.app
+namespace redframe.app
 
 @derive(Copy, Eq, Show)
 pub enum Win { Home, Editor, Hud, Countdown, Shot, Settings }
@@ -131,7 +131,7 @@ pub enum Msg {
     // Settings
     OpenSettings
     SettingsClosed
-    /// A page in the Settings sidebar (reel.settings.PAGE_*).
+    /// A page in the Settings sidebar (redframe.settings.PAGE_*).
     SettingsPage { i: u64 }
     SetLogin { on: bool }
     SetShowPanel { on: bool }
@@ -139,7 +139,7 @@ pub enum Msg {
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
     SetShotSound { on: bool }
-    /// The library shows everything, recordings or screenshots (`reel.library.KIND_*`).
+    /// The library shows everything, recordings or screenshots (`redframe.library.KIND_*`).
     LibraryKind { i: u64 }
     /// The pointer moved onto a library card's thumbnail (`NO_HOVER`: off it).
     HoverThumb { i: u64 }
@@ -240,7 +240,7 @@ pub enum Msg {
     Aspect { i: u64 }
     /// Shows or hides the custom background panel.
     CustomOpen
-    /// A background matched to the picture (see `reel.palette.NAMES`).
+    /// A background matched to the picture (see `redframe.palette.NAMES`).
     Matched { i: u64 }
     /// Shows or hides the extra background presets.
     BackgroundMore
@@ -326,7 +326,7 @@ pub const LABEL_W: f32 = 66.0
 
 pub struct State {
     // Sources and options
-    pub sources: reel.store.Sources = reel.store.Sources {}
+    pub sources: redframe.store.Sources = redframe.store.Sources {}
     /// 0 display, 1 window, 2 area.
     pub mode: u64 = 0
     pub display: u64 = 0
@@ -341,16 +341,16 @@ pub struct State {
     /// Input Monitoring is allowed (for Settings' note; checked when Settings opens).
     pub keys_ok: bool = true
     pub camera_ok: bool = false
-    pub cameras: Vec<reel.webcam.Camera> = []
+    pub cameras: Vec<redframe.webcam.Camera> = []
     pub bubble_key: str = ""
     pub system_audio: bool = true
     pub countdown: u64 = 1
     pub screen_ok: bool = false
-    /// The microphone level the meters show (0..1), and the Home monitor's state (reel.audio.MON_*).
+    /// The microphone level the meters show (0..1), and the Home monitor's state (redframe.audio.MON_*).
     pub mic_level: f64 = 0.0
     pub mic_monitor: u8 = 0u8
     /// The open recording's waveform peaks.
-    pub wave: reel.audio.Wave = reel.audio.Wave {}
+    pub wave: redframe.audio.Wave = redframe.audio.Wave {}
     // Recording
     pub phase: Phase = .Idle
     pub count_end: f64 = 0.0
@@ -364,7 +364,7 @@ pub struct State {
     pub auto_export: bool = false
     // Library
     pub library_root: str = ""
-    pub library: Vec<reel.store.Item> = []
+    pub library: Vec<redframe.store.Item> = []
     /// Library thumbnails: whether each item's thumbnail is bound, the Home image slot it has
     /// (0: none; only cards on or near the screen get one), and the size it was bound at.
     pub thumbs: Vec<bool> = []
@@ -396,27 +396,27 @@ pub struct State {
     pub shot_thumb: bool = false
     pub shot_styled: bool = false
     /// The Home window's width, for the library's column count.
-    pub home_w: f32 = reel.home.W
-    pub home_h: f32 = reel.home.H
-    /// App icons bound to Home's icon slots (keys from `reel.sources`, in slot order).
+    pub home_w: f32 = redframe.home.W
+    pub home_h: f32 = redframe.home.H
+    /// App icons bound to Home's icon slots (keys from `redframe.sources`, in slot order).
     pub icons: Vec<str> = []
     pub icons_bound: Vec<bool> = []
     /// The source preview: what the frame bound in Home shows ("KIND ID"), and a new frame
     /// waiting to be bound.
     pub src_preview_key: str = ""
     pub src_preview_ready: str = ""
-    /// The open recording's isolated voice: one of `reel.audio.VOICE_*`.
+    /// The open recording's isolated voice: one of `redframe.audio.VOICE_*`.
     pub voice: u8 = 0
     /// An export asked for while the voice was being isolated; it starts when that ends.
     pub export_after_voice: bool = false
-    /// The open recording's captions: one of `reel.captions.NONE`..`FAILED`, how far making them
+    /// The open recording's captions: one of `redframe.captions.NONE`..`FAILED`, how far making them
     /// got, why they failed, and whether they wait for the speech permission's answer.
     pub captions: u8 = 0
     pub caption_progress: f64 = 0.0
     pub caption_note: str = ""
     pub caption_wait: bool = false
     /// The languages this Mac transcribes (loaded when first needed) and its own.
-    pub caption_langs: Vec<reel.captions.Lang> = []
+    pub caption_langs: Vec<redframe.captions.Lang> = []
     pub caption_default: str = ""
     /// The cue being edited (its start in source time; negative for none), and its text field.
     pub cap_sel: f64 = -1.0
@@ -427,9 +427,9 @@ pub struct State {
     /// rec-done for the footage written before the failure).
     pub rec_error: str = ""
     /// App settings, and whether their window is open.
-    pub settings: reel.settings.Settings = reel.settings.Settings {}
+    pub settings: redframe.settings.Settings = redframe.settings.Settings {}
     pub settings_open: bool = false
-    /// The Settings page shown (reel.settings.PAGE_*).
+    /// The Settings page shown (redframe.settings.PAGE_*).
     pub settings_page: u64 = 0
     /// Launch at login: 0 off, 1 on, 2 waiting for approval.
     pub login: u64 = 0
@@ -467,7 +467,7 @@ pub struct State {
     pub cropping: bool = false
     // Markup (screenshots): the tool, the selected mark (NO_MARK: none), the color and size for
     // new marks, and the drag in progress.
-    pub tool: u64 = reel.markup.TOOL_SELECT
+    pub tool: u64 = redframe.markup.TOOL_SELECT
     pub mark_sel: u64 = NO_MARK
     pub mark_color: u64 = 0
     pub mark_size: u64 = 1
@@ -475,7 +475,7 @@ pub struct State {
     pub mark_new: bool = false
     pub mark_moved: bool = false
     pub mark_grab: u64 = 0
-    pub mark_start: reel.markup.Mark = reel.markup.Mark {}
+    pub mark_start: redframe.markup.Mark = redframe.markup.Mark {}
     pub mark_ax: f64 = 0.0
     /// The last press on a mark (for double-clicks), and a request to focus the text field.
     pub mark_click_i: u64 = NO_MARK
@@ -490,16 +490,16 @@ pub struct State {
     pub view_key: str = ""
     pub mark_ay: f64 = 0.0
     /// The crop when cropping began, for Cancel and for undo.
-    pub crop_before: reel.crop.Crop = reel.crop.Crop {}
+    pub crop_before: redframe.crop.Crop = redframe.crop.Crop {}
     /// The current crop drag: what it holds, the crop when it began and where it began.
     pub crop_grab: u8 = 0u8
-    pub crop_start: reel.crop.Crop = reel.crop.Crop {}
+    pub crop_start: redframe.crop.Crop = redframe.crop.Crop {}
     pub crop_ax: f64 = 0.0
     pub crop_ay: f64 = 0.0
     // Editor
     pub has_doc: bool = false
-    pub doc: reel.store.Doc = reel.store.Doc { dir: "", rec: reel.rec.Recording { meta: reel.rec.Meta {} }, project: reel.project.Project {} }
-    pub model: reel.plan.Model = reel.plan.Model.new()
+    pub doc: redframe.store.Doc = redframe.store.Doc { dir: "", rec: redframe.rec.Recording { meta: redframe.rec.Meta {} }, project: redframe.project.Project {} }
+    pub model: redframe.plan.Model = redframe.plan.Model.new()
     pub audio_tracks: u64 = 0
     pub playing: bool = false
     /// The playhead in output time, and the source moment it shows.
@@ -514,7 +514,7 @@ pub struct State {
     pub hot: u64 = 0
     pub preview_bound: bool = false
     /// The open document's main colors, for the matched backgrounds.
-    pub pic_colors: Vec<reel.palette.Swatch> = []
+    pub pic_colors: Vec<redframe.palette.Swatch> = []
     /// The inspector shows the extra background presets.
     pub bg_more: bool = false
     /// The library card the pointer rests on (`NO_HOVER` for none), since when, and whether its
@@ -570,46 +570,46 @@ pub struct State {
 // Small helpers
 // ---------------------------------------------------------------------------------------------
 
-priv fn now() -> f64 needs { reel.native.Native } { reel.native.Native.host_now() }
+priv fn now() -> f64 needs { redframe.native.Native } { redframe.native.Native.host_now() }
 
 pub fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
 
-priv fn remove_zoom(v: [reel.camera.Zoom], at: u64) -> Vec<reel.camera.Zoom> {
-    let out: Vec<reel.camera.Zoom> = []
+priv fn remove_zoom(v: [redframe.camera.Zoom], at: u64) -> Vec<redframe.camera.Zoom> {
+    let out: Vec<redframe.camera.Zoom> = []
     for i in 0..v.len() { if i != at { out.push(v[i]) } }
     out
 }
 
-priv fn remove_speed(v: [reel.timeline.SpeedSpan], at: u64) -> Vec<reel.timeline.SpeedSpan> {
-    let out: Vec<reel.timeline.SpeedSpan> = []
+priv fn remove_speed(v: [redframe.timeline.SpeedSpan], at: u64) -> Vec<redframe.timeline.SpeedSpan> {
+    let out: Vec<redframe.timeline.SpeedSpan> = []
     for i in 0..v.len() { if i != at { out.push(v[i]) } }
     out
 }
 
-priv fn remove_span(v: [reel.timeline.Span], at: u64) -> Vec<reel.timeline.Span> {
-    let out: Vec<reel.timeline.Span> = []
+priv fn remove_span(v: [redframe.timeline.Span], at: u64) -> Vec<redframe.timeline.Span> {
+    let out: Vec<redframe.timeline.Span> = []
     for i in 0..v.len() { if i != at { out.push(v[i]) } }
     out
 }
 
-priv fn sort_speeds(mut v: Vec<reel.timeline.SpeedSpan>) {
+priv fn sort_speeds(mut v: Vec<redframe.timeline.SpeedSpan>) {
     v.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
 }
 
-priv fn sort_spans(mut v: Vec<reel.timeline.Span>) {
+priv fn sort_spans(mut v: Vec<redframe.timeline.Span>) {
     v.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
 }
 
 /// Shows a short message in the editor toolbar for a few seconds.
-priv fn say(mut s: State, text: str) needs { reel.native.Native } {
+priv fn say(mut s: State, text: str) needs { redframe.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 3.5
 }
 
 /// Moves a library item to the Trash; Home offers Undo for a few seconds.
-priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
+priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
     let name = library_name(s, dir)
-    if reel.native.Native.trash_undoable(bytes(dir)) == 1 {
+    if redframe.native.Native.trash_undoable(bytes(dir)) == 1 {
         s.trashed_name = name
         s.trash_until = now() + TRASH_UNDO_SECS
     } else {
@@ -638,15 +638,15 @@ pub fn State.editor_title(s: State) -> str {
 }
 
 /// A screen's visible frame: display id 0 is the screen under the pointer.
-priv fn screen_frame(display_id: u64) -> Vec<f64> needs { reel.native.Native } {
+priv fn screen_frame(display_id: u64) -> Vec<f64> needs { redframe.native.Native } {
     let out: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
-    reel.native.Native.screen_frame(display_id, mut out)
+    redframe.native.Native.screen_frame(display_id, mut out)
     if out[2] > 0.0 { out } else { [] }
 }
 
 /// The screen being recorded: the chosen display, or the one under the pointer (where the
 /// window or area was just picked).
-priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
+priv fn capture_screen(s: State) -> Vec<f64> needs { redframe.native.Native } {
     if s.mode == 0 && s.picked_window == 0 && !s.rec_pointer {
         if s.sources.displays.get_view(s.display) is .Some(d) { return screen_frame(d.id) }
     }
@@ -669,23 +669,23 @@ priv fn set_thumb_size(mut s: State, i: u64) needs { std.sys.Fs } {
 }
 
 priv fn set_sort(mut s: State, i: u64) needs { std.sys.Fs } {
-    if i > reel.library.SORT_NAME || i == s.settings.library_sort { return }
+    if i > redframe.library.SORT_NAME || i == s.settings.library_sort { return }
     s.settings.library_sort = i
     save_settings(mut s)
 }
 
 /// Opens the Settings window with fresh login-item and Input Monitoring states.
-priv fn open_settings(mut s: State) needs { reel.native.Native } {
+priv fn open_settings(mut s: State) needs { redframe.native.Native } {
     s.settings_open = true
-    s.keys_ok = !s.settings.record_keys || reel.native.Native.keys_access(0) == 2
-    s.login = reel.native.Native.login_item(9)
+    s.keys_ok = !s.settings.record_keys || redframe.native.Native.keys_access(0) == 2
+    s.login = redframe.native.Native.login_item(9)
     s.settings_note = ""
-    reel.native.Native.activate()
+    redframe.native.Native.activate()
 }
 
 /// Saves the settings; a failure shows in the Settings window.
 priv fn save_settings(mut s: State) needs { std.sys.Fs } {
-    if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Redframe could not save the settings." }
+    if !redframe.settings.save(s.library_root, s.settings) { s.settings_note = "Redframe could not save the settings." }
 }
 
 /// Where exports go.
@@ -722,7 +722,7 @@ pub fn hotkey_label(id: u64) -> str {
 }
 
 /// Shows an important message in the editor toolbar for longer.
-priv fn say_long(mut s: State, text: str) needs { reel.native.Native } {
+priv fn say_long(mut s: State, text: str) needs { redframe.native.Native } {
     s.notice = text.clone()
     s.notice_until = now() + 10.0
 }
@@ -797,20 +797,20 @@ pub fn editor_field_ids() -> [ui.Id; 4] {
 pub const NO_MARK: u64 = 0xFFFFFFFF
 
 /// The selected mark, if any.
-pub fn State.sel_mark(s: State) -> Option<reel.markup.Mark> {
+pub fn State.sel_mark(s: State) -> Option<redframe.markup.Mark> {
     if !s.is_still() || s.mark_sel >= s.doc.project.marks.len() { return .None }
     .Some(s.doc.project.marks[s.mark_sel].clone())
 }
 
 /// Where the image shows on the preview canvas, for mapping pointer positions to marks.
-pub fn State.mark_view(s: State) -> reel.markup.View {
+pub fn State.mark_view(s: State) -> redframe.markup.View {
     let p = s.doc.project
     let (sw, sh) = p.src_size(s.doc.rec.meta)
     let aspect = if sh == 0 { 1.0 } else { sw.to_f64() / sh.to_f64() }
-    let c = reel.project.content(p.look, aspect)
+    let c = redframe.project.content(p.look, aspect)
     // The preview may show only part of the canvas: express the content box in preview fractions.
     let vs = 1.0 / s.pv_zoom
-    reel.markup.View { cx: (c.x - s.pv_x) / vs, cy: (c.y - s.pv_y) / vs, cw: c.w / vs, ch: c.h / vs, kx: p.crop.x, ky: p.crop.y, kw: p.crop.w, kh: p.crop.h }
+    redframe.markup.View { cx: (c.x - s.pv_x) / vs, cy: (c.y - s.pv_y) / vs, cw: c.w / vs, ch: c.h / vs, kx: p.crop.x, ky: p.crop.y, kw: p.crop.w, kh: p.crop.h }
 }
 
 /// The largest preview zoom.
@@ -821,13 +821,13 @@ pub fn State.can_zoom(s: State) -> bool { s.has_doc && !s.cropping && s.export =
 
 priv fn zoom_preview(mut s: State, factor: f64, at_x: f64, at_y: f64) {
     if !s.can_zoom() { return }
-    let ax = if at_x < 0.0 { 0.5 } else { reel.math.clamp01(at_x) }
-    let ay = if at_y < 0.0 { 0.5 } else { reel.math.clamp01(at_y) }
+    let ax = if at_x < 0.0 { 0.5 } else { redframe.math.clamp01(at_x) }
+    let ay = if at_y < 0.0 { 0.5 } else { redframe.math.clamp01(at_y) }
     let old = 1.0 / s.pv_zoom
     // The canvas point under (ax, ay) stays put.
     let px = s.pv_x + ax * old
     let py = s.pv_y + ay * old
-    s.pv_zoom = reel.math.clamp(s.pv_zoom * factor, 1.0, PV_MAX_ZOOM)
+    s.pv_zoom = redframe.math.clamp(s.pv_zoom * factor, 1.0, PV_MAX_ZOOM)
     // Near 1, snap to fit so the view is exactly the whole canvas.
     if s.pv_zoom < 1.02 { s.pv_zoom = 1.0 }
     let vs = 1.0 / s.pv_zoom
@@ -838,8 +838,8 @@ priv fn zoom_preview(mut s: State, factor: f64, at_x: f64, at_y: f64) {
 
 priv fn clamp_pv(mut s: State) {
     let vs = 1.0 / s.pv_zoom
-    s.pv_x = reel.math.clamp(s.pv_x, 0.0, 1.0 - vs)
-    s.pv_y = reel.math.clamp(s.pv_y, 0.0, 1.0 - vs)
+    s.pv_x = redframe.math.clamp(s.pv_x, 0.0, 1.0 - vs)
+    s.pv_y = redframe.math.clamp(s.pv_y, 0.0, 1.0 - vs)
     s.preview_dirty = true
     s.hot = std.num.max<u64>(s.hot, 4)
 }
@@ -849,8 +849,8 @@ priv fn clamp_pv(mut s: State) {
 pub fn render_scale(zoom: f64, preview_w: f64, export_w: f64) -> f64 {
     if zoom <= 1.0 { return 1.0 }
     let step = std.f64.exp(std.f64.ceil(std.f64.ln(zoom) / std.f64.ln(2.0) - 0.001) * std.f64.ln(2.0))
-    let cap = reel.math.min(reel.math.max(export_w, preview_w), 6000.0) / reel.math.max(preview_w, 1.0)
-    reel.math.max(1.0, reel.math.min(step, cap))
+    let cap = redframe.math.min(redframe.math.max(export_w, preview_w), 6000.0) / redframe.math.max(preview_w, 1.0)
+    redframe.math.max(1.0, redframe.math.min(step, cap))
 }
 
 /// How near (in preview points) a click must be to grab a mark or a handle.
@@ -859,15 +859,15 @@ pub const MARK_GRAB: f64 = 8.0
 /// The markup tools apply: a screenshot, not cropping, no export sheet.
 pub fn State.marking(s: State) -> bool { s.is_still() && !s.cropping && s.export == .Idle }
 
-priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs { reel.native.Native } {
+priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs { redframe.native.Native } {
     if !s.marking() { return }
     let v = s.mark_view()
     let (ix, iy) = v.to_image(x, y)
     let m = s.doc.rec.meta
-    let pw = reel.math.max(m.width.to_f64(), 1.0)
-    let ph = reel.math.max(m.height.to_f64(), 1.0)
+    let pw = redframe.math.max(m.width.to_f64(), 1.0)
+    let ph = redframe.math.max(m.height.to_f64(), 1.0)
     // Preview points to image pixels.
-    let tol = MARK_GRAB * (pw * v.kw) / reel.math.max(w * v.cw, 1.0)
+    let tol = MARK_GRAB * (pw * v.kw) / redframe.math.max(w * v.cw, 1.0)
     if kind == DRAG_START {
         s.mark_dragging = false
         s.mark_moved = false
@@ -875,39 +875,39 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         // The selected mark's handles and body come first, whatever the tool.
         let grab_sel: Option<u64> = match s.sel_mark() {
             .Some(sm) => {
-                let g = reel.markup.grab_at(sm, ix, iy, pw, ph, tol)
-                if g != reel.markup.GRAB_MOVE || reel.markup.hits(sm, ix, iy, pw, ph, tol, true) { .Some(g) } else { .None }
+                let g = redframe.markup.grab_at(sm, ix, iy, pw, ph, tol)
+                if g != redframe.markup.GRAB_MOVE || redframe.markup.hits(sm, ix, iy, pw, ph, tol, true) { .Some(g) } else { .None }
             }
             .None => .None
         }
         // Any tool: a press on a placed mark picks it up rather than drawing over it. With the
         // Select tool a box counts anywhere inside; with a drawing tool only on its outline, so a
         // new mark can still start inside a box.
-        let hit = if grab_sel is .Some(_) { Option<u64>.None } else { reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == reel.markup.TOOL_SELECT) }
+        let hit = if grab_sel is .Some(_) { Option<u64>.None } else { redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == redframe.markup.TOOL_SELECT) }
         if grab_sel is .Some(g) {
             s.mark_grab = g
         } else if hit is .Some(i) {
             drop_empty_text(mut s, i)
             // The index may have moved if an empty text before it went away.
-            let j = reel.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == reel.markup.TOOL_SELECT) ?? i
+            let j = redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == redframe.markup.TOOL_SELECT) ?? i
             s.mark_sel = j
-            s.mark_grab = reel.markup.GRAB_MOVE
-        } else if s.tool == reel.markup.TOOL_SELECT {
+            s.mark_grab = redframe.markup.GRAB_MOVE
+        } else if s.tool == redframe.markup.TOOL_SELECT {
             drop_empty_text(mut s, NO_MARK)
             s.mark_sel = NO_MARK
             return
         } else {
             drop_empty_text(mut s, NO_MARK)
             begin_edit(mut s, 0)
-            let n = if s.tool == reel.markup.STEP { reel.markup.next_step(s.doc.project.marks) } else { 0 }
-            let mk = reel.markup.made(s.tool, ix, iy, ix, iy, s.mark_color, s.mark_size, n)
+            let n = if s.tool == redframe.markup.STEP { redframe.markup.next_step(s.doc.project.marks) } else { 0 }
+            let mk = redframe.markup.made(s.tool, ix, iy, ix, iy, s.mark_color, s.mark_size, n)
             s.doc.project.marks.push(mk)
             s.mark_sel = s.doc.project.marks.len() - 1
             s.mark_new = true
             s.mark_moved = true
             // A step or a text follows the pointer; the others stretch from where the drag began.
-            let pinned = s.tool == reel.markup.STEP || s.tool == reel.markup.TEXT
-            s.mark_grab = if pinned { reel.markup.GRAB_MOVE } else { reel.markup.GRAB_P1 }
+            let pinned = s.tool == redframe.markup.STEP || s.tool == redframe.markup.TEXT
+            s.mark_grab = if pinned { redframe.markup.GRAB_MOVE } else { redframe.markup.GRAB_P1 }
             changed(mut s)
         }
         s.mark_start = s.doc.project.marks[s.mark_sel].clone()
@@ -916,7 +916,7 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         s.mark_dragging = true
         // A new text, or a double-click on one, puts the cursor in its text field.
         let t = now()
-        if s.mark_start.kind == reel.markup.TEXT && (s.mark_new || (s.mark_click_i == s.mark_sel && t - s.mark_click_at < 0.45)) {
+        if s.mark_start.kind == redframe.markup.TEXT && (s.mark_new || (s.mark_click_i == s.mark_sel && t - s.mark_click_at < 0.45)) {
             s.focus_mark_text = true
         }
         s.mark_click_i = s.mark_sel
@@ -928,7 +928,7 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
     if kind == DRAG_CANCEL {
         s.mark_dragging = false
         if s.mark_new {
-            let _ = s.doc.project.marks.remove(i) ?? reel.markup.Mark {}
+            let _ = s.doc.project.marks.remove(i) ?? redframe.markup.Mark {}
             s.mark_sel = NO_MARK
             let _ = s.undo.pop() ?? ""
         } else {
@@ -946,12 +946,12 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         begin_edit(mut s, 0)
         s.mark_moved = true
     }
-    s.doc.project.marks[i] = reel.markup.dragged(s.mark_start, s.mark_grab, dx, dy)
+    s.doc.project.marks[i] = redframe.markup.dragged(s.mark_start, s.mark_grab, dx, dy)
     if kind == DRAG_END {
         s.mark_dragging = false
-        if s.mark_new && !reel.markup.worth_keeping(s.doc.project.marks[i], pw, ph) {
+        if s.mark_new && !redframe.markup.worth_keeping(s.doc.project.marks[i], pw, ph) {
             // A click with a stretching tool makes nothing.
-            let _ = s.doc.project.marks.remove(i) ?? reel.markup.Mark {}
+            let _ = s.doc.project.marks.remove(i) ?? redframe.markup.Mark {}
             s.mark_sel = NO_MARK
             let _ = s.undo.pop() ?? ""
         }
@@ -963,14 +963,14 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
 /// marks start empty; one left empty is a click that made nothing.
 priv fn drop_empty_text(mut s: State, keep: u64) {
     let .Some(m) = s.sel_mark() else { return }
-    if s.mark_sel == keep || m.kind != reel.markup.TEXT || m.text.trim().len() > 0 { return }
-    let _ = s.doc.project.marks.remove(s.mark_sel) ?? reel.markup.Mark {}
+    if s.mark_sel == keep || m.kind != redframe.markup.TEXT || m.text.trim().len() > 0 { return }
+    let _ = s.doc.project.marks.remove(s.mark_sel) ?? redframe.markup.Mark {}
     s.mark_sel = NO_MARK
     s.preview_dirty = true
 }
 
 /// Starts an undo step (one per `kind` burst) for a change to the selected mark. False: none.
-priv fn begin_mark_edit(mut s: State, kind: u64) -> bool needs { reel.native.Native } {
+priv fn begin_mark_edit(mut s: State, kind: u64) -> bool needs { redframe.native.Native } {
     if s.sel_mark() is .None { return false }
     begin_edit(mut s, kind)
     true
@@ -997,9 +997,9 @@ pub fn still_png(dir: str) -> str { std.path.join(dir, "still.png") }
 
 /// Opens a document. A screenshot without a project yet starts with no background, so a quick
 /// copy is exactly what was on screen.
-priv fn open_still_doc(dir: str) -> Result<reel.store.Doc, str> needs { std.sys.Fs } {
+priv fn open_still_doc(dir: str) -> Result<redframe.store.Doc, str> needs { std.sys.Fs } {
     let fresh = !file_exists(std.path.join(dir, "project.json"))
-    let d = match reel.store.open(dir) {
+    let d = match redframe.store.open(dir) {
         .Ok(v) => v
         .Err(e) => return .Err(e)
     }
@@ -1008,45 +1008,45 @@ priv fn open_still_doc(dir: str) -> Result<reel.store.Doc, str> needs { std.sys.
 }
 
 /// The look as RenderStyle JSON at the document's full output size.
-priv fn full_style(d: reel.store.Doc) -> str { std.json.encode(full_render_style(d)) }
+priv fn full_style(d: redframe.store.Doc) -> str { std.json.encode(full_render_style(d)) }
 
-priv fn full_render_style(d: reel.store.Doc) -> reel.project.RenderStyle {
+priv fn full_render_style(d: redframe.store.Doc) -> redframe.project.RenderStyle {
     let m = d.rec.meta
     let (sw, sh) = d.project.src_size(m)
-    let (w, h) = reel.project.canvas_size(d.project.look, sw, sh, 0)
-    let st = reel.project.render_style(d.project, m, d.dir, w, h)
-    st.captions = reel.captions.style(d.project.captions, reel.captions.build(d.rec.words, d.project.captions.fixes), w, h)
-    st.keys = reel.keys.style(d.project.keys, reel.keys.build(d.rec.shortcuts), w, h)
+    let (w, h) = redframe.project.canvas_size(d.project.look, sw, sh, 0)
+    let st = redframe.project.render_style(d.project, m, d.dir, w, h)
+    st.captions = redframe.captions.style(d.project.captions, redframe.captions.build(d.rec.words, d.project.captions.fixes), w, h)
+    st.keys = redframe.keys.style(d.project.keys, redframe.keys.build(d.rec.shortcuts), w, h)
     st
 }
 
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
-priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, reel.native.Native } {
+priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, redframe.native.Native } {
     let d = match open_still_doc(dir) {
         .Ok(v) => v
         .Err(_) => return false
     }
-    reel.native.Native.still_export(bytes(still_png(dir)), bytes(full_style(d)), bytes(""), 1, d.rec.meta.scale) == 1
+    redframe.native.Native.still_export(bytes(still_png(dir)), bytes(full_style(d)), bytes(""), 1, d.rec.meta.scale) == 1
 }
 
 /// Starts a screenshot. `kind`: "display" (under the mouse), "window" (the front window),
 /// "area" (pick one first), "previous" (the last area again, or pick one when there is none or
 /// it is on no screen now), "picked-display" or "picked-window" (Home's selection).
-priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
+priv fn take_shot(mut s: State, kind: str) needs { redframe.native.Native } {
     if s.recording() || s.phase != .Idle { return }
-    if reel.native.Native.screen_access(1) == 0 {
+    if redframe.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
         s.error = "Allow screen recording in System Settings, then reopen Redframe."
         return
     }
     s.screen_ok = true
     s.shot_dir = ""
-    let again: Vec<f64> = if kind == "previous" { fit_area(s.settings.last_area, reel.native.screens()) } else { [] }
+    let again: Vec<f64> = if kind == "previous" { fit_area(s.settings.last_area, redframe.native.screens()) } else { [] }
     if again.len() == 4 {
         shoot(mut s, "area", 0, 0, again)
     } else if kind == "area" || kind == "previous" {
         s.phase = .PickingShot
-        reel.native.Native.pick_area()
+        redframe.native.Native.pick_area()
     } else if kind == "window" {
         shoot(mut s, "front", 0, 0, [])
     } else if kind == "picked-window" {
@@ -1090,10 +1090,10 @@ pub fn fit_area(r: [f64], screens: [f64]) -> Vec<f64> {
 }
 
 /// Remembers an area screenshot's rectangle for Capture Previous Area, and turns on its menu item.
-priv fn remember_area(mut s: State, rect: [f64]) needs { std.sys.Fs, reel.native.Native } {
+priv fn remember_area(mut s: State, rect: [f64]) needs { std.sys.Fs, redframe.native.Native } {
     s.settings.last_area = rect.to_vec()
     save_settings(mut s)
-    reel.native.Native.menubar_previous(1)
+    redframe.native.Native.menubar_previous(1)
 }
 
 @derive(std.Json)
@@ -1109,30 +1109,30 @@ priv struct ShotConfig {
     sound: bool
 }
 
-priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { reel.native.Native } {
+priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { redframe.native.Native } {
     let cfg = ShotConfig {
-        dir: reel.native.new_recording_dir(), mode: mode.clone(), display, window, rect
+        dir: redframe.native.new_recording_dir(), mode: mode.clone(), display, window, rect
         cursor: s.settings.shot_cursor, hide_desktop: s.settings.hide_desktop, source_name: ""
         sound: s.settings.shot_sound
     }
-    if reel.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
+    if redframe.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
         say(mut s, "A screenshot is already in progress.")
     }
 }
 
 /// Saves the frame under the playhead, with the full look, as a PNG in the Exports folder.
-priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+priv fn save_frame(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc || s.is_still() { return }
     let folder = exports_folder(s)
     if folder.len() == 0 {
         say(mut s, "Redframe could not create the folder ${s.exports_dir()}.")
         return
     }
-    let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
+    let spec: Vec<f64> = Vec.filled(redframe.plan.SPEC, 0.0)
     s.model.spec(s.doc.project, s.doc.rec, s.t_out, mut spec, 0)
-    let at = reel.theme.clock(s.t_out, true).replace(":", ".")
+    let at = redframe.theme.clock(s.t_out, true).replace(":", ".")
     let path = export_path_for(folder, "${s.export_file_stem()} frame $at", "png")
-    let ok = reel.native.Native.frame_export(spec[0], bytes(full_style(s.doc)), spec, bytes(path), 0, s.doc.rec.meta.scale) == 1
+    let ok = redframe.native.Native.frame_export(spec[0], bytes(full_style(s.doc)), spec, bytes(path), 0, s.doc.rec.meta.scale) == 1
     if !ok {
         say(mut s, "Redframe could not save this frame.")
         return
@@ -1154,11 +1154,11 @@ priv fn crop_view_changed(mut s: State) {
 }
 
 /// The project as the preview shows it: while cropping, the whole image with no framing.
-pub fn State.preview_project(s: State) -> reel.project.Project {
+pub fn State.preview_project(s: State) -> redframe.project.Project {
     let p = s.doc.project.clone()
     if s.cropping {
-        p.look = reel.project.Look { none: true }
-        p.crop = reel.crop.Crop {}
+        p.look = redframe.project.Look { none: true }
+        p.crop = redframe.crop.Crop {}
     }
     p
 }
@@ -1168,12 +1168,12 @@ pub fn State.duration(s: State) -> f64 { s.doc.rec.meta.duration }
 pub fn State.out_duration(s: State) -> f64 { s.model.out_duration() }
 
 /// While an area recording counts down or runs, dims the screens outside the area.
-pub fn sync_area_dim(mut s: State) needs { reel.native.Native } {
+pub fn sync_area_dim(mut s: State) needs { redframe.native.Native } {
     let on = (s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording) && s.mode == 2 && s.area.len() == 4
     let key = if on { "${s.area[0]} ${s.area[1]} ${s.area[2]} ${s.area[3]}" } else { "" }
     if key == s.dim_key { return }
     s.dim_key = key.clone()
-    if on { reel.native.Native.area_dim(1, s.area[0], s.area[1], s.area[2], s.area[3]) } else { reel.native.Native.area_dim(0, 0.0, 0.0, 0.0, 0.0) }
+    if on { redframe.native.Native.area_dim(1, s.area[0], s.area[1], s.area[2], s.area[3]) } else { redframe.native.Native.area_dim(0, 0.0, 0.0, 0.0, 0.0) }
 }
 
 pub fn State.recording(s: State) -> bool {
@@ -1184,11 +1184,11 @@ pub fn State.recording(s: State) -> bool {
 pub fn State.canvas_aspect(s: State) -> f64 {
     if s.cropping {
         let m = s.doc.rec.meta
-        return m.width.to_f64() / reel.math.max(m.height.to_f64(), 1.0)
+        return m.width.to_f64() / redframe.math.max(m.height.to_f64(), 1.0)
     }
     let (sw, sh) = s.doc.project.src_size(s.doc.rec.meta)
-    let (w, h) = reel.project.canvas_size(s.doc.project.look, sw, sh, 1080)
-    w.to_f64() / reel.math.max(h.to_f64(), 1.0)
+    let (w, h) = redframe.project.canvas_size(s.doc.project.look, sw, sh, 1080)
+    w.to_f64() / redframe.math.max(h.to_f64(), 1.0)
 }
 
 /// The room the preview has in the editor, in points.
@@ -1216,24 +1216,24 @@ pub fn State.preview_size(s: State) -> (f32, f32) {
 pub fn State.tl_span(s: State) -> f64 {
     let d = s.duration()
     if d <= 0.0 { return 1.0 }
-    d / reel.math.max(s.tl_zoom, 1.0)
+    d / redframe.math.max(s.tl_zoom, 1.0)
 }
 
 /// The most the timeline zooms in: about one second across the track.
-pub fn State.tl_max_zoom(s: State) -> f64 { reel.math.max(s.duration() / 1.0, 1.0) }
+pub fn State.tl_max_zoom(s: State) -> f64 { redframe.math.max(s.duration() / 1.0, 1.0) }
 
 /// Keeps the timeline view inside the recording.
 priv fn clamp_view(mut s: State) {
-    s.tl_zoom = reel.math.clamp(s.tl_zoom, 1.0, s.tl_max_zoom())
-    s.tl_start = reel.math.clamp(s.tl_start, 0.0, reel.math.max(s.duration() - s.tl_span(), 0.0))
+    s.tl_zoom = redframe.math.clamp(s.tl_zoom, 1.0, s.tl_max_zoom())
+    s.tl_start = redframe.math.clamp(s.tl_start, 0.0, redframe.math.max(s.duration() - s.tl_span(), 0.0))
 }
 
 /// Zooms the timeline to `z`, keeping source time `t` at the same place on screen.
 priv fn zoom_view(mut s: State, z: f64, t: f64) {
     let span = s.tl_span()
     let frac = if span > 0.0 { (t - s.tl_start) / span } else { 0.5 }
-    s.tl_zoom = reel.math.clamp(z, 1.0, s.tl_max_zoom())
-    s.tl_start = t - reel.math.clamp01(frac) * s.tl_span()
+    s.tl_zoom = redframe.math.clamp(z, 1.0, s.tl_max_zoom())
+    s.tl_start = t - redframe.math.clamp01(frac) * s.tl_span()
     clamp_view(mut s)
 }
 
@@ -1263,10 +1263,10 @@ pub const HOVER_DELAY: f64 = 1.0
 
 /// The pointer is on card `i` now (`NO_HOVER`: on none). A preview that was playing stops, and
 /// its card gets its thumbnail back.
-pub fn hover_to(mut s: State, i: u64) needs { reel.native.Native } {
+pub fn hover_to(mut s: State, i: u64) needs { redframe.native.Native } {
     if i == s.hover_item { return }
     if s.hover_live {
-        reel.native.Native.hover_close()
+        redframe.native.Native.hover_close()
         let old = s.hover_item
         if old < s.thumb_key.len() { s.thumb_key[old] = "" }
     }
@@ -1280,12 +1280,12 @@ pub fn State.hovering(s: State) -> bool {
     s.hover_item < s.library.len() && !s.library[s.hover_item].still && !s.home_hidden
 }
 
-pub fn State.refresh_library(mut s: State) needs { std.sys.Fs, reel.native.Native } {
-    if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
+pub fn State.refresh_library(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
+    if s.library_root.len() == 0 { s.library_root = redframe.native.library_dir() }
     // Indexes change with the library.
     hover_to(mut s, NO_HOVER)
-    s.library = reel.store.library(s.library_root)
-    reel.home.reset_thumbs(mut s)
+    s.library = redframe.store.library(s.library_root)
+    redframe.home.reset_thumbs(mut s)
     // The item being renamed is gone (trashed, or moved in Finder).
     if s.renaming.len() > 0 && library_index(s, s.renaming).is_none() { s.renaming = "" }
 }
@@ -1297,14 +1297,14 @@ priv fn library_index(s: State, dir: str) -> Option<u64> {
 }
 
 /// Saves the name typed in the rename field. An empty name goes back to the source name.
-pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     let dir = s.renaming.clone()
     s.renaming = ""
     s.rename_focused = false
     s.rename_field = ui.Id.none()
     let .Some(i) = library_index(s, dir) else { return }
     let title = s.rename_text.replace("\n", " ").trim()
-    let shown = reel.library.label(s.library[i])
+    let shown = redframe.library.label(s.library[i])
     let source = s.library[i].source.clone()
     if title == shown { return }
     // Typing the source name back drops the custom title.
@@ -1314,7 +1314,7 @@ pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, reel.native.Native 
 
 /// Writes a custom title into the item's project.json; the open editor takes it too. The folder
 /// keeps its name. Returns false when the project could not be read or written.
-priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.sys.Fs, reel.native.Native } {
+priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.sys.Fs, redframe.native.Native } {
     if s.has_doc && s.doc.dir == dir {
         s.doc.project.title = title.clone()
         if !save_doc(mut s) { return false }
@@ -1326,7 +1326,7 @@ priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.s
         // A damaged project was copied aside; do not replace it with a fresh one here.
         if d.damaged { return false }
         d.project.title = title.clone()
-        if !reel.store.save(d) { return false }
+        if !redframe.store.save(d) { return false }
     }
     for k in 0..s.library.len() { if s.library[k].dir == dir { s.library[k].title = title.clone() } }
     true
@@ -1334,7 +1334,7 @@ priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.s
 
 /// The main loop reports the Home window's focused control. Returns true when it changed (Home
 /// redraws: a focused card shows its buttons). Focus leaving the rename field saves the name.
-pub fn State.set_home_focus(mut s: State, id: ui.Id) -> bool needs { std.sys.Fs, reel.native.Native } {
+pub fn State.set_home_focus(mut s: State, id: ui.Id) -> bool needs { std.sys.Fs, redframe.native.Native } {
     if id == s.home_focus { return false }
     s.home_focus = id
     if s.renaming.len() > 0 && !s.rename_field.is_none() {
@@ -1377,9 +1377,9 @@ priv struct RecConfig {
     keys: bool
 }
 
-priv fn begin_record(mut s: State) needs { reel.native.Native } {
+priv fn begin_record(mut s: State) needs { redframe.native.Native } {
     s.error = ""
-    if reel.native.Native.screen_access(1) == 0 {
+    if redframe.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
         s.error = "Allow screen recording in System Settings, then reopen Redframe."
         return
@@ -1392,15 +1392,15 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
     // An area recording asks for the area each time, as a screenshot does.
     if s.mode == 2 {
         s.phase = .PickingArea
-        reel.native.Native.pick_area()
+        redframe.native.Native.pick_area()
         return
     }
     start_countdown(mut s)
 }
 
 /// ⌥⇧2 or the menu: pick a window on screen, then record it after the countdown.
-priv fn pick_window(mut s: State) needs { reel.native.Native } {
-    if reel.native.Native.screen_access(1) == 0 {
+priv fn pick_window(mut s: State) needs { redframe.native.Native } {
+    if redframe.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
         s.error = "Allow screen recording in System Settings, then reopen Redframe."
         s.home_hidden = false
@@ -1409,10 +1409,10 @@ priv fn pick_window(mut s: State) needs { reel.native.Native } {
     s.screen_ok = true
     s.error = ""
     s.phase = .PickingWindow
-    reel.native.Native.pick_window()
+    redframe.native.Native.pick_window()
 }
 
-priv fn start_countdown(mut s: State) needs { reel.native.Native } {
+priv fn start_countdown(mut s: State) needs { redframe.native.Native } {
     let secs = COUNTDOWNS[std.num.min<u64>(s.countdown, COUNTDOWNS.len() - 1)]
     if secs == 0 {
         start_capture(mut s)
@@ -1423,11 +1423,11 @@ priv fn start_countdown(mut s: State) needs { reel.native.Native } {
     s.count_end = now() + secs.to_f64()
     s.count_left = secs
     // The stop shortcut also cancels the countdown.
-    reel.native.Native.hotkey(1)
+    redframe.native.Native.hotkey(1)
 }
 
-priv fn start_capture(mut s: State) needs { reel.native.Native } {
-    let dir = reel.native.new_recording_dir()
+priv fn start_capture(mut s: State) needs { redframe.native.Native } {
+    let dir = redframe.native.new_recording_dir()
     let picked = s.picked_window > 0
     let mode = if picked { "window" } else { match s.mode {
         1 => "window"
@@ -1443,10 +1443,10 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
         dir, mode, display, window, rect: s.area.clone(), fps: 60, mic: s.mic, system_audio: s.system_audio
         hide_desktop: s.settings.hide_desktop
         source_name
-        camera: reel.webcam.record_id(s)
-        keys: s.settings.record_keys && reel.native.Native.keys_access(0) == 2
+        camera: redframe.webcam.record_id(s)
+        keys: s.settings.record_keys && redframe.native.Native.keys_access(0) == 2
     }
-    let started = reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
+    let started = redframe.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
     if !started {
         s.error = "Redframe could not start recording."
         s.phase = .Idle
@@ -1458,30 +1458,30 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
     s.phase = .Starting
     s.elapsed = 0.0
     s.paused = false
-    reel.native.Native.hotkey(1)
+    redframe.native.Native.hotkey(1)
 }
 
-priv fn stop_record(mut s: State, discard: bool) needs { reel.native.Native } {
+priv fn stop_record(mut s: State, discard: bool) needs { redframe.native.Native } {
     if s.phase == .Countdown {
-        reel.native.Native.hotkey(0)
+        redframe.native.Native.hotkey(0)
         s.phase = .Idle
         s.picked_window = 0
         return
     }
     if !(s.phase == .Recording || s.phase == .Starting) { return }
     s.discard_armed_until = 0.0
-    reel.native.Native.hotkey(0)
+    redframe.native.Native.hotkey(0)
     s.phase = if discard { .Idle } else { .Saving }
-    reel.native.Native.record_stop(if discard { 1 } else { 0 })
+    redframe.native.Native.record_stop(if discard { 1 } else { 0 })
 }
 
 // ---------------------------------------------------------------------------------------------
 // The editor document
 // ---------------------------------------------------------------------------------------------
 
-pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Native } {
+pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
     if s.has_doc { close_doc(mut s) }
-    if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
+    if s.library_root.len() == 0 { s.library_root = redframe.native.library_dir() }
     let fresh = !file_exists(std.path.join(dir, "project.json"))
     let d = match open_still_doc(dir) {
         .Ok(v) => v
@@ -1497,7 +1497,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         d.project.face.shape = std.num.min<u64>(s.settings.face_shape, 2)
     }
     if d.rec.meta.kind == "still" {
-        if reel.native.Native.still_open(bytes(still_png(dir))) == 0 {
+        if redframe.native.Native.still_open(bytes(still_png(dir))) == 0 {
             s.error = "Redframe could not open this screenshot."
             s.home_hidden = false
             return
@@ -1507,7 +1507,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     } else {
         // Duration, width, height, audio tracks, then whether camera.mov opened and its shape.
         let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
+        if redframe.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
             s.error = "Redframe could not open this recording's video."
             s.home_hidden = false
             return
@@ -1518,17 +1518,17 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         // The camera only counts when its movie opened (it may be missing or broken).
         if d.rec.meta.has_camera && info[4] < 0.5 { d.rec.meta.has_camera = false }
         if s.tab == TAB_FACE && !d.rec.meta.has_camera { s.tab = TAB_LOOK }
-        reel.audio.load_wave(mut s, dir)
-        reel.audio.open_voice(mut s, dir, d.rec.meta.has_mic)
+        redframe.audio.load_wave(mut s, dir)
+        redframe.audio.open_voice(mut s, dir, d.rec.meta.has_mic)
         s.export_after_voice = false
     }
     s.doc = move d
     s.has_doc = true
     s.pic_colors = picture_colors(s)
     // A preset from the extra ones keeps them in view.
-    s.bg_more = s.doc.project.look.custom == .Off && s.doc.project.look.background >= reel.project.MORE_BACKGROUNDS[0]
+    s.bg_more = s.doc.project.look.custom == .Off && s.doc.project.look.background >= redframe.project.MORE_BACKGROUNDS[0]
     open_captions(mut s)
-    s.model = reel.plan.Model.new()
+    s.model = redframe.plan.Model.new()
     s.model.update(s.doc.project, s.doc.rec)
     s.t_out = 0.0
     s.t_src = if s.model.pieces.get_view(0) is .Some(p0) { p0.src_start } else { 0.0 }
@@ -1540,7 +1540,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     s.style_key = ""
     s.timeline_key = ""
     s.marks_key = ""
-    s.tool = reel.markup.TOOL_SELECT
+    s.tool = redframe.markup.TOOL_SELECT
     s.mark_sel = NO_MARK
     s.mark_dragging = false
     s.pv_zoom = 1.0
@@ -1580,44 +1580,44 @@ pub fn tab_scroll<Msg>(mut s: State, mut w: ui.Scene<Msg>) -> bool {
 
 /// A screenshot's main colors, for the backgrounds made from them. A video has none: one frame
 /// rarely stands for the whole video.
-priv fn picture_colors(s: State) -> Vec<reel.palette.Swatch> needs { reel.native.Native } {
+priv fn picture_colors(s: State) -> Vec<redframe.palette.Swatch> needs { redframe.native.Native } {
     if !s.is_still() { return [] }
     let out: Vec<f64> = []
     for _ in 0..16u64 { out.push(0.0) }
-    let n = reel.native.Native.image_palette(bytes(still_png(s.doc.dir)), 0.0, mut out)
-    let pal: Vec<reel.palette.Swatch> = []
-    for i in 0..std.num.min<u64>(n, 8) { pal.push(reel.palette.Swatch { color: out[i * 2].to_u64().to_u32(), share: out[i * 2 + 1] }) }
+    let n = redframe.native.Native.image_palette(bytes(still_png(s.doc.dir)), 0.0, mut out)
+    let pal: Vec<redframe.palette.Swatch> = []
+    for i in 0..std.num.min<u64>(n, 8) { pal.push(redframe.palette.Swatch { color: out[i * 2].to_u64().to_u32(), share: out[i * 2 + 1] }) }
     pal
 }
 
 /// Saves the project. Returns false (and says so) when the write failed.
-priv fn save_doc(mut s: State) -> bool needs { std.sys.Fs, reel.native.Native } {
-    if reel.store.save(s.doc) { return true }
+priv fn save_doc(mut s: State) -> bool needs { std.sys.Fs, redframe.native.Native } {
+    if redframe.store.save(s.doc) { return true }
     say_long(mut s, "Redframe could not save your edits. Check that the disk has free space.")
     false
 }
 
 /// Saves and closes the document before the app quits.
-pub fn shutdown(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+pub fn shutdown(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     close_doc(mut s)
 }
 
-priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+priv fn close_doc(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc { return }
-    if s.captions == reel.captions.BUSY { reel.native.Native.transcribe_cancel() }
-    s.captions = reel.captions.NONE
+    if s.captions == redframe.captions.BUSY { redframe.native.Native.transcribe_cancel() }
+    s.captions = redframe.captions.NONE
     s.caption_wait = false
     s.cap_sel = -1.0
-    reel.native.Native.player_pause()
+    redframe.native.Native.player_pause()
     // An export reads this document's files: stop it.
-    if s.export == .Running { reel.native.Native.export_cancel() }
+    if s.export == .Running { redframe.native.Native.export_cancel() }
     s.export = .Idle
     // An unfinished crop is not applied.
     if s.cropping { s.doc.project.crop = s.crop_before }
     if s.dirty { let _ = save_doc(mut s) }
-    if s.is_still() { reel.native.Native.still_close() }
+    if s.is_still() { redframe.native.Native.still_close() }
     // Free the preview's frames and caches: they are large and nothing shows them now.
-    reel.native.Native.preview_release()
+    redframe.native.Native.preview_release()
     s.has_doc = false
     s.cropping = false
     s.playing = false
@@ -1629,7 +1629,7 @@ priv fn close_doc(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 // Captions
 // ---------------------------------------------------------------------------------------------
 
-priv fn captions_path(s: State) -> str { std.path.join(s.doc.dir, reel.captions.FILE) }
+priv fn captions_path(s: State) -> str { std.path.join(s.doc.dir, redframe.captions.FILE) }
 
 /// Notes whether the open recording has captions, or sound to make them from.
 priv fn open_captions(mut s: State) needs { std.sys.Fs } {
@@ -1639,19 +1639,19 @@ priv fn open_captions(mut s: State) needs { std.sys.Fs } {
     s.cap_sel = -1.0
     s.cap_text = ""
     s.captions = if s.is_still() {
-        reel.captions.NONE
+        redframe.captions.NONE
     } else if s.doc.rec.words.len() > 0 || file_exists(captions_path(s)) {
-        reel.captions.READY
+        redframe.captions.READY
     } else if s.audio_tracks > 0 {
-        reel.captions.TODO
+        redframe.captions.TODO
     } else {
-        reel.captions.NONE
+        redframe.captions.NONE
     }
 }
 
-priv fn load_langs(mut s: State) needs { reel.native.Native } {
+priv fn load_langs(mut s: State) needs { redframe.native.Native } {
     if s.caption_langs.len() > 0 { return }
-    let l = reel.captions.parse_langs(reel.native.speech_langs_json())
+    let l = redframe.captions.parse_langs(redframe.native.speech_langs_json())
     s.caption_langs = l.langs
     s.caption_default = l.default
 }
@@ -1662,11 +1662,11 @@ pub fn caption_lang(s: State) -> str {
 }
 
 /// Make Captions: asks for speech recognition the first time, then starts.
-priv fn make_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
-    if !s.has_doc || s.is_still() || s.captions == reel.captions.BUSY || s.captions == reel.captions.NONE { return }
-    let a = reel.native.Native.speech_access(1)
+priv fn make_captions(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
+    if !s.has_doc || s.is_still() || s.captions == redframe.captions.BUSY || s.captions == redframe.captions.NONE { return }
+    let a = redframe.native.Native.speech_access(1)
     if a == 3 {
-        s.captions = reel.captions.FAILED
+        s.captions = redframe.captions.FAILED
         s.caption_note = "This copy of Redframe cannot use speech recognition. Open the Redframe app to make captions."
     } else if a == 1 {
         caption_denied(mut s)
@@ -1679,34 +1679,34 @@ priv fn make_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 }
 
 priv fn caption_denied(mut s: State) {
-    s.captions = reel.captions.FAILED
+    s.captions = redframe.captions.FAILED
     s.caption_note = "Redframe cannot use speech recognition. Allow it in System Settings > Privacy & Security > Speech Recognition."
 }
 
-priv fn start_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+priv fn start_captions(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc { return }
     load_langs(mut s)
     // The isolated voice is the cleanest sound; else the movie's own (the microphone first).
-    let src = if s.voice == reel.audio.VOICE_READY { std.path.join(s.doc.dir, reel.audio.VOICE_FILE) } else { std.path.join(s.doc.dir, "screen.mov") }
-    if reel.native.Native.transcribe(bytes(src), bytes(captions_path(s)), bytes(s.doc.project.captions.lang)) == 1 {
-        s.captions = reel.captions.BUSY
+    let src = if s.voice == redframe.audio.VOICE_READY { std.path.join(s.doc.dir, redframe.audio.VOICE_FILE) } else { std.path.join(s.doc.dir, "screen.mov") }
+    if redframe.native.Native.transcribe(bytes(src), bytes(captions_path(s)), bytes(s.doc.project.captions.lang)) == 1 {
+        s.captions = redframe.captions.BUSY
         s.caption_progress = 0.0
         s.caption_note = ""
     } else {
-        s.captions = reel.captions.FAILED
+        s.captions = redframe.captions.FAILED
         s.caption_note = "This Mac cannot make captions in this language. Choose another language."
     }
 }
 
 /// Handles `captions-done OUT`: the words are in.
-priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, reel.native.Native } {
+priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc || out != captions_path(s) { return }
     let text = try { std.sys.Fs.read_text(out)? } catch {
         std.sys.IoError { .. } => return caption_unreadable(mut s)
         std.Malformed { .. } => return caption_unreadable(mut s)
     }
-    s.doc.rec.words = reel.captions.parse(text)
-    s.captions = reel.captions.READY
+    s.doc.rec.words = redframe.captions.parse(text)
+    s.captions = redframe.captions.READY
     s.caption_progress = 1.0
     s.cap_sel = -1.0
     // Fixes belong to the cues they were typed on; new words make new cues.
@@ -1720,7 +1720,7 @@ priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, reel.native.Na
 }
 
 priv fn caption_unreadable(mut s: State) {
-    s.captions = reel.captions.FAILED
+    s.captions = redframe.captions.FAILED
     s.caption_note = "Redframe could not read the captions it made. Try again."
 }
 
@@ -1728,13 +1728,13 @@ priv fn caption_unreadable(mut s: State) {
 priv fn write_srt(mut s: State) needs { std.sys.Fs } {
     if !s.has_doc || s.is_still() || !s.doc.project.captions.srt || s.model.cues.len() == 0 { return }
     if s.doc.project.output.format == .Gif || !s.export_path.ends_with(".mp4") && !s.export_path.ends_with(".mov") { return }
-    let text = reel.captions.srt(s.model.cues, s.model.pieces)
-    let _ = try { std.sys.write_text(reel.captions.srt_path(s.export_path), text)?; true } catch { std.sys.IoError { .. } => false }
+    let text = redframe.captions.srt(s.model.cues, s.model.pieces)
+    let _ = try { std.sys.write_text(redframe.captions.srt_path(s.export_path), text)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// Records the project before an edit, for undo. Repeated edits of the same kind (a slider
 /// drag) within a moment share one undo step.
-priv fn begin_edit(mut s: State, kind: u64) needs { reel.native.Native } {
+priv fn begin_edit(mut s: State, kind: u64) needs { redframe.native.Native } {
     let t = now()
     if kind == 0 || kind != s.edit_kind || t - s.edit_at > 1.0 {
         push_undo(mut s, std.json.encode(s.doc.project))
@@ -1744,7 +1744,7 @@ priv fn begin_edit(mut s: State, kind: u64) needs { reel.native.Native } {
 }
 
 /// Switches the background to a custom kind (the caller starts the undo step for a value change).
-priv fn set_custom(mut s: State, kind: reel.project.Custom) needs { reel.native.Native } {
+priv fn set_custom(mut s: State, kind: redframe.project.Custom) needs { redframe.native.Native } {
     let l = s.doc.project.look
     if l.custom != kind || l.none {
         begin_edit(mut s, 0)
@@ -1755,7 +1755,7 @@ priv fn set_custom(mut s: State, kind: reel.project.Custom) needs { reel.native.
 }
 
 /// Copies the chosen wallpaper into the project folder (so the project stays whole) and uses it.
-priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, reel.native.Native } {
+priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc || path.len() == 0 { return }
     let low = path.replace(".PNG", ".png")
     let ext = if low.ends_with(".png") { "png" } else { "jpg" }
@@ -1782,18 +1782,18 @@ priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, reel.native.Na
 }
 
 /// Applies the edited project: rebuilds the caches and keeps the playhead on its source moment.
-priv fn changed(mut s: State) needs { reel.native.Native } {
+priv fn changed(mut s: State) needs { redframe.native.Native } {
     s.model.update(s.doc.project, s.doc.rec)
-    s.t_out = reel.timeline.out_near(s.model.pieces, s.t_src)
-    s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
+    s.t_out = redframe.timeline.out_near(s.model.pieces, s.t_src)
+    s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
     s.dirty = true
     s.save_at = now() + 1.0
     s.hot = std.num.max<u64>(s.hot, 30)
     s.preview_dirty = true
 }
 
-priv fn restore(mut s: State, text: str) needs { reel.native.Native } {
-    let p: reel.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return }
+priv fn restore(mut s: State, text: str) needs { redframe.native.Native } {
+    let p: redframe.project.Project = try { std.json.decode(text)? } catch { std.json.Bad { .. } => return }
     // The name is not an edit: undo and redo keep it.
     p.title = s.doc.project.title.clone()
     s.doc.project = p
@@ -1802,22 +1802,22 @@ priv fn restore(mut s: State, text: str) needs { reel.native.Native } {
 }
 
 /// Seeks the playhead to source time `t` (snapping out of cut stretches).
-priv fn seek_src(mut s: State, t: f64) needs { reel.native.Native } {
-    s.t_out = reel.timeline.out_near(s.model.pieces, reel.math.clamp(t, 0.0, s.duration()))
-    s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
-    reel.native.Native.player_seek(s.t_out)
+priv fn seek_src(mut s: State, t: f64) needs { redframe.native.Native } {
+    s.t_out = redframe.timeline.out_near(s.model.pieces, redframe.math.clamp(t, 0.0, s.duration()))
+    s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
+    redframe.native.Native.player_seek(s.t_out)
     s.hot = std.num.max<u64>(s.hot, 30)
 }
 
-priv fn seek_out(mut s: State, t: f64) needs { reel.native.Native } {
-    s.t_out = reel.math.clamp(t, 0.0, s.out_duration())
-    s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
-    reel.native.Native.player_seek(s.t_out)
+priv fn seek_out(mut s: State, t: f64) needs { redframe.native.Native } {
+    s.t_out = redframe.math.clamp(t, 0.0, s.out_duration())
+    s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
+    redframe.native.Native.player_seek(s.t_out)
     s.hot = std.num.max<u64>(s.hot, 30)
 }
 
 /// The free room around source time `t` on a track: (previous end, next start).
-priv fn zoom_room(zs: [reel.camera.Zoom], skip: u64, t: f64, dur: f64) -> (f64, f64) {
+priv fn zoom_room(zs: [redframe.camera.Zoom], skip: u64, t: f64, dur: f64) -> (f64, f64) {
     let lo = 0.0
     let hi = dur
     for i in 0..zs.len() {
@@ -1829,7 +1829,7 @@ priv fn zoom_room(zs: [reel.camera.Zoom], skip: u64, t: f64, dur: f64) -> (f64, 
     (lo, hi)
 }
 
-priv fn speed_room(sp: [reel.timeline.SpeedSpan], skip: u64, t: f64, dur: f64) -> (f64, f64) {
+priv fn speed_room(sp: [redframe.timeline.SpeedSpan], skip: u64, t: f64, dur: f64) -> (f64, f64) {
     let lo = 0.0
     let hi = dur
     for i in 0..sp.len() {
@@ -1841,12 +1841,12 @@ priv fn speed_room(sp: [reel.timeline.SpeedSpan], skip: u64, t: f64, dur: f64) -
     (lo, hi)
 }
 
-priv fn inside_any_zoom(zs: [reel.camera.Zoom], t: f64) -> bool {
+priv fn inside_any_zoom(zs: [redframe.camera.Zoom], t: f64) -> bool {
     for z in zs { if t >= z.start && t < z.end { return true } }
     false
 }
 
-priv fn inside_any_speed(sp: [reel.timeline.SpeedSpan], t: f64) -> bool {
+priv fn inside_any_speed(sp: [redframe.timeline.SpeedSpan], t: f64) -> bool {
     for z in sp { if t >= z.start && t < z.end { return true } }
     false
 }
@@ -1861,8 +1861,8 @@ const MIN_REGION: f64 = 0.25
 priv fn hit_regions(starts: [f64], ends: [f64], t: f64, tol: f64) -> Target {
     // Edges win over insides so short regions stay resizable.
     for i in 0..starts.len() {
-        if reel.math.abs(t - starts[i]) <= tol { return .Region { i, edge: 0u8 } }
-        if reel.math.abs(t - ends[i]) <= tol { return .Region { i, edge: 1u8 } }
+        if redframe.math.abs(t - starts[i]) <= tol { return .Region { i, edge: 0u8 } }
+        if redframe.math.abs(t - ends[i]) <= tol { return .Region { i, edge: 1u8 } }
     }
     for i in 0..starts.len() {
         if t > starts[i] && t < ends[i] { return .Region { i, edge: 2u8 } }
@@ -1870,7 +1870,7 @@ priv fn hit_regions(starts: [f64], ends: [f64], t: f64, tol: f64) -> Target {
     .New
 }
 
-priv fn track_start(mut s: State, track: u8, t: f64, tol: f64) needs { reel.native.Native } {
+priv fn track_start(mut s: State, track: u8, t: f64, tol: f64) needs { redframe.native.Native } {
     let p = s.doc.project
     let dur = s.duration()
     let target: Target = .Seek
@@ -1878,9 +1878,9 @@ priv fn track_start(mut s: State, track: u8, t: f64, tol: f64) needs { reel.nati
     let end = 0.0
     if track == TRACK_CLIP {
         let te = p.trim_end(dur)
-        if reel.math.abs(t - p.edits.trim_start) <= tol {
+        if redframe.math.abs(t - p.edits.trim_start) <= tol {
             target = .TrimStart
-        } else if reel.math.abs(t - te) <= tol {
+        } else if redframe.math.abs(t - te) <= tol {
             target = .TrimEnd
         } else {
             let starts: Vec<f64> = []
@@ -1929,7 +1929,7 @@ priv fn track_start(mut s: State, track: u8, t: f64, tol: f64) needs { reel.nati
     s.drag = .Some(Drag { track, target, anchor: t, start, end })
 }
 
-priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
+priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
     let .Some(d) = s.drag else { return }
     let dur = s.duration()
     let first = !d.moved
@@ -1940,65 +1940,65 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
         .TrimStart => {
             if first { begin_edit(mut s, 0) }
             let hi = s.doc.project.trim_end(dur) - MIN_REGION * 2.0
-            s.doc.project.edits.trim_start = reel.math.clamp(t, 0.0, reel.math.max(hi, 0.0))
+            s.doc.project.edits.trim_start = redframe.math.clamp(t, 0.0, redframe.math.max(hi, 0.0))
             changed(mut s)
             seek_src(mut s, s.doc.project.edits.trim_start)
         }
         .TrimEnd => {
             if first { begin_edit(mut s, 0) }
-            let v = reel.math.clamp(t, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
+            let v = redframe.math.clamp(t, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
             s.doc.project.edits.trim_end = if v >= dur - 1e-3 { -1.0 } else { v }
             changed(mut s)
             seek_src(mut s, v - 0.001)
         }
         .New => {
-            let a = reel.math.min(d.anchor, t)
-            let b = reel.math.max(d.anchor, t)
+            let a = redframe.math.min(d.anchor, t)
+            let b = redframe.math.max(d.anchor, t)
             // Not yet a real drag, or no room for a region here: wait for more movement.
             d.moved = false
             if b - a < MIN_REGION { s.drag = .Some(d); return }
             if d.track == TRACK_ZOOM {
                 if inside_any_zoom(s.doc.project.edits.zooms, d.anchor) { s.drag = .Some(d); return }
                 let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
-                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+                if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             } else if d.track == TRACK_SPEED {
                 if inside_any_speed(s.doc.project.edits.speeds, d.anchor) { s.drag = .Some(d); return }
                 let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
-                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+                if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             } else if d.track == TRACK_FACE {
-                if reel.face.inside_any(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
-                let (lo, hi) = reel.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
-                if reel.math.min(b, hi) - reel.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
+                if redframe.face.inside_any(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = redframe.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             }
             d.moved = true
             begin_edit(mut s, 0)
             if d.track == TRACK_CLIP {
-                s.doc.project.edits.cuts.push(reel.timeline.Span { start: a, end: b })
+                s.doc.project.edits.cuts.push(redframe.timeline.Span { start: a, end: b })
                 sort_spans(mut s.doc.project.edits.cuts)
                 for i in 0..s.doc.project.edits.cuts.len() {
                     if s.doc.project.edits.cuts[i].start == a { s.sel = .Cut { i } }
                 }
             } else if d.track == TRACK_ZOOM {
                 let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, d.anchor, dur)
-                let z = reel.camera.Zoom { start: reel.math.max(a, lo), end: reel.math.min(b, hi), scale: s.doc.project.zoom.scale, manual: true }
+                let z = redframe.camera.Zoom { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), scale: s.doc.project.zoom.scale, manual: true }
                 s.doc.project.edits.zooms.push(z)
-                reel.camera.sort(mut s.doc.project.edits.zooms)
+                redframe.camera.sort(mut s.doc.project.edits.zooms)
                 for i in 0..s.doc.project.edits.zooms.len() {
                     if s.doc.project.edits.zooms[i].start == z.start { s.sel = .Zoom { i } }
                 }
             } else if d.track == TRACK_SPEED {
                 let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
-                let z = reel.timeline.SpeedSpan { start: reel.math.max(a, lo), end: reel.math.min(b, hi), speed: 3.0 }
+                let z = redframe.timeline.SpeedSpan { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), speed: 3.0 }
                 s.doc.project.edits.speeds.push(z)
                 sort_speeds(mut s.doc.project.edits.speeds)
                 for i in 0..s.doc.project.edits.speeds.len() {
                     if s.doc.project.edits.speeds[i].start == z.start { s.sel = .Speed { i } }
                 }
             } else if d.track == TRACK_FACE {
-                let (lo, hi) = reel.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
-                let z = reel.face.Span { start: reel.math.max(a, lo), end: reel.math.min(b, hi), mode: .Hidden }
+                let (lo, hi) = redframe.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                let z = redframe.face.Span { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), mode: .Hidden }
                 s.doc.project.edits.faces.push(z)
-                reel.face.sort(mut s.doc.project.edits.faces)
+                redframe.face.sort(mut s.doc.project.edits.faces)
                 for i in 0..s.doc.project.edits.faces.len() {
                     if s.doc.project.edits.faces[i].start == z.start { s.sel = .Face { i } }
                 }
@@ -2028,7 +2028,7 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
             } else if d.track == TRACK_SPEED {
                 speed_room(s.doc.project.edits.speeds, i, (d.start + d.end) * 0.5, dur)
             } else if d.track == TRACK_FACE {
-                reel.face.room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
+                redframe.face.room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
             } else {
                 (0.0, dur)
             }
@@ -2037,12 +2037,12 @@ priv fn track_move(mut s: State, t: f64) needs { reel.native.Native } {
             let a = d.start
             let b = d.end
             if edge == 0u8 {
-                a = reel.math.clamp(d.start + delta, lo, d.end - MIN_REGION)
+                a = redframe.math.clamp(d.start + delta, lo, d.end - MIN_REGION)
             } else if edge == 1u8 {
-                b = reel.math.clamp(d.end + delta, d.start + MIN_REGION, hi)
+                b = redframe.math.clamp(d.end + delta, d.start + MIN_REGION, hi)
             } else {
                 let len = d.end - d.start
-                a = reel.math.clamp(d.start + delta, lo, reel.math.max(hi - len, lo))
+                a = redframe.math.clamp(d.start + delta, lo, redframe.math.max(hi - len, lo))
                 b = a + len
             }
             if d.track == TRACK_ZOOM && i < s.doc.project.edits.zooms.len() {
@@ -2085,7 +2085,7 @@ priv fn region_of(s: State, track: u8, i: u64) -> (f64, f64) {
 }
 
 /// A cancelled drag (Esc, or the window lost the pointer) takes back its edit.
-priv fn track_cancel(mut s: State) needs { reel.native.Native } {
+priv fn track_cancel(mut s: State) needs { redframe.native.Native } {
     let .Some(d) = s.drag else { return }
     s.drag = .None
     if !d.moved { return }
@@ -2100,7 +2100,7 @@ priv fn track_cancel(mut s: State) needs { reel.native.Native } {
     }
 }
 
-priv fn track_end(mut s: State, t: f64) needs { reel.native.Native } {
+priv fn track_end(mut s: State, t: f64) needs { redframe.native.Native } {
     let .Some(d) = s.drag else { return }
     s.drag = .None
     if d.moved { return }
@@ -2119,18 +2119,18 @@ priv fn track_end(mut s: State, t: f64) needs { reel.native.Native } {
 // Native events
 // ---------------------------------------------------------------------------------------------
 
-priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
+priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, redframe.native.Native } {
     let sp = line.find(" ") ?? line.len()
     let name = line[0..sp]
     let arg: str = if sp < line.len() { line[sp + 1..line.len()].clone() } else { "" }
     if name == "sources" {
         // Keep the selected display and window when the list changes order.
-        let fresh = reel.store.parse_sources(reel.native.sources_json())
-        s.display = reel.sources.keep_display(s.sources.displays, s.display, fresh.displays)
-        s.window = reel.sources.keep_window(s.sources.windows, s.window, fresh.windows)
-        let had = reel.sources.target(s)
+        let fresh = redframe.store.parse_sources(redframe.native.sources_json())
+        s.display = redframe.sources.keep_display(s.sources.displays, s.display, fresh.displays)
+        s.window = redframe.sources.keep_window(s.sources.windows, s.window, fresh.windows)
+        let had = redframe.sources.target(s)
         s.sources = fresh
-        if reel.sources.target(s) != had { reel.sources.request_preview(s) }
+        if redframe.sources.target(s) != had { redframe.sources.request_preview(s) }
     } else if name == "source-preview" {
         s.src_preview_ready = arg
     } else if name == "app-inactive" {
@@ -2139,12 +2139,12 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.app_active = false
     } else if name == "app-active" {
         s.app_active = true
-        if reel.sources.home_visible(s) {
-            reel.native.Native.sources_refresh()
-            reel.sources.request_preview(s)
+        if redframe.sources.home_visible(s) {
+            redframe.native.Native.sources_refresh()
+            redframe.sources.request_preview(s)
         }
     } else if name == "sources-error" {
-        s.screen_ok = reel.native.Native.screen_access(0) == 1
+        s.screen_ok = redframe.native.Native.screen_access(0) == 1
     } else if name == "area" && s.phase == .PickingShot {
         s.phase = .Idle
         let rect: Vec<f64> = []
@@ -2172,7 +2172,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "still-error" {
         s.error = "The screenshot failed: $arg"
         if s.has_doc { say_long(mut s, "The screenshot failed: $arg") }
-        reel.native.Native.activate()
+        redframe.native.Native.activate()
     } else if name == "area" {
         let parts = arg.split(" ")
         if parts.len() == 4 {
@@ -2184,7 +2184,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.phase == .PickingArea { s.phase = .Idle }
     } else if name == "rec-paused" {
         s.paused = true
-        s.elapsed = reel.native.Native.record_elapsed()
+        s.elapsed = redframe.native.Native.record_elapsed()
     } else if name == "rec-resumed" {
         s.paused = false
     } else if name == "rec-started" {
@@ -2194,7 +2194,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             s.auto_secs = 0.0
         }
     } else if name == "rec-done" {
-        reel.native.Native.hotkey(0)
+        redframe.native.Native.hotkey(0)
         s.phase = .Idle
         s.paused = false
         if s.quit_pending {
@@ -2204,7 +2204,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         s.discard_armed_until = 0.0
         s.refresh_library()
         s.open_doc(arg)
-        reel.native.Native.activate()
+        redframe.native.Native.activate()
         if s.rec_error.len() > 0 {
             // The recording stopped early; its first part was saved.
             if s.has_doc { say_long(mut s, "The recording stopped early (${s.rec_error}). Redframe saved what it recorded.") }
@@ -2219,7 +2219,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.quit_pending { c.quit() }
         s.refresh_library()
     } else if name == "rec-error" {
-        reel.native.Native.hotkey(0)
+        redframe.native.Native.hotkey(0)
         s.phase = .Idle
         s.discard_armed_until = 0.0
         s.error = "Recording failed: $arg"
@@ -2227,7 +2227,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         // A failed recording may still finish its file and post rec-done: give it a moment.
         if s.quit_pending { s.quit_at = now() + 5.0 }
         if s.home_hidden && s.has_doc { say_long(mut s, "Recording failed: $arg") }
-        reel.native.Native.activate()
+        redframe.native.Native.activate()
     } else if name == "view" {
         // The library's View menu.
         if arg == "cards" { set_library_list(mut s, false) }
@@ -2237,8 +2237,8 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "menu" {
         if arg == "record" || arg == "home" {
             if !s.recording() { s.home_hidden = false }
-            reel.native.Native.sources_refresh()
-            reel.native.Native.activate()
+            redframe.native.Native.sources_refresh()
+            redframe.native.Native.activate()
         } else if arg == "stop" {
             stop_record(mut s, false)
         } else if arg == "settings" {
@@ -2265,7 +2265,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             let dir = s.shot_dir.clone()
             s.shot_dir = ""
             s.open_doc(dir)
-            reel.native.Native.activate()
+            redframe.native.Native.activate()
         }
     } else if name == "shot-dragged" {
         // The screenshot went into another app: the panel's job is done.
@@ -2290,7 +2290,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         if s.phase == .Idle {
             pick_window(mut s)
         } else if s.phase == .PickingWindow {
-            reel.native.Native.pick_window_cancel()
+            redframe.native.Native.pick_window_cancel()
         } else {
             stop_record(mut s, false)
         }
@@ -2334,13 +2334,13 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             if arg == "1" { start_captions(mut s) } else { caption_denied(mut s) }
         }
     } else if name == "captions-progress" {
-        if s.captions == reel.captions.BUSY { s.caption_progress = reel.math.clamp01(std.num.parse_f64(arg) ?? 0.0) }
+        if s.captions == redframe.captions.BUSY { s.caption_progress = redframe.math.clamp01(std.num.parse_f64(arg) ?? 0.0) }
     } else if name == "captions-done" {
         captions_done(mut s, arg)
     } else if name == "captions-failed" {
         let parts = arg.split("\t")
         if s.has_doc && parts.len() > 0 && parts[0] == captions_path(s) {
-            s.captions = reel.captions.FAILED
+            s.captions = redframe.captions.FAILED
             s.caption_note = parts.get_cloned(1) ?? "Redframe could not make captions."
         }
     } else if name == "caption-lang" {
@@ -2351,19 +2351,19 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             changed(mut s)
         }
     } else if name == "voice-ready" || name == "voice-failed" {
-        reel.audio.voice_done(mut s, arg, name == "voice-ready")
-        if s.export_after_voice && s.voice != reel.audio.VOICE_BUSY {
+        redframe.audio.voice_done(mut s, arg, name == "voice-ready")
+        if s.export_after_voice && s.voice != redframe.audio.VOICE_BUSY {
             s.export_after_voice = false
             // The composition picks up the voice before the export reads it.
             s.sync_preview()
             start_export(mut s)
         }
     } else if name == "waveform" {
-        reel.audio.wave_ready(mut s, arg)
+        redframe.audio.wave_ready(mut s, arg)
     } else if name == "camera-access" {
-        reel.webcam.access_answer(mut s, arg == "1")
+        redframe.webcam.access_answer(mut s, arg == "1")
     } else if name == "cameras-changed" {
-        reel.webcam.refresh(mut s)
+        redframe.webcam.refresh(mut s)
     } else if name == "camera" {
         // The camera menu.
         if arg != "-" && arg != s.settings.camera_id {
@@ -2411,7 +2411,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
 // ---------------------------------------------------------------------------------------------
 
 /// Saves the still, with its look, as a PNG in the Exports folder.
-priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+priv fn export_still(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     let folder = exports_folder(s)
     if folder.len() == 0 {
         s.export = .Failed
@@ -2422,8 +2422,8 @@ priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let path = export_path_for(folder, s.export_file_stem(), if o.image == 1 { "jpg" } else { "png" })
     // The renderer picks JPEG from the file name.
     let style = full_render_style(s.doc)
-    style.jpeg_quality = reel.project.jpeg_quality(o)
-    if reel.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(std.json.encode(style)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
+    style.jpeg_quality = redframe.project.jpeg_quality(o)
+    if redframe.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(std.json.encode(style)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
         s.export = .Failed
         s.export_error = "Redframe could not save the image."
         return
@@ -2438,20 +2438,20 @@ priv fn file_bytes(path: str) -> u64 needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
 }
 
-priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
+priv fn start_export(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     if !s.has_doc || s.export == .Running { return }
     if s.is_still() {
         export_still(mut s)
         return
     }
     // A movie with the voice still being isolated waits for it, so the export has it too.
-    let _ = reel.audio.voice_in_use(mut s)
-    if s.doc.project.output.format != .Gif && s.doc.project.voice_isolation && s.voice == reel.audio.VOICE_BUSY {
+    let _ = redframe.audio.voice_in_use(mut s)
+    if s.doc.project.output.format != .Gif && s.doc.project.voice_isolation && s.voice == redframe.audio.VOICE_BUSY {
         s.export_after_voice = true
         say(mut s, "The export starts when your voice is isolated.")
         return
     }
-    reel.native.Native.player_pause()
+    redframe.native.Native.player_pause()
     s.playing = false
     let p = s.doc.project
     let meta = s.doc.rec.meta
@@ -2459,14 +2459,14 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let (w, h) = if gif {
         let a = s.canvas_aspect()
         let gw = p.output.gif_width.to_f64()
-        (reel.project.even(gw), reel.project.even(gw / a))
+        (redframe.project.even(gw), redframe.project.even(gw / a))
     } else {
-        reel.project.canvas_size(p.look, meta.width, meta.height, reel.project.HEIGHTS[std.num.min<u64>(p.output.height, 4)])
+        redframe.project.canvas_size(p.look, meta.width, meta.height, redframe.project.HEIGHTS[std.num.min<u64>(p.output.height, 4)])
     }
     let fps: u64 = if gif { p.output.gif_fps } else { p.output.fps }
-    let style = reel.project.render_style(p, meta, s.doc.dir, w, h)
-    style.captions = reel.captions.style(p.captions, s.model.cues, w, h)
-    style.keys = reel.keys.style(p.keys, s.model.key_cues, w, h)
+    let style = redframe.project.render_style(p, meta, s.doc.dir, w, h)
+    style.captions = redframe.captions.style(p.captions, s.model.cues, w, h)
+    style.keys = redframe.keys.style(p.keys, s.model.key_cues, w, h)
     let frames = s.model.frames(p, s.doc.rec, fps)
     if frames.len() == 0 {
         s.export = .Failed
@@ -2480,10 +2480,10 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
         return
     }
     let path = export_path_for(folder, s.export_file_stem(), if gif { "gif" } else { "mp4" })
-    let pieces = reel.timeline.flat(s.model.pieces)
+    let pieces = redframe.timeline.flat(s.model.pieces)
     let format: u64 = if gif { 1 } else if p.output.codec == 1 { 2 } else { 0 }
-    let bitrate = if gif { 0.0 } else { reel.project.video_bitrate(p.output, w, h, fps) }
-    let ok = reel.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, format, bitrate,
+    let bitrate = if gif { 0.0 } else { redframe.project.video_bitrate(p.output, w, h, fps) }
+    let ok = redframe.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, format, bitrate,
         pieces, p.system_volume, p.mic_volume)
     if ok == 0 {
         s.export = .Failed
@@ -2502,24 +2502,24 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 // ---------------------------------------------------------------------------------------------
 
 /// Sends the preview look and the edit to the native player when they change.
-pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
+pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
     if !s.has_doc || !s.preview_dirty { return }
     s.preview_dirty = false
     let (pw, ph) = s.preview_size()
     // The preview renders at Retina size.
     let k: f32 = 2.0
-    let vw = reel.project.even((pw * k).to_f64())
-    let vh = reel.project.even((ph * k).to_f64())
+    let vw = redframe.project.even((pw * k).to_f64())
+    let vh = redframe.project.even((ph * k).to_f64())
     // Zoomed in, the look is drawn bigger and the preview shows part of it.
-    let (ew, _) = reel.project.canvas_size(s.doc.project.look, s.doc.project.src_size(s.doc.rec.meta).0, s.doc.project.src_size(s.doc.rec.meta).1, 0)
+    let (ew, _) = redframe.project.canvas_size(s.doc.project.look, s.doc.project.src_size(s.doc.rec.meta).0, s.doc.project.src_size(s.doc.rec.meta).1, 0)
     let rs = if s.cropping { 1.0 } else { render_scale(s.pv_zoom, vw.to_f64(), ew.to_f64()) }
-    let w = reel.project.even(vw.to_f64() * rs)
-    let h = reel.project.even(vh.to_f64() * rs)
+    let w = redframe.project.even(vw.to_f64() * rs)
+    let h = redframe.project.even(vh.to_f64() * rs)
     let zoomed = s.pv_zoom > 1.0 && !s.cropping
     let vs = if zoomed { 1.0 / s.pv_zoom } else { 1.0 }
     let view = if zoomed { "${s.pv_x} ${s.pv_y} $vs $vw $vh" } else { "full" }
     if !(view == s.view_key) {
-        reel.native.Native.preview_view(if zoomed { s.pv_x } else { 0.0 }, if zoomed { s.pv_y } else { 0.0 }, vs, vs, vw, vh)
+        redframe.native.Native.preview_view(if zoomed { s.pv_x } else { 0.0 }, if zoomed { s.pv_y } else { 0.0 }, vs, vs, vw, vh)
         s.view_key = view
         s.hot = std.num.max<u64>(s.hot, 4)
     }
@@ -2528,29 +2528,29 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
     let pp = s.preview_project()
     let marks = std.json.encode(pp.marks)
     pp.marks = []
-    let pst = reel.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h)
-    pst.captions = reel.captions.style(pp.captions, s.model.cues, w, h)
-    pst.keys = reel.keys.style(pp.keys, s.model.key_cues, w, h)
+    let pst = redframe.project.render_style(pp, s.doc.rec.meta, s.doc.dir, w, h)
+    pst.captions = redframe.captions.style(pp.captions, s.model.cues, w, h)
+    pst.keys = redframe.keys.style(pp.keys, s.model.key_cues, w, h)
     let style = std.json.encode(pst)
     if !(style == s.style_key) {
-        if reel.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
+        if redframe.native.Native.preview_style(bytes(style)) == 1 { s.style_key = style }
         // A new style starts with no marks.
         s.marks_key = "[]"
         s.hot = std.num.max<u64>(s.hot, 4)
     }
     if !(marks == s.marks_key) {
-        if reel.native.Native.preview_marks(bytes(marks)) == 1 { s.marks_key = marks }
+        if redframe.native.Native.preview_marks(bytes(marks)) == 1 { s.marks_key = marks }
         s.hot = std.num.max<u64>(s.hot, 4)
     }
     if s.is_still() { return }
-    let pieces = reel.timeline.flat(s.model.pieces)
+    let pieces = redframe.timeline.flat(s.model.pieces)
     let key = std.json.encode(pieces)
     key.push("|${s.doc.project.system_volume}|${s.doc.project.mic_volume}")
-    let voice = reel.audio.voice_in_use(mut s)
+    let voice = redframe.audio.voice_in_use(mut s)
     key.push("|$voice")
     if !(key == s.timeline_key) {
-        let _ = reel.native.Native.media_voice(bytes(voice))
-        if reel.native.Native.preview_timeline(pieces, s.doc.project.system_volume, s.doc.project.mic_volume, s.t_out) == 1 {
+        let _ = redframe.native.Native.media_voice(bytes(voice))
+        if redframe.native.Native.preview_timeline(pieces, s.doc.project.system_volume, s.doc.project.mic_volume, s.t_out) == 1 {
             s.timeline_key = key
         }
         s.hot = std.num.max<u64>(s.hot, 30)
@@ -2558,40 +2558,40 @@ pub fn State.sync_preview(mut s: State) needs { reel.native.Native } {
 }
 
 /// Renders the preview frame for the playhead. Returns the pixel buffer, or 0.
-pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { reel.native.Native } {
+pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { redframe.native.Native } {
     if s.is_still() {
         // A still: no camera move, no cursor track, no ripples.
         for i in 0..spec.len() { spec[i] = 0.0 }
         spec[1] = 1.0
         for k in 0..4u64 { spec[11 + k * 3 + 2] = -1.0 }
-        return reel.native.Native.preview_render(0.0, spec)
+        return redframe.native.Native.preview_render(0.0, spec)
     }
     s.model.spec(s.doc.project, s.doc.rec, s.t_out, mut spec, 0)
-    reel.native.Native.preview_render(s.t_out, spec)
+    redframe.native.Native.preview_render(s.t_out, spec)
 }
 
 // ---------------------------------------------------------------------------------------------
 // Update
 // ---------------------------------------------------------------------------------------------
 
-pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
-    s.screen_ok = reel.native.Native.screen_access(0) == 1
-    reel.native.Native.sources_refresh()
-    reel.native.Native.watch_active()
+pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
+    s.screen_ok = redframe.native.Native.screen_access(0) == 1
+    redframe.native.Native.sources_refresh()
+    redframe.native.Native.watch_active()
     s.refresh_library()
-    s.settings = reel.settings.load(s.library_root)
-    reel.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
-    reel.native.Native.menubar(1)
-    reel.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
+    s.settings = redframe.settings.load(s.library_root)
+    redframe.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
+    redframe.native.Native.menubar(1)
+    redframe.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
-    reel.native.Native.main_screen(mut scr)
+    redframe.native.Native.main_screen(mut scr)
     if scr[2] > 0.0 { s.screen = scr }
 }
 
 /// Development and scripting flags: `--record SECONDS` records the main display without a
 /// countdown, `--open DIR` opens a recording, `--export` exports it right away, `--tab N` shows
 /// inspector tab N, `--settings N` opens Settings on page N.
-pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Native } {
+pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, redframe.native.Native } {
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
@@ -2599,7 +2599,7 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
             let secs = std.num.parse_f64(args[i + 1]) ?? 5.0
             s.mode = 0
             s.countdown = 0
-            if reel.native.Native.screen_access(0) == 1 {
+            if redframe.native.Native.screen_access(0) == 1 {
                 start_capture(mut s)
                 s.auto_secs = secs
             } else {
@@ -2615,10 +2615,10 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
             s.home_hidden = false
         } else if a == "--trace" {
             s.trace = true
-            reel.native.Native.selftest()
+            redframe.native.Native.selftest()
         } else if a == "--play" {
             if s.has_doc {
-                reel.native.Native.player_play(1.0)
+                redframe.native.Native.player_play(1.0)
                 s.playing = true
             }
         } else if a == "--mic" {
@@ -2626,7 +2626,7 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
         } else if a == "--settings" && i + 1 < args.len() {
             // Opens Settings on a page (for scripted checks).
             open_settings(mut s)
-            s.settings_page = std.num.min<u64>(std.text.parse_u64(args[i + 1]) ?? 0, reel.settings.PAGE_SHORTCUTS)
+            s.settings_page = std.num.min<u64>(std.text.parse_u64(args[i + 1]) ?? 0, redframe.settings.PAGE_SHORTCUTS)
             i += 1
         } else if a == "--tab" && i + 1 < args.len() {
             // Opens an inspector tab (for scripted checks).
@@ -2641,22 +2641,22 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
     }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
+pub fn on(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, redframe.native.Native } {
     // Home coming back on screen shows fresh sources.
-    let was_visible = reel.sources.home_visible(s)
+    let was_visible = redframe.sources.home_visible(s)
     update(mut s, move msg, mut c)
-    if !was_visible && reel.sources.home_visible(s) {
-        reel.native.Native.sources_refresh()
-        reel.sources.request_preview(s)
+    if !was_visible && redframe.sources.home_visible(s) {
+        redframe.native.Native.sources_refresh()
+        redframe.sources.request_preview(s)
     }
 }
 
-priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, reel.native.Native } {
+priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys.Fs, redframe.native.Native } {
     match msg {
         .Wake => {
             let buf: Vec<u8> = Vec.filled(4096, 0u8)
             loop {
-                let .Some(line) = reel.native.next_event(mut buf) else { break }
+                let .Some(line) = redframe.native.next_event(mut buf) else { break }
                 handle_event(mut s, line, mut c)
             }
         }
@@ -2672,8 +2672,8 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             }
             if s.discard_armed_until > 0.0 && t >= s.discard_armed_until { s.discard_armed_until = 0.0 }
             if s.phase == .Recording {
-                s.elapsed = reel.native.Native.record_elapsed()
-                if s.mic { s.mic_level = reel.native.Native.mic_level() }
+                s.elapsed = redframe.native.Native.record_elapsed()
+                if s.mic { s.mic_level = redframe.native.Native.mic_level() }
                 if s.auto_stop > 0.0 && t >= s.auto_stop {
                     s.auto_stop = 0.0
                     stop_record(mut s, false)
@@ -2681,10 +2681,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             }
             if s.has_doc {
                 if s.playing {
-                    s.t_out = reel.native.Native.player_time()
-                    s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
+                    s.t_out = redframe.native.Native.player_time()
+                    s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
                     reveal_playhead(mut s)
-                    if reel.native.Native.player_playing() == 0 && s.t_out >= s.out_duration() - 0.02 { s.playing = false }
+                    if redframe.native.Native.player_playing() == 0 && s.t_out >= s.out_duration() - 0.02 { s.playing = false }
                 }
                 if s.dirty && s.save_at > 0.0 && t >= s.save_at {
                     if save_doc(mut s) {
@@ -2695,29 +2695,29 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                     }
                 }
             }
-            if s.export == .Running { s.export_progress = reel.native.Native.export_progress() }
+            if s.export == .Running { s.export_progress = redframe.native.Native.export_progress() }
             if s.notice.len() > 0 && t >= s.notice_until { s.notice = "" }
         }
-        .MeterTick => s.mic_level = reel.native.Native.mic_level()
+        .MeterTick => s.mic_level = redframe.native.Native.mic_level()
         .ExportName { value } => s.export_name = value
         .SetMode { i } => {
-            if s.trace { reel.native.Native.log(bytes("msg: SetMode $i")) }
+            if s.trace { redframe.native.Native.log(bytes("msg: SetMode $i")) }
             s.mode = i
             if i == 2 { s.area = [] }
-            if i != 2 { reel.native.Native.sources_refresh() }
-            reel.sources.request_preview(s)
+            if i != 2 { redframe.native.Native.sources_refresh() }
+            redframe.sources.request_preview(s)
         }
         .PickDisplay { i } => {
             s.display = i
-            reel.sources.request_preview(s)
+            redframe.sources.request_preview(s)
         }
         .PickWindow { i } => {
             s.window = i
-            reel.sources.request_preview(s)
+            redframe.sources.request_preview(s)
         }
         .ToggleMic => {
             if !s.mic {
-                let st = reel.native.Native.mic_access(1)
+                let st = redframe.native.Native.mic_access(1)
                 if st == 1 {
                     s.error = "Redframe cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
                     return
@@ -2726,19 +2726,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.mic = !s.mic
         }
         .ToggleSystem => s.system_audio = !s.system_audio
-        .ToggleCamera => reel.webcam.toggle(mut s)
+        .ToggleCamera => redframe.webcam.toggle(mut s)
         .CameraMenu => {
-            reel.webcam.refresh(mut s)
-            reel.native.Native.popup_menu(bytes(reel.webcam.menu(s)))
+            redframe.webcam.refresh(mut s)
+            redframe.native.Native.popup_menu(bytes(redframe.webcam.menu(s)))
         }
         .SetCountdown { i } => s.countdown = i
         .RefreshSources => {
-            s.screen_ok = reel.native.Native.screen_access(0) == 1
-            reel.native.Native.sources_refresh()
+            s.screen_ok = redframe.native.Native.screen_access(0) == 1
+            redframe.native.Native.sources_refresh()
             s.refresh_library()
         }
-        .SourcesTick => if reel.sources.wants_poll(s) { reel.native.Native.sources_refresh() }
-        .PreviewTick => reel.sources.request_preview(s)
+        .SourcesTick => if redframe.sources.wants_poll(s) { redframe.native.Native.sources_refresh() }
+        .PreviewTick => redframe.sources.request_preview(s)
         .TakeShot => {
             let kind = match s.mode {
                 1 => "picked-window"
@@ -2755,17 +2755,17 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             let dir = s.shot_dir.clone()
             s.shot_dir = ""
             s.open_doc(dir)
-            reel.native.Native.activate()
+            redframe.native.Native.activate()
         }
         .ShotReveal => {
-            reel.native.Native.reveal(bytes(std.path.join(s.shot_dir, "still.png")))
+            redframe.native.Native.reveal(bytes(std.path.join(s.shot_dir, "still.png")))
             s.shot_until = now() + SHOT_SECS
         }
         .ShotDismiss => s.shot_dir = ""
         .ShotPin => {
             let dir = s.shot_dir.clone()
             s.shot_dir = ""
-            if reel.native.Native.pin(bytes(still_png(dir))) == 0 { s.error = "Redframe could not pin the screenshot." }
+            if redframe.native.Native.pin(bytes(still_png(dir))) == 0 { s.error = "Redframe could not pin the screenshot." }
         }
         .ShotTrash => {
             let dir = s.shot_dir.clone()
@@ -2809,7 +2809,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .CropReset => {
             if !s.cropping { return }
-            s.doc.project.crop = reel.crop.Crop {}
+            s.doc.project.crop = redframe.crop.Crop {}
             crop_view_changed(mut s)
         }
         .MarkTool { tool } => {
@@ -2829,7 +2829,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .CopyMenu { open } => s.copy_menu = open && s.is_still()
         .PreviewZoom { factor, at_x, at_y } => zoom_preview(mut s, factor, at_x, at_y)
-        .PreviewZoomTo { z } => zoom_preview(mut s, reel.math.clamp(z, 1.0, PV_MAX_ZOOM) / s.pv_zoom, -1.0, -1.0)
+        .PreviewZoomTo { z } => zoom_preview(mut s, redframe.math.clamp(z, 1.0, PV_MAX_ZOOM) / s.pv_zoom, -1.0, -1.0)
         .PreviewFit => {
             if s.pv_zoom == 1.0 { return }
             s.pv_zoom = 1.0
@@ -2856,18 +2856,18 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .MarkDelete => {
             if s.sel_mark() is .None { return }
             begin_edit(mut s, 0)
-            let _ = s.doc.project.marks.remove(s.mark_sel) ?? reel.markup.Mark {}
+            let _ = s.doc.project.marks.remove(s.mark_sel) ?? redframe.markup.Mark {}
             s.mark_sel = NO_MARK
             changed(mut s)
         }
         .MarkEscape => {
             drop_empty_text(mut s, NO_MARK)
-            if s.mark_sel != NO_MARK { s.mark_sel = NO_MARK } else { s.tool = reel.markup.TOOL_SELECT }
+            if s.mark_sel != NO_MARK { s.mark_sel = NO_MARK } else { s.tool = redframe.markup.TOOL_SELECT }
         }
         .CropDrag { kind, x, y, w, h } => {
             if !s.cropping { return }
             if kind == DRAG_START {
-                s.crop_grab = reel.crop.grab_at(s.doc.project.crop, x, y, CROP_GRAB / reel.math.max(w, 1.0), CROP_GRAB / reel.math.max(h, 1.0))
+                s.crop_grab = redframe.crop.grab_at(s.doc.project.crop, x, y, CROP_GRAB / redframe.math.max(w, 1.0), CROP_GRAB / redframe.math.max(h, 1.0))
                 s.crop_start = s.doc.project.crop
                 s.crop_ax = x
                 s.crop_ay = y
@@ -2878,16 +2878,16 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 return
             }
             let m = s.doc.rec.meta
-            let min_w = CROP_MIN_PX / reel.math.max(m.width.to_f64(), 1.0)
-            let min_h = CROP_MIN_PX / reel.math.max(m.height.to_f64(), 1.0)
-            s.doc.project.crop = reel.crop.drag(s.crop_start, s.crop_grab, s.crop_ax, s.crop_ay, x, y, min_w, min_h)
+            let min_w = CROP_MIN_PX / redframe.math.max(m.width.to_f64(), 1.0)
+            let min_h = CROP_MIN_PX / redframe.math.max(m.height.to_f64(), 1.0)
+            s.doc.project.crop = redframe.crop.drag(s.crop_start, s.crop_grab, s.crop_ax, s.crop_ay, x, y, min_w, min_h)
         }
         .ShotTick => { if s.shot_dir.len() > 0 && now() >= s.shot_until { s.shot_dir = "" } }
         .CopyStill => {
             s.copy_menu = false
             if !s.is_still() { return }
             let p = still_png(s.doc.dir)
-            let ok = reel.native.Native.still_export(bytes(p), bytes(full_style(s.doc)), bytes(""), 1, s.doc.rec.meta.scale) == 1
+            let ok = redframe.native.Native.still_export(bytes(p), bytes(full_style(s.doc)), bytes(""), 1, s.doc.rec.meta.scale) == 1
             say(mut s, if ok { "Copied to the clipboard." } else { "Redframe could not copy the image." })
         }
         .SaveFrame => save_frame(mut s)
@@ -2917,7 +2917,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             }
         }
         .RevealItem { i } => {
-            if s.library.get_view(i) is .Some(it) { reel.native.Native.reveal(bytes(it.dir)) }
+            if s.library.get_view(i) is .Some(it) { redframe.native.Native.reveal(bytes(it.dir)) }
         }
         .TrashItem { i } => {
             if s.library.get_view(i) is .Some(it) {
@@ -2936,10 +2936,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             trash_item(mut s, dir)
             s.home_hidden = false
         }
-        .OpenPrivacy { i } => reel.native.Native.open_privacy(i)
+        .OpenPrivacy { i } => redframe.native.Native.open_privacy(i)
         .TimelineZoom { factor, at } => {
             if !s.has_doc { return }
-            let t = if at < 0.0 { s.t_src } else { s.tl_start + reel.math.clamp01(at) * s.tl_span() }
+            let t = if at < 0.0 { s.t_src } else { s.tl_start + redframe.math.clamp01(at) * s.tl_span() }
             zoom_view(mut s, s.tl_zoom * factor, t)
         }
         .TimelineFit => {
@@ -2954,7 +2954,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .UndoTrash => {
             if s.trash_until == 0.0 { return }
             s.trash_until = 0.0
-            if reel.native.Native.untrash() == 0 { s.error = "Redframe could not put the item back. It is still in the Trash." }
+            if redframe.native.Native.untrash() == 0 { s.error = "Redframe could not put the item back. It is still in the Trash." }
             s.refresh_library()
         }
         .QuitTick => {
@@ -2969,7 +2969,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .SearchText { value } => s.search = value
         .SearchClear => s.search = ""
-        .SearchFocus => c.focus(reel.home.search_id())
+        .SearchFocus => c.focus(redframe.home.search_id())
         .SetThumbSize { i } => set_thumb_size(mut s, i)
         .ThumbStep { by } => {
             // In the list, a size step goes back to cards (the smallest or the largest).
@@ -2981,18 +2981,18 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             let i = s.settings.thumb_size.to_i64() + by
             if i >= 0 && i <= 2 { set_thumb_size(mut s, i.to_u64()) }
         }
-        .ViewMenu => reel.native.Native.popup_menu(bytes(reel.home.view_menu(s)))
+        .ViewMenu => redframe.native.Native.popup_menu(bytes(redframe.home.view_menu(s)))
         .RenameItem { i } => {
             let .Some(it) = s.library.get_view(i) else { return }
             let dir = it.dir.clone()
-            let name = reel.library.label(it)
+            let name = redframe.library.label(it)
             if s.renaming == dir { return }
             // Renaming another item saves the first one.
             if s.renaming.len() > 0 { s.commit_rename() }
             s.renaming = dir
             s.rename_text = name
             s.rename_focused = false
-            s.rename_field = reel.home.rename_id(s, i)
+            s.rename_field = redframe.home.rename_id(s, i)
             c.focus(s.rename_field)
         }
         .RenameText { value } => s.rename_text = value
@@ -3009,10 +3009,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .OpenSettings => open_settings(mut s)
         .SettingsClosed => s.settings_open = false
-        .SettingsPage { i } => if i <= reel.settings.PAGE_SHORTCUTS { s.settings_page = i }
+        .SettingsPage { i } => if i <= redframe.settings.PAGE_SHORTCUTS { s.settings_page = i }
         .SetLogin { on } => {
             s.settings_note = ""
-            s.login = reel.native.Native.login_item(if on { 1 } else { 0 })
+            s.login = redframe.native.Native.login_item(if on { 1 } else { 0 })
         }
         .SetShowPanel { on } => {
             s.settings.show_panel = on
@@ -3024,7 +3024,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .SetShotShortcuts { on } => {
             s.settings.shot_shortcuts = on
-            reel.native.Native.shot_hotkeys(if on { 1 } else { 0 })
+            redframe.native.Native.shot_hotkeys(if on { 1 } else { 0 })
             save_settings(mut s)
         }
         .SetHideDesktop { on } => {
@@ -3038,25 +3038,25 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             let ok = i < s.library.len() && !s.library[i].still && !s.home_hidden
             if !ok { hover_to(mut s, NO_HOVER); return }
             if !s.hover_live && now() - s.hover_at >= HOVER_DELAY {
-                let (tw, th) = reel.home.thumb_size(s)
+                let (tw, th) = redframe.home.thumb_size(s)
                 let path = std.path.join(s.library[i].dir, "screen.mov")
-                s.hover_live = reel.native.Native.hover_open(bytes(path), std.f32.round(tw * 2.0).to_u64(), std.f32.round(th * 2.0).to_u64()) == 1
+                s.hover_live = redframe.native.Native.hover_open(bytes(path), std.f32.round(tw * 2.0).to_u64(), std.f32.round(th * 2.0).to_u64()) == 1
                 // Nothing to play: stop asking.
                 if !s.hover_live { s.hover_at = 1.0e18 }
             }
         }
         .LibraryKind { i } => {
-            s.settings.library_kind = std.num.min<u64>(i, reel.library.KIND_SHOTS)
+            s.settings.library_kind = std.num.min<u64>(i, redframe.library.KIND_SHOTS)
             save_settings(mut s)
         }
         .SetRecordKeys { on } => {
             s.settings.record_keys = on
             // Turning it on asks for Input Monitoring (the system prompt shows the first time).
-            s.keys_ok = !on || reel.native.Native.keys_access(1) == 2
+            s.keys_ok = !on || redframe.native.Native.keys_access(1) == 2
             save_settings(mut s)
         }
         .KeysShow { on } => { begin_edit(mut s, 0); s.doc.project.keys.show = on; changed(mut s) }
-        .KeysSize { v } => { begin_edit(mut s, 26); s.doc.project.keys.size = reel.math.clamp(v, 0.02, 0.06); changed(mut s) }
+        .KeysSize { v } => { begin_edit(mut s, 26); s.doc.project.keys.size = redframe.math.clamp(v, 0.02, 0.06); changed(mut s) }
         .KeysPos { i } => { begin_edit(mut s, 0); s.doc.project.keys.pos = std.num.min<u64>(i, 1); changed(mut s) }
         .SetShotCursor { on } => {
             s.settings.shot_cursor = on
@@ -3064,16 +3064,16 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .TogglePause => {
             if !(s.phase == .Recording) { return }
-            reel.native.Native.record_pause(if s.paused { 0 } else { 1 })
+            redframe.native.Native.record_pause(if s.paused { 0 } else { 1 })
         }
-        .ChooseExportDir => reel.native.Native.choose_folder(bytes(s.exports_dir()))
+        .ChooseExportDir => redframe.native.Native.choose_folder(bytes(s.exports_dir()))
         .ResetExportDir => {
             s.settings.export_dir = ""
             save_settings(mut s)
         }
         .ShowHome => {
             s.home_hidden = false
-            reel.native.Native.sources_refresh()
+            redframe.native.Native.sources_refresh()
         }
         .DismissError => s.error = ""
         .StopRecording => stop_record(mut s, false)
@@ -3089,19 +3089,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .TogglePlay => {
             if !s.has_doc { return }
             if s.playing {
-                reel.native.Native.player_pause()
+                redframe.native.Native.player_pause()
                 s.playing = false
-                s.t_out = reel.native.Native.player_time()
-                s.t_src = reel.timeline.src_at(s.model.pieces, s.t_out)
+                s.t_out = redframe.native.Native.player_time()
+                s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
             } else {
                 if s.t_out >= s.out_duration() - 0.05 { seek_out(mut s, 0.0) }
-                reel.native.Native.player_play(1.0)
+                redframe.native.Native.player_play(1.0)
                 s.playing = true
             }
             s.hot = std.num.max<u64>(s.hot, 4)
         }
         .Step { frames } => {
-            if s.playing { reel.native.Native.player_pause(); s.playing = false }
+            if s.playing { redframe.native.Native.player_pause(); s.playing = false }
             seek_out(mut s, s.t_out + frames.to_f64() / 60.0)
             reveal_playhead(mut s)
         }
@@ -3116,10 +3116,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Track { track, kind, ratio, width } => {
             if !s.has_doc { return }
             let span = s.tl_span()
-            let t = s.tl_start + reel.math.clamp(ratio, 0.0, 1.0) * span
+            let t = s.tl_start + redframe.math.clamp(ratio, 0.0, 1.0) * span
             let tol = if width > 1.0 { 7.0 / width * span } else { 0.1 }
             if kind == DRAG_START {
-                if s.playing { reel.native.Native.player_pause(); s.playing = false }
+                if s.playing { redframe.native.Native.player_pause(); s.playing = false }
                 track_start(mut s, track, t, tol)
             } else if kind == DRAG_MOVE {
                 track_move(mut s, t)
@@ -3153,7 +3153,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 .Face { i } => {
                     if i < s.doc.project.edits.faces.len() {
                         begin_edit(mut s, 0)
-                        let _ = s.doc.project.edits.faces.remove(i) ?? reel.face.Span { start: 0.0, end: 0.0 }
+                        let _ = s.doc.project.edits.faces.remove(i) ?? redframe.face.Span { start: 0.0, end: 0.0 }
                     }
                 }
                 .None => return
@@ -3169,17 +3169,17 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 return
             }
             let (lo, hi) = zoom_room(s.doc.project.edits.zooms, u64.MAX, t, dur)
-            let a = reel.math.max(t, lo)
-            let b = reel.math.min(t + 3.0, hi)
+            let a = redframe.math.max(t, lo)
+            let b = redframe.math.min(t + 3.0, hi)
             if b - a < MIN_REGION {
                 say(mut s, "There is no room for a zoom here.")
                 return
             }
             begin_edit(mut s, 0)
             // Center the view where the pointer is at the playhead.
-            let z = reel.camera.Zoom { start: a, end: b, scale: s.doc.project.zoom.scale, manual: true }
+            let z = redframe.camera.Zoom { start: a, end: b, scale: s.doc.project.zoom.scale, manual: true }
             s.doc.project.edits.zooms.push(z)
-            reel.camera.sort(mut s.doc.project.edits.zooms)
+            redframe.camera.sort(mut s.doc.project.edits.zooms)
             for i in 0..s.doc.project.edits.zooms.len() {
                 if s.doc.project.edits.zooms[i].start == a { s.sel = .Zoom { i } }
             }
@@ -3194,14 +3194,14 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 return
             }
             let (lo, hi) = speed_room(s.doc.project.edits.speeds, u64.MAX, t, dur)
-            let a = reel.math.max(t, lo)
-            let b = reel.math.min(t + 3.0, hi)
+            let a = redframe.math.max(t, lo)
+            let b = redframe.math.min(t + 3.0, hi)
             if b - a < MIN_REGION {
                 say(mut s, "There is no room for a speed-up here.")
                 return
             }
             begin_edit(mut s, 0)
-            s.doc.project.edits.speeds.push(reel.timeline.SpeedSpan { start: a, end: b, speed: 3.0 })
+            s.doc.project.edits.speeds.push(redframe.timeline.SpeedSpan { start: a, end: b, speed: 3.0 })
             sort_speeds(mut s.doc.project.edits.speeds)
             for i in 0..s.doc.project.edits.speeds.len() {
                 if s.doc.project.edits.speeds[i].start == a { s.sel = .Speed { i } }
@@ -3210,13 +3210,13 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .AddCut => {
             let t = s.t_src
-            let b = reel.math.min(t + 1.0, s.duration())
+            let b = redframe.math.min(t + 1.0, s.duration())
             if b - t < MIN_REGION {
                 say(mut s, "The playhead is too close to the end to cut here.")
                 return
             }
             begin_edit(mut s, 0)
-            s.doc.project.edits.cuts.push(reel.timeline.Span { start: t, end: b })
+            s.doc.project.edits.cuts.push(redframe.timeline.Span { start: t, end: b })
             sort_spans(mut s.doc.project.edits.cuts)
             for i in 0..s.doc.project.edits.cuts.len() {
                 if s.doc.project.edits.cuts[i].start == t { s.sel = .Cut { i } }
@@ -3225,16 +3225,16 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .AutoZoom => {
             let before = std.json.encode(s.doc.project)
-            let proposal = reel.camera.auto_zooms(s.doc.rec, s.doc.project.zoom.scale)
+            let proposal = redframe.camera.auto_zooms(s.doc.rec, s.doc.project.zoom.scale)
             let n = proposal.len()
-            s.doc.project.edits.zooms = reel.camera.refresh_auto(s.doc.project.edits.zooms, proposal)
+            s.doc.project.edits.zooms = redframe.camera.refresh_auto(s.doc.project.edits.zooms, proposal)
             s.sel = .None
             say(mut s, if n == 0 { "No clicks or typing to zoom on." } else { "Added automatic zooms." })
             commit_edit(mut s, before)
             changed(mut s)
         }
         .SpeedUpIdle => {
-            let idle = reel.camera.idle_spans(s.doc.rec)
+            let idle = redframe.camera.idle_spans(s.doc.rec)
             let added: u64 = 0
             let before = std.json.encode(s.doc.project)
             for sp in idle {
@@ -3243,7 +3243,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                     if sp.start < e.end && e.start < sp.end { clash = true }
                 }
                 if !clash {
-                    s.doc.project.edits.speeds.push(reel.timeline.SpeedSpan { start: sp.start, end: sp.end, speed: 4.0 })
+                    s.doc.project.edits.speeds.push(redframe.timeline.SpeedSpan { start: sp.start, end: sp.end, speed: 4.0 })
                     added += 1
                 }
             }
@@ -3268,7 +3268,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 if fixed {
                     let hint: u64 = 0
                     let (x, y) = s.doc.rec.pos_at((z.start + z.end) * 0.5, mut hint)
-                    s.doc.project.edits.zooms[i].focus = .Point { x: reel.math.clamp01(x), y: reel.math.clamp01(y) }
+                    s.doc.project.edits.zooms[i].focus = .Point { x: redframe.math.clamp01(x), y: redframe.math.clamp01(y) }
                 } else {
                     s.doc.project.edits.zooms[i].focus = .Cursor
                 }
@@ -3279,7 +3279,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .ZoomPoint { x, y } => {
             if s.sel is .Zoom { i } && i < s.doc.project.edits.zooms.len() {
                 begin_edit(mut s, 2)
-                s.doc.project.edits.zooms[i].focus = .Point { x: reel.math.clamp01(x), y: reel.math.clamp01(y) }
+                s.doc.project.edits.zooms[i].focus = .Point { x: redframe.math.clamp01(x), y: redframe.math.clamp01(y) }
                 s.doc.project.edits.zooms[i].manual = true
                 changed(mut s)
             }
@@ -3287,14 +3287,14 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .FaceShow { on } => { begin_edit(mut s, 0); s.doc.project.face.show = on; changed(mut s) }
         .FaceShape { i } => { begin_edit(mut s, 0); s.doc.project.face.shape = std.num.min<u64>(i, 2); changed(mut s) }
         .FaceCorner { i } => { begin_edit(mut s, 0); s.doc.project.face.corner = std.num.min<u64>(i, 3); changed(mut s) }
-        .FaceSize { v } => { begin_edit(mut s, 21); s.doc.project.face.size = reel.math.clamp(v, 0.12, 0.5); changed(mut s) }
+        .FaceSize { v } => { begin_edit(mut s, 21); s.doc.project.face.size = redframe.math.clamp(v, 0.12, 0.5); changed(mut s) }
         .FaceMirror { on } => { begin_edit(mut s, 0); s.doc.project.face.mirror = on; changed(mut s) }
         .FaceBorder { on } => { begin_edit(mut s, 0); s.doc.project.face.border = on; changed(mut s) }
         .FaceShadow { on } => { begin_edit(mut s, 0); s.doc.project.face.shadow = on; changed(mut s) }
         .FaceAvoid { on } => { begin_edit(mut s, 0); s.doc.project.face.avoid = on; changed(mut s) }
         .FaceBg { i } => { begin_edit(mut s, 0); s.doc.project.face.bg = std.num.min<u64>(i, 2); changed(mut s) }
-        .FaceBlur { v } => { begin_edit(mut s, 22); s.doc.project.face.blur = reel.math.clamp01(v); changed(mut s) }
-        .FaceFrame { v } => { begin_edit(mut s, 23); s.doc.project.face.frame_zoom = reel.math.clamp(v, 1.0, 2.5); changed(mut s) }
+        .FaceBlur { v } => { begin_edit(mut s, 22); s.doc.project.face.blur = redframe.math.clamp01(v); changed(mut s) }
+        .FaceFrame { v } => { begin_edit(mut s, 23); s.doc.project.face.frame_zoom = redframe.math.clamp(v, 1.0, 2.5); changed(mut s) }
         .FaceMode { full } => {
             if s.sel is .Face { i } && i < s.doc.project.edits.faces.len() {
                 begin_edit(mut s, 0)
@@ -3305,7 +3305,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .SpeedValue { v } => {
             if s.sel is .Speed { i } && i < s.doc.project.edits.speeds.len() {
                 begin_edit(mut s, 3)
-                s.doc.project.edits.speeds[i].speed = reel.math.clamp(v, 1.1, 16.0)
+                s.doc.project.edits.speeds[i].speed = redframe.math.clamp(v, 1.1, 16.0)
                 changed(mut s)
             }
         }
@@ -3321,9 +3321,9 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Matched { i } => {
             if s.pic_colors.len() == 0 { return }
             begin_edit(mut s, 0)
-            let k = std.num.min<u64>(i, reel.palette.COUNT - 1)
+            let k = std.num.min<u64>(i, redframe.palette.COUNT - 1)
             let cols: Vec<u32> = []
-            for c in reel.palette.colors(s.pic_colors, k) { cols.push(c) }
+            for c in redframe.palette.colors(s.pic_colors, k) { cols.push(c) }
             s.doc.project.look.matched = k
             s.doc.project.look.matched_colors = cols
             s.doc.project.look.custom = .Matched
@@ -3332,15 +3332,15 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             changed(mut s)
         }
         .BackgroundMore => s.bg_more = !s.bg_more
-        .Texture { i } => { begin_edit(mut s, 0); s.doc.project.look.texture = std.num.min<u64>(i, reel.project.TEX_LINES); changed(mut s) }
-        .TextureAmount { v } => { begin_edit(mut s, 50); s.doc.project.look.texture_amount = reel.math.clamp01(v); changed(mut s) }
-        .TextureSize { v } => { begin_edit(mut s, 51); s.doc.project.look.texture_size = reel.math.clamp01(v); changed(mut s) }
+        .Texture { i } => { begin_edit(mut s, 0); s.doc.project.look.texture = std.num.min<u64>(i, redframe.project.TEX_LINES); changed(mut s) }
+        .TextureAmount { v } => { begin_edit(mut s, 50); s.doc.project.look.texture_amount = redframe.math.clamp01(v); changed(mut s) }
+        .TextureSize { v } => { begin_edit(mut s, 51); s.doc.project.look.texture_size = redframe.math.clamp01(v); changed(mut s) }
         .CustomOpen => {
             s.custom_open = !s.custom_open
             if s.custom_open {
                 let l = s.doc.project.look
                 s.custom_tab = if l.custom == .Image { 1 } else { 0 }
-                s.hex_text = reel.project.hex(l.color)
+                s.hex_text = redframe.project.hex(l.color)
             }
         }
         .CustomMode { i } => {
@@ -3352,19 +3352,19 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .CustomColor { c } => {
             begin_edit(mut s, 0)
             s.doc.project.look.color = c
-            s.hex_text = reel.project.hex(c)
+            s.hex_text = redframe.project.hex(c)
             set_custom(mut s, .Solid)
         }
         .CustomHex { value } => {
             s.hex_text = value.clone()
-            if reel.project.parse_hex(value) is .Some(c) {
+            if redframe.project.parse_hex(value) is .Some(c) {
                 begin_edit(mut s, 19)
                 s.doc.project.look.color = c
                 set_custom(mut s, .Solid)
             }
         }
         .ChooseBgImage => {
-            if s.has_doc { reel.native.Native.choose_image(bytes(std.path.join(s.home_dir(), "Pictures"))) }
+            if s.has_doc { redframe.native.Native.choose_image(bytes(std.path.join(s.home_dir(), "Pictures"))) }
         }
         .NoBackground => { begin_edit(mut s, 0); s.doc.project.look.none = true; changed(mut s) }
         .Padding { v } => { begin_edit(mut s, 10); s.doc.project.look.padding = v; changed(mut s) }
@@ -3372,7 +3372,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Shadow { v } => { begin_edit(mut s, 12); s.doc.project.look.shadow = v; changed(mut s) }
         .Aspect { i } => {
             begin_edit(mut s, 0)
-            s.doc.project.look.aspect = reel.project.Aspect.from_index(i)
+            s.doc.project.look.aspect = redframe.project.Aspect.from_index(i)
             changed(mut s)
         }
         .CursorShow => { begin_edit(mut s, 0); s.doc.project.cursor.show = !s.doc.project.cursor.show; changed(mut s) }
@@ -3399,30 +3399,30 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .VoiceIsolation { on } => { begin_edit(mut s, 0); s.doc.project.voice_isolation = on; changed(mut s) }
         .MakeCaptions => make_captions(mut s)
         .CancelCaptions => {
-            if s.captions == reel.captions.BUSY {
-                reel.native.Native.transcribe_cancel()
-                s.captions = if s.doc.rec.words.len() > 0 || file_exists(captions_path(s)) { reel.captions.READY } else { reel.captions.TODO }
+            if s.captions == redframe.captions.BUSY {
+                redframe.native.Native.transcribe_cancel()
+                s.captions = if s.doc.rec.words.len() > 0 || file_exists(captions_path(s)) { redframe.captions.READY } else { redframe.captions.TODO }
             }
             s.caption_wait = false
         }
         .CaptionLangMenu => {
             load_langs(mut s)
-            reel.native.Native.popup_menu(bytes(reel.captions.lang_menu(s.caption_langs, caption_lang(s))))
+            redframe.native.Native.popup_menu(bytes(redframe.captions.lang_menu(s.caption_langs, caption_lang(s))))
         }
         .CaptionShow { on } => { begin_edit(mut s, 0); s.doc.project.captions.show = on; changed(mut s) }
-        .CaptionSize { v } => { begin_edit(mut s, 24); s.doc.project.captions.size = reel.math.clamp(v, 0.025, 0.08); changed(mut s) }
+        .CaptionSize { v } => { begin_edit(mut s, 24); s.doc.project.captions.size = redframe.math.clamp(v, 0.025, 0.08); changed(mut s) }
         .CaptionPos { i } => { begin_edit(mut s, 0); s.doc.project.captions.pos = std.num.min<u64>(i, 1); changed(mut s) }
         .CaptionStyle { i } => { begin_edit(mut s, 0); s.doc.project.captions.style = std.num.min<u64>(i, 1); changed(mut s) }
         .CaptionHighlight { on } => { begin_edit(mut s, 0); s.doc.project.captions.highlight = on; changed(mut s) }
         .CaptionSrt { on } => { begin_edit(mut s, 0); s.doc.project.captions.srt = on; changed(mut s) }
         .CaptionPick { start } => {
-            if reel.math.abs(s.cap_sel - start) < 0.001 { return }
+            if redframe.math.abs(s.cap_sel - start) < 0.001 { return }
             for q in s.model.cues {
-                if reel.math.abs(q.start - start) < 0.001 {
+                if redframe.math.abs(q.start - start) < 0.001 {
                     s.cap_sel = q.start
                     s.cap_text = q.text()
                     s.playing = false
-                    reel.native.Native.player_pause()
+                    redframe.native.Native.player_pause()
                     seek_src(mut s, q.start + 0.01)
                 }
             }
@@ -3432,25 +3432,25 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             // An emptied field does not hide the cue (that is the trash button's job).
             if s.cap_sel < 0.0 || value.trim().len() == 0 { return }
             begin_edit(mut s, 25)
-            reel.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, value.trim())
+            redframe.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, value.trim())
             changed(mut s)
         }
         .CaptionDelete => {
             if s.cap_sel < 0.0 { return }
             begin_edit(mut s, 0)
-            reel.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, "")
+            redframe.captions.set_fix(mut s.doc.project.captions.fixes, s.cap_sel, "")
             s.cap_sel = -1.0
             s.cap_text = ""
             changed(mut s)
         }
         .CopyTranscript => {
-            let text = reel.captions.plain(s.model.cues)
-            if text.len() > 0 && reel.native.Native.copy_string(bytes(text)) == 1 { say(mut s, "Copied the transcript.") }
+            let text = redframe.captions.plain(s.model.cues)
+            if text.len() > 0 && redframe.native.Native.copy_string(bytes(text)) == 1 { say(mut s, "Copied the transcript.") }
         }
         .Format { i } => { begin_edit(mut s, 0); s.doc.project.output.format = if i == 1 { .Gif } else { .Mp4 }; changed(mut s) }
         .Height { i } => { begin_edit(mut s, 0); s.doc.project.output.height = i; changed(mut s) }
         .Fps { i } => { begin_edit(mut s, 0); s.doc.project.output.fps = FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
-        .GifWidth { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_width = reel.project.GIF_WIDTHS[std.num.min<u64>(i, 3)]; changed(mut s) }
+        .GifWidth { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_width = redframe.project.GIF_WIDTHS[std.num.min<u64>(i, 3)]; changed(mut s) }
         .GifFps { i } => { begin_edit(mut s, 0); s.doc.project.output.gif_fps = GIF_FPS_CHOICES[std.num.min<u64>(i, 2)]; changed(mut s) }
         .Codec { i } => { begin_edit(mut s, 0); s.doc.project.output.codec = std.num.min<u64>(i, 1); changed(mut s) }
         .Quality { i } => { begin_edit(mut s, 0); s.doc.project.output.quality = std.num.min<u64>(i, 2); changed(mut s) }
@@ -3459,20 +3459,20 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if s.cropping { return }
             start_export(mut s)
         }
-        .ExportCancel => reel.native.Native.export_cancel()
+        .ExportCancel => redframe.native.Native.export_cancel()
         .RevealExport => {
-            if s.export_path.len() > 0 { reel.native.Native.reveal(bytes(s.export_path)) }
+            if s.export_path.len() > 0 { redframe.native.Native.reveal(bytes(s.export_path)) }
         }
         .CopyText => {
             s.copy_menu = false
             if !s.is_still() { return }
             let c = s.doc.project.crop
-            reel.native.Native.copy_text(bytes(still_png(s.doc.dir)), c.x, c.y, c.w, c.h)
+            redframe.native.Native.copy_text(bytes(still_png(s.doc.dir)), c.x, c.y, c.w, c.h)
             say(mut s, "Reading the text…")
         }
         .CopyExport => {
             if s.export_path.len() == 0 { return }
-            if reel.native.Native.copy_file(bytes(s.export_path)) == 1 {
+            if redframe.native.Native.copy_file(bytes(s.export_path)) == 1 {
                 say(mut s, "Copied. Paste the file into any app.")
                 s.export = .Idle
             } else {
@@ -3480,7 +3480,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             }
         }
         .OpenExport => {
-            if s.export_path.len() > 0 { reel.native.Native.open_file(bytes(s.export_path)) }
+            if s.export_path.len() > 0 { redframe.native.Native.open_file(bytes(s.export_path)) }
         }
         .DismissExport => {
             if !(s.export == .Running) { s.export = .Idle }

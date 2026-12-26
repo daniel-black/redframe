@@ -3,7 +3,7 @@
 /// The editor shows the whole image with the crop box over it. A drag grabs an edge, a corner,
 /// the inside (to move the box) or the outside (to draw a new box). The math here is pure, so the
 /// view only turns pointer positions into fractions.
-namespace reel.crop
+namespace redframe.crop
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct Crop {
@@ -43,16 +43,16 @@ pub fn grab_at(c: Crop, x: f64, y: f64, kx: f64, ky: f64) -> u8 {
     let in_x = x >= x0 - kx && x <= x1 + kx
     let in_y = y >= y0 - ky && y <= y1 + ky
     let g: u8 = 0u8
-    if in_y && reel.math.abs(x - x0) <= kx { g = g | LEFT }
-    if in_y && reel.math.abs(x - x1) <= kx { g = g | RIGHT }
-    if in_x && reel.math.abs(y - y0) <= ky { g = g | TOP }
-    if in_x && reel.math.abs(y - y1) <= ky { g = g | BOTTOM }
+    if in_y && redframe.math.abs(x - x0) <= kx { g = g | LEFT }
+    if in_y && redframe.math.abs(x - x1) <= kx { g = g | RIGHT }
+    if in_x && redframe.math.abs(y - y0) <= ky { g = g | TOP }
+    if in_x && redframe.math.abs(y - y1) <= ky { g = g | BOTTOM }
     // On a tiny box both edges are in reach: take the nearer one.
     if (g & LEFT) != 0u8 && (g & RIGHT) != 0u8 {
-        g = g & ~(if reel.math.abs(x - x0) <= reel.math.abs(x - x1) { RIGHT } else { LEFT })
+        g = g & ~(if redframe.math.abs(x - x0) <= redframe.math.abs(x - x1) { RIGHT } else { LEFT })
     }
     if (g & TOP) != 0u8 && (g & BOTTOM) != 0u8 {
-        g = g & ~(if reel.math.abs(y - y0) <= reel.math.abs(y - y1) { BOTTOM } else { TOP })
+        g = g & ~(if redframe.math.abs(y - y0) <= redframe.math.abs(y - y1) { BOTTOM } else { TOP })
     }
     if g != 0u8 { return g }
     if x > x0 && x < x1 && y > y0 && y < y1 { MOVE } else { NEW }
@@ -61,21 +61,21 @@ pub fn grab_at(c: Crop, x: f64, y: f64, kx: f64, ky: f64) -> u8 {
 /// The crop after dragging from (`ax`, `ay`) to (`x`, `y`) while holding `grab`, starting from
 /// `start`. The box stays inside the image and at least `min_w` x `min_h`.
 pub fn drag(start: Crop, grab: u8, ax: f64, ay: f64, x: f64, y: f64, min_w: f64, min_h: f64) -> Crop {
-    let px = reel.math.clamp(x, 0.0, 1.0)
-    let py = reel.math.clamp(y, 0.0, 1.0)
+    let px = redframe.math.clamp(x, 0.0, 1.0)
+    let py = redframe.math.clamp(y, 0.0, 1.0)
     if grab == MOVE {
-        let nx = reel.math.clamp(start.x + (x - ax), 0.0, 1.0 - start.w)
-        let ny = reel.math.clamp(start.y + (y - ay), 0.0, 1.0 - start.h)
+        let nx = redframe.math.clamp(start.x + (x - ax), 0.0, 1.0 - start.w)
+        let ny = redframe.math.clamp(start.y + (y - ay), 0.0, 1.0 - start.h)
         return Crop { x: nx, y: ny, w: start.w, h: start.h }
     }
     if grab == NEW {
-        let sx = reel.math.clamp(ax, 0.0, 1.0)
-        let sy = reel.math.clamp(ay, 0.0, 1.0)
-        let x0 = reel.math.min(sx, px)
-        let y0 = reel.math.min(sy, py)
-        let w = reel.math.max(reel.math.abs(px - sx), min_w)
-        let h = reel.math.max(reel.math.abs(py - sy), min_h)
-        return Crop { x: reel.math.min(x0, 1.0 - w), y: reel.math.min(y0, 1.0 - h), w, h }
+        let sx = redframe.math.clamp(ax, 0.0, 1.0)
+        let sy = redframe.math.clamp(ay, 0.0, 1.0)
+        let x0 = redframe.math.min(sx, px)
+        let y0 = redframe.math.min(sy, py)
+        let w = redframe.math.max(redframe.math.abs(px - sx), min_w)
+        let h = redframe.math.max(redframe.math.abs(py - sy), min_h)
+        return Crop { x: redframe.math.min(x0, 1.0 - w), y: redframe.math.min(y0, 1.0 - h), w, h }
     }
     let x0 = start.x
     let y0 = start.y
@@ -83,14 +83,14 @@ pub fn drag(start: Crop, grab: u8, ax: f64, ay: f64, x: f64, y: f64, min_w: f64,
     let y1 = start.y + start.h
     let dx = x - ax
     let dy = y - ay
-    if (grab & LEFT) != 0u8 { x0 = reel.math.clamp(start.x + dx, 0.0, x1 - min_w) }
-    if (grab & RIGHT) != 0u8 { x1 = reel.math.clamp(start.x + start.w + dx, x0 + min_w, 1.0) }
-    if (grab & TOP) != 0u8 { y0 = reel.math.clamp(start.y + dy, 0.0, y1 - min_h) }
-    if (grab & BOTTOM) != 0u8 { y1 = reel.math.clamp(start.y + start.h + dy, y0 + min_h, 1.0) }
+    if (grab & LEFT) != 0u8 { x0 = redframe.math.clamp(start.x + dx, 0.0, x1 - min_w) }
+    if (grab & RIGHT) != 0u8 { x1 = redframe.math.clamp(start.x + start.w + dx, x0 + min_w, 1.0) }
+    if (grab & TOP) != 0u8 { y0 = redframe.math.clamp(start.y + dy, 0.0, y1 - min_h) }
+    if (grab & BOTTOM) != 0u8 { y1 = redframe.math.clamp(start.y + start.h + dy, y0 + min_h, 1.0) }
     Crop { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-priv fn near(a: f64, b: f64) -> bool { reel.math.abs(a - b) < 1e-9 }
+priv fn near(a: f64, b: f64) -> bool { redframe.math.abs(a - b) < 1e-9 }
 
 test "grabs edges, corners, the inside and the outside" {
     let c = Crop { x: 0.2, y: 0.2, w: 0.6, h: 0.6 }

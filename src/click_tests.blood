@@ -137,7 +137,7 @@ test "export tab shows the file name field" {
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
+    let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body").child("name").child("f"))
     assert f.w > 200.0 && f.h >= 26.0 && f.h <= 34.0
 }
 
@@ -146,7 +146,7 @@ priv fn has(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> bool { w.slab.shown.fin
 test "no background hides the frame and canvas settings" {
     let s = redframe.app.State {}
     s.tab = 0
-    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body")
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
@@ -280,7 +280,7 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     s.tab = redframe.app.TAB_EXPORT
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let body = main.child("mid").child("inspector").child("body")
+    let body = main.child("mid").child("inspector").child("bodyw").child("body")
     // Copy lives in the toolbar (and ⌘C), not again in the Export tab.
     assert has(w, body.child("go")) && !has(w, body.child("copy")) && has(w, body.child("name").child("f"))
 }
@@ -414,7 +414,7 @@ test "the library fits its columns; All mixes both kinds, and the tabs split the
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let grid = ui.key("root").child("lib").child("grid")
+    let grid = ui.key("root").child("lib").child("gridw").child("grid")
     // All: one grid holds both, newest first.
     assert has(w, grid.child("all").child("all").child("g").child("it0")) && has(w, grid.child("all").child("all").child("g").child("it1"))
     assert redframe.home.card_id(s, 1) == grid.child("all").child("all").child("g").child("it1")
@@ -495,7 +495,7 @@ test "cards show friendly dates under day headings" {
     let sh = ui.FakeShell {}
     s.settings.library_kind = redframe.library.KIND_RECS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let recs = ui.key("root").child("lib").child("grid").child("recs")
+    let recs = ui.key("root").child("lib").child("gridw").child("grid").child("recs")
     assert has(w, recs.child("day0").child("h")) && has(w, recs.child("day1")) && has(w, recs.child("day3"))
     assert !has(w, recs.child("day2"))
     assert redframe.home.card_id(s, 0) == recs.child("day0").child("g").child("it0")
@@ -506,7 +506,7 @@ test "cards show friendly dates under day headings" {
     s.settings.library_kind = redframe.library.KIND_ALL
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert has(w, ui.key("root").child("lib").child("grid").child("all").child("day2").child("g").child("it2"))
+    assert has(w, ui.key("root").child("lib").child("gridw").child("grid").child("all").child("day2").child("g").child("it2"))
     s.settings.library_kind = redframe.library.KIND_RECS
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
@@ -540,7 +540,7 @@ test "search filters the library, and Esc clears it" {
     let w = ui.Scene.open<redframe.app.Msg>(4096u64, redframe.home.W, redframe.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let grid = ui.key("root").child("lib").child("grid")
+    let grid = ui.key("root").child("lib").child("gridw").child("grid")
     assert has(w, redframe.home.card_id(s, 0)) && has(w, redframe.home.card_id(s, 2))
     // Click into the field and type.
     let f = rect_of(w, redframe.home.search_id())
@@ -678,7 +678,7 @@ test "the Settings window fits its controls" {
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
-    let set = ui.key("root").child("set")
+    let set = ui.key("root").child("setw").child("set")
     let r = rect_of(w, set.child("general").child("login").child("sw"))
     assert r.x + r.w <= redframe.settings.W - 24.0 && r.x > redframe.settings.SIDE_W
     let ch = rect_of(w, set.child("files").child("dir").child("choose"))
@@ -692,7 +692,7 @@ test "the Settings sidebar opens each page, and every page fits without scrollin
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
-    let set = ui.key("root").child("set")
+    let set = ui.key("root").child("setw").child("set")
     let nav = ui.key("root").child("nav")
     // The last card of each page.
     let last = [set.child("updates"), set.child("capture"), set.child("after"), set.child("shot")]
@@ -755,7 +755,7 @@ test "settings rows are evenly spaced" {
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, redframe.settings.draw)
-    let keys = ui.key("root").child("set").child("shot")
+    let keys = ui.key("root").child("setw").child("set").child("shot")
     let a = rect_of(w, keys.child("k3"))
     let b = rect_of(w, keys.child("k4"))
     let c = rect_of(w, keys.child("k5"))
@@ -768,7 +768,7 @@ test "settings rows are evenly spaced" {
     s.settings_page = redframe.settings.PAGE_SHOTS
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, redframe.settings.draw)
-    let cur = rect_of(w, ui.key("root").child("set").child("capture").child("cursor"))
+    let cur = rect_of(w, ui.key("root").child("setw").child("set").child("capture").child("cursor"))
     assert cur.h < 40.0
 }
 
@@ -903,7 +903,7 @@ test "the source preview fits below the list, and the window list keeps room" {
         assert p.h == redframe.sources.box_h(s) && p.w == redframe.sources.PREVIEW_W
         assert p.y + p.h <= src.y + src.h + 0.5 && p.x >= src.x - 0.5
         if mode == 1 {
-            let list = rect_of(w, ui.key("root").child("side").child("src").child("wins"))
+            let list = rect_of(w, ui.key("root").child("side").child("src").child("winsw").child("wins"))
             assert list.h >= 3.0 * 38.0 && list.y + list.h <= p.y
         }
     }
@@ -926,7 +926,7 @@ test "the source preview fits below the list, and the window list keeps room" {
 
 test "a window row shows its app icon once bound, and the symbol until then" {
     let s = source_state(1)
-    let wins = ui.key("root").child("side").child("src").child("wins")
+    let wins = ui.key("root").child("side").child("src").child("winsw").child("wins")
     let w = ui.Scene.open<redframe.app.Msg>(1024u64, redframe.home.W, redframe.home.H)
     w.prefer(.Full)
     let sh = ui.FakeShell {}
@@ -943,7 +943,7 @@ test "a window row shows its app icon once bound, and the symbol until then" {
     assert has(w, wins.child("w11").child("i"))
 }
 
-priv fn look_body() -> ui.Id { ui.key("root").child("main").child("mid").child("inspector").child("body") }
+priv fn look_body() -> ui.Id { ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body") }
 
 test "the background grid is two full rows of seven inside the inspector" {
     let s = redframe.app.State {}
@@ -1070,7 +1070,7 @@ test "a selected mark shows its outline and handles over the preview" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !has(w, pv.child("sel")) && has(w, pv.child("k1")) && !has(w, pv.child("k2"))
     // The Markup section shows Delete for the selection.
-    let mk = ui.key("root").child("main").child("mid").child("inspector").child("body").child("mk")
+    let mk = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body").child("mk")
     assert has(w, mk.child("selrow").child("del"))
 }
 
@@ -1205,7 +1205,7 @@ test "a recording with a camera has a Camera tab and a Camera track; the corner 
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let mid = ui.key("root").child("main").child("mid")
     assert has(w, mid.child("inspector").child("tabs").child("t5"))
-    let body = mid.child("inspector").child("body")
+    let body = mid.child("inspector").child("bodyw").child("body")
     assert has(w, body.child("cam").child("pos").child("corner"))
     assert has(w, ui.key("root").child("main").child("bottom").child("timeline").child("area").child("tracks").child("face"))
     // The corner cells: top left picks corner 0.
@@ -1314,7 +1314,7 @@ test "export: upscaled sizes get a heading badge and tooltips, not a loose note"
     let sh = ui.FakeShell {}
     let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 1400.0)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
-    let res = ui.key("root").child("main").child("mid").child("inspector").child("body").child("res")
+    let res = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body").child("res")
     // 1080p fits: the note, no badge, and tips only on 1440p and 4K.
     assert w.slab.shown.find(res.child("h").child("n")) is .Some(_)
     assert w.slab.shown.find(res.child("h").child("b")) is .None
@@ -1520,4 +1520,35 @@ test "? opens the shortcut sheet; a click on it keeps it, a click outside or Esc
         w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw_editor, editor_on)
         assert !s.keys_open
     }
+}
+
+test "scroll areas fade at the edges where more content hides" {
+    let s = redframe.app.State {}
+    // A short window: General does not fit.
+    let w = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, 400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    assert redframe.app.update_fades(mut s, w, [redframe.app.FADE_SET])
+    assert !s.fade_top(redframe.app.FADE_SET) && s.fade_bottom(redframe.app.FADE_SET)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    let set = ui.key("root").child("setw")
+    assert has(w, set.child("fbot").child("f")) && !has(w, set.child("ftop").child("f"))
+    // Scrolled a little: both edges.
+    let r = rect_of(w, set.child("set"))
+    w.input_with(mut s, ui.Input.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 60.0, dx: 0.0, precise: true }, draw_settings, set_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    let _ = redframe.app.update_fades(mut s, w, [redframe.app.FADE_SET])
+    assert s.fade_top(redframe.app.FADE_SET) && s.fade_bottom(redframe.app.FADE_SET)
+    // At the end: only the top.
+    w.input_with(mut s, ui.Input.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 2000.0, dx: 0.0, precise: true }, draw_settings, set_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    let _ = redframe.app.update_fades(mut s, w, [redframe.app.FADE_SET])
+    assert s.fade_top(redframe.app.FADE_SET) && !s.fade_bottom(redframe.app.FADE_SET)
+    // A window tall enough for the page: no fades.
+    let s2 = redframe.app.State {}
+    let w2 = ui.Scene.open<redframe.app.Msg>(2048u64, redframe.settings.W, redframe.settings.H)
+    let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_settings)
+    let _ = redframe.app.update_fades(mut s2, w2, [redframe.app.FADE_SET])
+    assert s2.fades == 0
 }

@@ -176,15 +176,19 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
         let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
         v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
-        v.scroll("set", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets { left: 28.0, top: 40.0, right: 28.0, bottom: 24.0 } }) { mut v =>
-            text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-            v.spacer("ts", .Fixed(1.0), .Fixed(2.0))
-            match page {
-                1 => shots_page(s, mut v)
-                2 => recording_page(s, mut v)
-                3 => shortcuts_page(s, mut v)
-                _ => general_page(s, mut v)
+        v.stack("setw", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("set", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets { left: 28.0, top: 40.0, right: 28.0, bottom: 12.0 } }) { mut v =>
+                text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                v.spacer("ts", .Fixed(1.0), .Fixed(2.0))
+                match page {
+                    1 => shots_page(s, mut v)
+                    2 => recording_page(s, mut v)
+                    3 => shortcuts_page(s, mut v)
+                    _ => general_page(s, mut v)
+                }
+                v.spacer("end", .Fill, .Fixed(0.0))
             }
+            redframe.widgets.scroll_fades(mut v, s.fade_top(redframe.app.FADE_SET), s.fade_bottom(redframe.app.FADE_SET), redframe.theme.BG, 0.0, 0.0, 0.0)
         }
     }
 }

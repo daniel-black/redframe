@@ -137,9 +137,8 @@ update. Keep a backup of it (Keychain Access > File > Export Items).
 ## Use
 
 1. Pick **Display**, **Window** or **Area**, set the audio and the countdown, and press
-   **Start Recording**.
-2. Press **Stop** in the floating controls to stop (for a window picked with ⌥⇧2, press ⌥⇧2
-   again). The editor opens. The floating controls can pause and resume; discarding takes a
+   **Record**. For an area, drag over the part of the screen you want.
+2. Press **Stop** in the floating controls to stop (or press the recording shortcut again). The editor opens. The floating controls can pause and resume; discarding takes a
    second click.
 3. In the editor:
    - **Timeline:** drag the white handles to trim. Drag on the clip to cut a stretch. Drag on the

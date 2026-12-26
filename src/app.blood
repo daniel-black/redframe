@@ -131,6 +131,8 @@ pub enum Msg {
     // Settings
     OpenSettings
     SettingsClosed
+    /// A page in the Settings sidebar (reel.settings.PAGE_*).
+    SettingsPage { i: u64 }
     SetLogin { on: bool }
     SetShowPanel { on: bool }
     SetAutoCopy { on: bool }
@@ -427,6 +429,8 @@ pub struct State {
     /// App settings, and whether their window is open.
     pub settings: reel.settings.Settings = reel.settings.Settings {}
     pub settings_open: bool = false
+    /// The Settings page shown (reel.settings.PAGE_*).
+    pub settings_page: u64 = 0
     /// Launch at login: 0 off, 1 on, 2 waiting for approval.
     pub login: u64 = 0
     /// A problem to show in the Settings window.
@@ -2586,7 +2590,7 @@ pub fn init(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 
 /// Development and scripting flags: `--record SECONDS` records the main display without a
 /// countdown, `--open DIR` opens a recording, `--export` exports it right away, `--tab N` shows
-/// inspector tab N.
+/// inspector tab N, `--settings N` opens Settings on page N.
 pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Native } {
     let i: u64 = 0
     while i < args.len() {
@@ -2619,6 +2623,11 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
             }
         } else if a == "--mic" {
             s.mic = true
+        } else if a == "--settings" && i + 1 < args.len() {
+            // Opens Settings on a page (for scripted checks).
+            open_settings(mut s)
+            s.settings_page = std.num.min<u64>(std.text.parse_u64(args[i + 1]) ?? 0, reel.settings.PAGE_SHORTCUTS)
+            i += 1
         } else if a == "--tab" && i + 1 < args.len() {
             // Opens an inspector tab (for scripted checks).
             s.tab = std.num.min<u64>(std.text.parse_u64(args[i + 1]) ?? 0, TAB_CAPTIONS)
@@ -3000,6 +3009,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .OpenSettings => open_settings(mut s)
         .SettingsClosed => s.settings_open = false
+        .SettingsPage { i } => if i <= reel.settings.PAGE_SHORTCUTS { s.settings_page = i }
         .SetLogin { on } => {
             s.settings_note = ""
             s.login = reel.native.Native.login_item(if on { 1 } else { 0 })

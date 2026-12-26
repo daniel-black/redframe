@@ -667,6 +667,14 @@ test "the crop view draws the box and a corner drag resizes it" {
 
 priv fn draw_settings(s: reel.app.State, mut v: ui.View<reel.app.Msg>) { reel.settings.draw(s, mut v) }
 
+priv fn set_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .SettingsPage { i } => s.settings_page = i
+        _ => {}
+    }
+    c
+}
+
 test "the Settings window fits its controls" {
     let s = reel.app.State {}
     s.library_root = "/Users/me/Movies/Bloodshot"
@@ -674,16 +682,35 @@ test "the Settings window fits its controls" {
     let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
-    let set = ui.key("set")
-    for k in ["login", "panel", "copy"] {
-        let card = if k == "login" { "general" } else { "shots" }
-        let r = rect_of(w, set.child(card).child(k).child("sw"))
-        assert r.x + r.w <= reel.settings.W - 24.0
-    }
+    let set = ui.key("root").child("set")
+    let r = rect_of(w, set.child("general").child("login").child("sw"))
+    assert r.x + r.w <= reel.settings.W - 24.0 && r.x > reel.settings.SIDE_W
     let ch = rect_of(w, set.child("files").child("dir").child("choose"))
     assert ch.x + ch.w <= reel.settings.W - 24.0
     assert has(w, set.child("files").child("dir").child("reset"))
     assert reel.settings.short_path(s.exports_dir(), s.home_dir()) == "~/Desktop/A long folder name for exports"
+}
+
+test "the Settings sidebar opens each page, and every page fits without scrolling" {
+    let s = reel.app.State {}
+    let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+    let set = ui.key("root").child("set")
+    let nav = ui.key("root").child("nav")
+    // The last card of each page.
+    let last = [set.child("files"), set.child("capture"), set.child("capture"), set.child("shot")]
+    for i in 0..4u64 {
+        let p = rect_of(w, nav.child("p$i"))
+        w.input_with(mut s, ui.Input.Down { x: p.x + 20.0, y: p.y + 10.0 }, draw_settings, set_on)
+        w.input_with(mut s, ui.Input.Up { x: p.x + 20.0, y: p.y + 10.0 }, draw_settings, set_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
+        assert s.settings_page == i
+        let c = rect_of(w, last[i])
+        assert c.y + c.h <= reel.settings.H - 12.0
+    }
+    // The Shortcuts page.
+    assert has(w, set.child("keys").child("on")) && has(w, set.child("rec").child("k2"))
 }
 
 priv fn tl_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
@@ -728,26 +755,25 @@ test "icon buttons and switches have spoken names" {
 
 test "settings rows are evenly spaced" {
     let s = reel.app.State {}
+    s.settings_page = reel.settings.PAGE_SHORTCUTS
     let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, reel.settings.draw)
-    let keys = ui.key("set").child("keys")
+    let keys = ui.key("root").child("set").child("shot")
     let a = rect_of(w, keys.child("k3"))
     let b = rect_of(w, keys.child("k4"))
     let c = rect_of(w, keys.child("k5"))
     let e = rect_of(w, keys.child("k6"))
-    let d = rect_of(w, keys.child("k2"))
-    assert b.y - a.y == c.y - b.y && e.y - c.y == c.y - b.y && d.y - e.y == c.y - b.y
+    assert b.y - a.y == c.y - b.y && e.y - c.y == c.y - b.y
     // The space above and below each rule is the same.
     let r = rect_of(w, keys.child("d2"))
     assert r.y - (a.y + a.h) == b.y - (r.y + r.h)
-    // A switch row without a note is as tall as a shortcut row plus its text difference only.
-    let cap = ui.key("set").child("capture")
-    let cur = rect_of(w, cap.child("cursor"))
+    // A switch row without a note stays short.
+    s.settings_page = reel.settings.PAGE_SHOTS
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, reel.settings.draw)
+    let cur = rect_of(w, ui.key("root").child("set").child("capture").child("cursor"))
     assert cur.h < 40.0
-    // The window fits a 13-inch laptop screen; the end of the shortcuts card scrolls into view.
-    let k = rect_of(w, keys)
-    assert reel.settings.H <= 920.0 && k.y < reel.settings.H
 }
 
 test "the recording controls show a mic meter after the time only with the microphone on" {

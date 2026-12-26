@@ -24,7 +24,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     }
     if s.settings_open {
         sh.window_with(.Settings, "Bloodshot Settings", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.app.Size { w: reel.settings.W, h: reel.settings.H }, min: .Some(ui.app.Size { w: reel.settings.W, h: 360.0 }) }
+            kind: .Standard { initial_size: ui.app.Size { w: reel.settings.W, h: reel.settings.H }, min: .Some(ui.app.Size { w: 620.0, h: 400.0 }) }
         })
         sh.on_close(.SettingsClosed)
     }

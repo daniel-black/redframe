@@ -59,9 +59,10 @@ thin Objective-C layer for the macOS media APIs.
 - Zoom the editor preview: ⌘+ and ⌘− (screenshots), ⌘-scroll at the pointer, or the control in
   the corner. Scroll to pan; ⌘0 or "Fit" shows it all.
 - Home shows app icons and a live preview of the chosen display or window, and keeps the list
-  current by itself. The library has search, day groups and friendly dates. The View button next to the search
-  shows items as cards or a list, sets the card size (also ⌘+, ⌘−, ⌘0) and the order; double-click
-  a title (or use the pencil button) to rename an item.
+  current by itself. The library has search, All / Recordings / Screenshots tabs, day groups and
+  friendly dates. Rest the pointer on a recording's card for a second to play it, muted. The View
+  button next to the search shows items as cards or a list, sets the card size (also ⌘+, ⌘−, ⌘0)
+  and the order; double-click a card's title (or use the pencil button) to rename an item.
 - Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
   closes it.
 - Bloodshot lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no

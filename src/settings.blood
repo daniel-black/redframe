@@ -32,6 +32,8 @@ pub struct Settings {
     pub face_shape: u64 = 0
     /// Log keyboard shortcuts while recording, to show them over the video.
     pub record_keys: bool = false
+    /// What the library shows: reel.library.KIND_ALL, KIND_RECS or KIND_SHOTS.
+    pub library_kind: u64 = 0
     /// Play the camera sound when a screenshot is taken.
     pub shot_sound: bool = true
 }

@@ -157,9 +157,21 @@ pub fn matches(it: reel.store.Item, query: str) -> bool {
 /// The indexes of the items of one kind that match `query`, in `sort` order. `items` comes
 /// newest first.
 pub fn order(items: [reel.store.Item], still: bool, query: str, sort: u64) -> Vec<u64> {
+    order_kind(items, if still { KIND_SHOTS } else { KIND_RECS }, query, sort)
+}
+
+/// What the library shows: everything, recordings or screenshots.
+pub const KIND_ALL: u64 = 0
+pub const KIND_RECS: u64 = 1
+pub const KIND_SHOTS: u64 = 2
+pub const KIND_LABELS: [str; 3] = ["All", "Recordings", "Screenshots"]
+
+/// The indexes of the items of `kind` (`KIND_*`) that match `query`, in `sort` order.
+pub fn order_kind(items: [reel.store.Item], kind: u64, query: str, sort: u64) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..items.len() {
-        if items[i].still == still && matches(items[i], query) { out.push(i) }
+        let fits = kind == KIND_ALL || items[i].still == (kind == KIND_SHOTS)
+        if fits && matches(items[i], query) { out.push(i) }
     }
     if sort == SORT_OLDEST {
         let rev: Vec<u64> = []

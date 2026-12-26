@@ -73,6 +73,8 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     if s.shot_dir.len() > 0 { sh.every("shot", std.time.millis(500), .ShotTick) }
     if s.trash_until > 0.0 || s.copied_until > 0.0 { sh.every("toast", std.time.millis(250), .ToastTick) }
     if s.quit_at > 0.0 { sh.every("quit", std.time.millis(500), .QuitTick) }
+    // A recording's card the pointer rests on: wait, then play its preview at about 30 fps.
+    if s.hovering() { sh.every("hover", std.time.millis(33), .HoverTick) }
     // Home's microphone meter, while the monitor runs.
     if s.mic_monitor == reel.audio.MON_ON { sh.every("meter", std.time.millis(reel.audio.METER_MS), .MeterTick) }
     // Home's source list keeps itself fresh, and its preview updates about once a second.
@@ -309,6 +311,8 @@ pub fn main() -> u8 {
                 let key = "${w}x$h"
                 for i in 0..s.thumb_slot.len() {
                     if s.thumb_slot[i] == 0u32 || s.thumb_key[i] == key { continue }
+                    // The card playing its preview shows the preview instead.
+                    if s.hover_live && i == s.hover_item { continue }
                     let path = s.library[i].thumb.clone()
                     if path.len() == 0 { continue }
                     let pb = reel.native.Native.thumb(reel.app.bytes(path), w, h)
@@ -320,6 +324,21 @@ pub fn main() -> u8 {
                         s.thumbs[i] = true
                         s.thumb_key[i] = key.clone()
                         changed = true
+                    }
+                }
+                // The hover preview: its newest frame goes into the card's own thumbnail slot.
+                let hi = s.hover_item
+                if s.hover_live && hi < s.thumb_slot.len() && s.thumb_slot[hi] != 0u32 {
+                    let pb = reel.native.Native.hover_frame()
+                    if pb != 0 {
+                        let slot = ui.ExternalSlot.new(s.thumb_slot[hi]) ?? ui.ExternalSlot { raw: reel.home.THUMB_SLOT }
+                        let ok = false
+                        let _ = r.with_window(.Home, { mut w => ok = w.bind_external(slot, .PixelBuffer, pb, true) })
+                        if ok {
+                            s.thumbs[hi] = true
+                            s.thumb_key[hi] = "hover"
+                            changed = true
+                        }
                     }
                 }
                 if changed { r.invalidate(.Home) }

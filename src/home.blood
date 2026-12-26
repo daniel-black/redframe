@@ -472,8 +472,7 @@ priv fn group_of(s: reel.app.State, i: u64) -> u64 {
 
 /// A library card's node.
 pub fn card_id(s: reel.app.State, i: u64) -> ui.Id {
-    let still = if s.library.get_view(i) is .Some(it) { it.still } else { false }
-    let section = if still { "shots" } else { "recs" }
+    let section = section_key(s)
     ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child(if s.settings.library_list { "l" } else { "g" }).child("it$i")
 }
 
@@ -550,6 +549,24 @@ priv fn thumb(s: reel.app.State, mut v: ui.View<reel.app.Msg>, i: u64, tw: f32, 
                 let k = std.f32.min(tw, th * 1.6) / 184.0
                 v.system_symbol("i", if it.still { "photo" } else { "film" }, reel.widgets.symbol_box(30.0 * k + 6.0), 22.0 * k + 4.0, 1, .StyleInk)
             }
+        }
+        // A recording's card plays it, muted, once the pointer rests on the thumbnail. A clear
+        // layer over the picture (under the length and the buttons) feels the pointer.
+        if pill && !it.still {
+            let cur = s.hover_item
+            v.rect("hov", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+            // It sits above the card's own click target, so it opens the item itself: on a
+            // release over it, as a button does.
+            v.on_input { move e => match e.kind {
+                .Move => if cur == i { .Pass } else { .Send(.HoverThumb { i }) }
+                .Leave => if cur == i { .Send(.HoverThumb { i: reel.app.NO_HOVER }) } else { .Pass }
+                .Down { button: .Left, .. } => .Take
+                .Up { button: .Left } => {
+                    // The event's point is local to the layer.
+                    if e.x >= 0.0 && e.x <= e.rect.w && e.y >= 0.0 && e.y <= e.rect.h { .Send(.OpenItem { i }) } else { .Take }
+                }
+                _ => .Pass
+            } }
         }
         if pill && !it.still {
             v.col("dur", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(6.0) }) { mut v =>
@@ -648,23 +665,24 @@ pub fn library_columns(home_w: f32, thumb_w: f32) -> u64 {
     if n < 1.0 { 1 } else { n.to_u64() }
 }
 
-/// The items of one kind that match the search, in the chosen order.
-priv fn shown_items(s: reel.app.State, still: bool) -> Vec<u64> {
-    reel.library.order(s.library, still, s.search, s.settings.library_sort)
+/// The items of the chosen kind that match the search, in the chosen order.
+priv fn shown_items(s: reel.app.State) -> Vec<u64> {
+    reel.library.order_kind(s.library, s.settings.library_kind, s.search, s.settings.library_sort)
 }
 
-/// One library section: a heading with a count, then the cards in a grid for each day group
-/// (with a small subheading), or in one grid when sorted by name.
-priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, title: str, one: str, many: str, still: bool) {
-    let items = shown_items(s, still)
+/// The library's one section, named for the chosen kind.
+priv fn section_key(s: reel.app.State) -> str {
+    let k = s.settings.library_kind
+    if k == reel.library.KIND_RECS { "recs" } else if k == reel.library.KIND_SHOTS { "shots" } else { "all" }
+}
+
+/// The library: the cards of the chosen kind in a grid for each day group (with a small
+/// subheading), or in one grid when sorted by name.
+priv fn library_section(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
+    let items = shown_items(s)
     let n = items.len()
     if n == 0 { return }
-    v.col(key, ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-        v.row("hd", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            text(mut v, "t", title, 17.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
-            v.spacer("sp", .Fill, .Fixed(1.0))
-            text(mut v, "n", if n == 1 { "1 $one" } else { "$n $many" }, 12.0, ui.FACE_REGULAR, reel.theme.TEXT3)
-        }
+    v.col(section_key(s), ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
         let (tw, _) = thumb_size(s)
         let (bw, _) = base_thumb_size(s)
         let cols: Vec<ui.GridTrack> = []
@@ -719,6 +737,9 @@ priv fn search_bar(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.icon_button(mut v, "clear", "xmark.circle.fill", 20.0, false, false, .SearchClear)
             }
         }
+        let kinds: Vec<str> = []
+        for k in reel.library.KIND_LABELS { kinds.push(k.clone()) }
+        reel.widgets.segments(mut v, "kind", kinds, s.settings.library_kind, 270.0, { i => .LibraryKind { i } })
         // One quiet button holds the view options: cards or list, the size, and the order.
         let st = v.style(ui.Style {
             radius: 7.0, border_w: 1.0
@@ -739,7 +760,17 @@ priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         if s.library.len() > 0 { search_bar(s, mut v) }
         banner(s, mut v)
         trash_toast(s, mut v)
-        if s.library.len() > 0 && shown_items(s, false).len() == 0 && shown_items(s, true).len() == 0 {
+        if s.library.len() > 0 && shown_items(s).len() == 0 && s.search.trim().len() == 0 {
+            // A kind with nothing in it yet.
+            let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
+            let shots = s.settings.library_kind == reel.library.KIND_SHOTS
+            v.col("nokind", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
+                v.system_symbol("i", if shots { "camera.viewfinder" } else { "film" }, 40.0, 28.0, 1, .StyleInk)
+                text(mut v, "a", if shots { "No screenshots yet" } else { "No recordings yet" }, 15.0, ui.FACE_SEMIBOLD, reel.theme.TEXT2)
+            }
+            return
+        }
+        if s.library.len() > 0 && shown_items(s).len() == 0 {
             let ink = v.style(ui.Style { color: .Some(reel.theme.c(reel.theme.TEXT3)) })
             v.col("nomatch", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
                 v.system_symbol("i", "magnifyingglass", 40.0, 28.0, 1, .StyleInk)
@@ -758,8 +789,7 @@ priv fn library(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             return
         }
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 28.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
-            library_section(s, mut v, "recs", "Recordings", "recording", "recordings", false)
-            library_section(s, mut v, "shots", "Screenshots", "screenshot", "screenshots", true)
+            library_section(s, mut v)
         }
     }
 }

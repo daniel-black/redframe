@@ -411,7 +411,7 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     assert rect_of(w, acts.child("record").child("t").child("l")).y == rect_of(w, acts.child("shot").child("t").child("l")).y
 }
 
-test "the library fits its columns and splits recordings from screenshots" {
+test "the library fits its columns; All mixes both kinds, and the tabs split them" {
     assert reel.home.library_columns(reel.home.W, reel.home.THUMB_W) == 3
     assert reel.home.library_columns(860.0, reel.home.THUMB_W) == 2
     let s = reel.app.State {}
@@ -421,10 +421,24 @@ test "the library fits its columns and splits recordings from screenshots" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let grid = ui.key("root").child("lib").child("grid")
-    assert has(w, grid.child("recs").child("all").child("g").child("it0"))
-    assert has(w, grid.child("shots").child("all").child("g").child("it1"))
-    assert !has(w, grid.child("recs").child("all").child("g").child("it1"))
+    // All: one grid holds both, newest first.
+    assert has(w, grid.child("all").child("all").child("g").child("it0")) && has(w, grid.child("all").child("all").child("g").child("it1"))
+    assert reel.home.card_id(s, 1) == grid.child("all").child("all").child("g").child("it1")
+    // The tabs sit in the bar, between the search and the View button.
+    let bar = ui.key("root").child("lib").child("bar")
+    let kind = rect_of(w, bar.child("kind"))
+    assert kind.x > rect_of(w, bar.child("search")).x && kind.x + kind.w < rect_of(w, bar.child("view")).x
+    s.settings.library_kind = reel.library.KIND_SHOTS
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, grid.child("shots").child("all").child("g").child("it1")) && !has(w, grid.child("shots").child("all").child("g").child("it0"))
     assert reel.home.card_id(s, 1) == grid.child("shots").child("all").child("g").child("it1")
+    // A kind with nothing in it says so.
+    s.library = [reel.store.Item { dir: "/b", name: "b", still: true }]
+    s.settings.library_kind = reel.library.KIND_RECS
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, ui.key("root").child("lib").child("nokind")) && !has(w, grid)
 }
 
 /// A library across a few days, seen on Thursday 2026-12-24.
@@ -485,6 +499,7 @@ test "cards show friendly dates under day headings" {
     let s = dated_library()
     let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
     let sh = ui.FakeShell {}
+    s.settings.library_kind = reel.library.KIND_RECS
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let recs = ui.key("root").child("lib").child("grid").child("recs")
     assert has(w, recs.child("day0").child("h")) && has(w, recs.child("day1")) && has(w, recs.child("day3"))
@@ -493,8 +508,14 @@ test "cards show friendly dates under day headings" {
     assert spoken(w, recs.child("day0").child("h")).contains("Today")
     assert spoken(w, reel.home.card_id(s, 0).child("meta").child("txt").child("b")).contains("Today, 8:39 AM")
     assert spoken(w, reel.home.card_id(s, 3).child("meta").child("txt").child("b")).contains("Dec 1, 4:05 PM")
-    // The screenshot from Tuesday is earlier this week.
-    assert has(w, ui.key("root").child("lib").child("grid").child("shots").child("day2").child("g").child("it2"))
+    // In All, the screenshot from Tuesday is earlier this week, among the recordings.
+    s.settings.library_kind = reel.library.KIND_ALL
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert has(w, ui.key("root").child("lib").child("grid").child("all").child("day2").child("g").child("it2"))
+    s.settings.library_kind = reel.library.KIND_RECS
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // The custom title shows instead of the source name.
     assert spoken(w, reel.home.card_id(s, 1).child("meta").child("txt").child("a")).contains("Launch demo")
     // Sorted by name: one grid, no headings.
@@ -520,13 +541,13 @@ priv fn search_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds
     c
 }
 
-test "search filters both sections, counts follow, and Esc clears it" {
+test "search filters the library, and Esc clears it" {
     let s = dated_library()
     let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let grid = ui.key("root").child("lib").child("grid")
-    assert spoken(w, grid.child("recs").child("hd").child("n")).contains("3 recordings")
+    assert has(w, reel.home.card_id(s, 0)) && has(w, reel.home.card_id(s, 2))
     // Click into the field and type.
     let f = rect_of(w, reel.home.search_id())
     w.input_with(mut s, ui.Input.Down { x: f.x + 10.0, y: f.y + f.h * 0.5 }, draw, search_on)
@@ -539,9 +560,7 @@ test "search filters both sections, counts follow, and Esc clears it" {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     // A space typed in the field does not press anything.
     assert s.search == "LAUN " && s.notice == ""
-    assert spoken(w, grid.child("recs").child("hd").child("n")).contains("1 recording")
-    assert !has(w, grid.child("shots"))
-    assert has(w, reel.home.card_id(s, 1))
+    assert has(w, reel.home.card_id(s, 1)) && !has(w, reel.home.card_id(s, 0)) && !has(w, reel.home.card_id(s, 2))
     // Nothing matches.
     s.search = "zzz"
     w.invalidate()
@@ -550,12 +569,12 @@ test "search filters both sections, counts follow, and Esc clears it" {
     // Esc in the field clears it.
     w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw, search_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.search == "" && has(w, grid.child("shots"))
+    assert s.search == "" && has(w, reel.home.card_id(s, 2))
     // The source name matches too.
     s.search = "notes"
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert has(w, grid.child("shots")) && !has(w, grid.child("recs"))
+    assert has(w, reel.home.card_id(s, 2)) && !has(w, reel.home.card_id(s, 0))
 }
 
 test "the View button and a double-click on a title" {
@@ -566,7 +585,7 @@ test "the View button and a double-click on a title" {
     // Search and one View button share the bar; the search gets nearly all of it.
     let bar = ui.key("root").child("lib").child("bar")
     let view = rect_of(w, bar.child("view"))
-    assert view.w < 60.0 && rect_of(w, bar.child("search")).w > 550.0 && !has(w, bar.child("sort"))
+    assert view.w < 60.0 && rect_of(w, bar.child("search")).w > 280.0 && !has(w, bar.child("sort"))
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     let t = rect_of(w, reel.home.card_id(s, 0).child("meta").child("txt").child("a"))
@@ -1384,4 +1403,35 @@ test "switching inspector tabs starts the new tab at the top" {
     assert w.scroll_of(body) == 0.0
     // Staying on the tab leaves the scroll alone.
     assert !reel.app.tab_scroll(mut s, mut w)
+}
+
+priv fn hover_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<reel.app.Msg>) -> ui.Cmds<reel.app.Msg> {
+    match msg {
+        .HoverThumb { i } => s.hover_item = i
+        .OpenItem { i } => s.notice = "open $i"
+        _ => {}
+    }
+    c
+}
+
+test "the pointer on a recording's thumbnail tells the app, and a click still opens it" {
+    let s = dated_library()
+    s.settings.library_kind = reel.library.KIND_RECS
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let th = rect_of(w, reel.home.card_id(s, 1).child("th"))
+    let x = th.x + 20.0
+    let y = th.y + th.h - 20.0
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, hover_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.hover_item == 1
+    w.input_with(mut s, ui.Input.Down { x, y }, draw, hover_on)
+    w.input_with(mut s, ui.Input.Up { x, y }, draw, hover_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.notice == "open 1"
+    // Off the card: no card is hovered.
+    w.input_with(mut s, ui.Input.Move { x: th.x + th.w + 6.0, y: th.y - 30.0 }, draw, hover_on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.hover_item == reel.app.NO_HOVER
 }

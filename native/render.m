@@ -2356,6 +2356,78 @@ uint64_t reel_preview_render(double t, const double *spec, size_t n) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Hover preview: a library card plays its recording, muted, while the pointer rests on it
+// ---------------------------------------------------------------------------------------------
+
+static AVPlayer *g_hover_player;
+static AVPlayerItemVideoOutput *g_hover_out;
+static id g_hover_end;
+static uint64_t g_hover_w, g_hover_h;
+// The last frames handed to the UI. They stay alive until replaced, after the preview stops too:
+// the card may still show one for a moment.
+static CVPixelBufferRef g_hover_pb[3];
+static int g_hover_next;
+
+void reel_hover_close(void) {
+    if (g_hover_end) [[NSNotificationCenter defaultCenter] removeObserver:g_hover_end];
+    g_hover_end = nil;
+    [g_hover_player pause];
+    g_hover_player = nil;
+    g_hover_out = nil;
+}
+
+// Starts playing `path` muted and looping, for frames `w` x `h` pixels (filled and cropped like
+// the card's thumbnail). Returns 1 when it opened.
+uint64_t reel_hover_open(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
+    @autoreleasepool {
+    reel_hover_close();
+    NSString *path = reel_str(p, n);
+    if (!path.length || w < 2 || h < 2 || ![[NSFileManager defaultManager] fileExistsAtPath:path]) return 0;
+    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+    AVPlayerItemVideoOutput *out = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:bgra_attrs()];
+    [item addOutput:out];
+    AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+    player.muted = YES;
+    player.actionAtItemEnd = AVPlayerActionAtItemEndNone;
+    __weak AVPlayer *weak = player;
+    g_hover_end = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+        object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+        [weak seekToTime:kCMTimeZero];
+        [weak play];
+    }];
+    g_hover_player = player;
+    g_hover_out = out;
+    g_hover_w = w;
+    g_hover_h = h;
+    [player play];
+    return 1;
+    }
+}
+
+// The newest preview frame, or 0 when there is no new one.
+uint64_t reel_hover_frame(void) {
+    @autoreleasepool {
+    if (!g_hover_out) return 0;
+    CMTime t = [g_hover_out itemTimeForHostTime:CACurrentMediaTime()];
+    if (![g_hover_out hasNewPixelBufferForItemTime:t]) return 0;
+    CVPixelBufferRef src = [g_hover_out copyPixelBufferForItemTime:t itemTimeForDisplay:NULL];
+    if (!src) return 0;
+    CIImage *img = aspect_fill([CIImage imageWithCVPixelBuffer:src], g_hover_w, g_hover_h);
+    CVPixelBufferRef dst = NULL;
+    if (CVPixelBufferCreate(NULL, g_hover_w, g_hover_h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)bgra_attrs(), &dst) != kCVReturnSuccess || !dst) {
+        CVPixelBufferRelease(src);
+        return 0;
+    }
+    [ctx() render:img toCVPixelBuffer:dst bounds:CGRectMake(0, 0, g_hover_w, g_hover_h) colorSpace:srgb()];
+    CVPixelBufferRelease(src);
+    if (g_hover_pb[g_hover_next]) CVPixelBufferRelease(g_hover_pb[g_hover_next]);
+    g_hover_pb[g_hover_next] = dst;
+    g_hover_next = (g_hover_next + 1) % 3;
+    return (uint64_t)(uintptr_t)dst;
+    }
+}
+
 // The main colors of a picture (a still, a wallpaper or one movie frame at `t`), for
 // backgrounds that match it: k-means over a small copy. Writes up to `n / 2` pairs (0xRRGGBB,
 // share of the picture from 0 to 1) to `out`, biggest share first, and returns how many.

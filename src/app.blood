@@ -137,6 +137,12 @@ pub enum Msg {
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
     SetShotSound { on: bool }
+    /// The library shows everything, recordings or screenshots (`reel.library.KIND_*`).
+    LibraryKind { i: u64 }
+    /// The pointer moved onto a library card's thumbnail (`NO_HOVER`: off it).
+    HoverThumb { i: u64 }
+    /// While the pointer rests on a recording's card: start its preview after a moment.
+    HoverTick
     SetRecordKeys { on: bool }
     /// The editor's keyboard shortcuts.
     KeysShow { on: bool }
@@ -507,6 +513,11 @@ pub struct State {
     pub pic_colors: Vec<reel.palette.Swatch> = []
     /// The inspector shows the extra background presets.
     pub bg_more: bool = false
+    /// The library card the pointer rests on (`NO_HOVER` for none), since when, and whether its
+    /// recording plays in the card.
+    pub hover_item: u64 = 18446744073709551615
+    pub hover_at: f64 = 0.0
+    pub hover_live: bool = false
     /// The inspector tab the main loop last reset the scroll for.
     pub tab_scrolled: u64 = 0
     pub style_key: str = ""
@@ -1237,8 +1248,34 @@ pub fn State.track_width(s: State) -> f32 {
 // Sources and the library
 // ---------------------------------------------------------------------------------------------
 
+/// No card is hovered.
+pub const NO_HOVER: u64 = 18446744073709551615
+/// How long the pointer rests on a recording's card before it plays.
+pub const HOVER_DELAY: f64 = 1.0
+
+/// The pointer is on card `i` now (`NO_HOVER`: on none). A preview that was playing stops, and
+/// its card gets its thumbnail back.
+pub fn hover_to(mut s: State, i: u64) needs { reel.native.Native } {
+    if i == s.hover_item { return }
+    if s.hover_live {
+        reel.native.Native.hover_close()
+        let old = s.hover_item
+        if old < s.thumb_key.len() { s.thumb_key[old] = "" }
+    }
+    s.hover_live = false
+    s.hover_item = i
+    s.hover_at = now()
+}
+
+/// Whether the hover preview needs its timer: a recording's card is hovered.
+pub fn State.hovering(s: State) -> bool {
+    s.hover_item < s.library.len() && !s.library[s.hover_item].still && !s.home_hidden
+}
+
 pub fn State.refresh_library(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if s.library_root.len() == 0 { s.library_root = reel.native.library_dir() }
+    // Indexes change with the library.
+    hover_to(mut s, NO_HOVER)
     s.library = reel.store.library(s.library_root)
     reel.home.reset_thumbs(mut s)
     // The item being renamed is gone (trashed, or moved in Finder).
@@ -2931,6 +2968,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .HomeClosed => {
             // Bloodshot keeps running in the menu bar, so the screenshot shortcuts still work.
             s.home_hidden = true
+            hover_to(mut s, NO_HOVER)
         }
         .OpenSettings => open_settings(mut s)
         .SettingsClosed => s.settings_open = false
@@ -2956,6 +2994,23 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             save_settings(mut s)
         }
         .SetShotSound { on } => { s.settings.shot_sound = on; save_settings(mut s) }
+        .HoverThumb { i } => hover_to(mut s, i)
+        .HoverTick => {
+            let i = s.hover_item
+            let ok = i < s.library.len() && !s.library[i].still && !s.home_hidden
+            if !ok { hover_to(mut s, NO_HOVER); return }
+            if !s.hover_live && now() - s.hover_at >= HOVER_DELAY {
+                let (tw, th) = reel.home.thumb_size(s)
+                let path = std.path.join(s.library[i].dir, "screen.mov")
+                s.hover_live = reel.native.Native.hover_open(bytes(path), std.f32.round(tw * 2.0).to_u64(), std.f32.round(th * 2.0).to_u64()) == 1
+                // Nothing to play: stop asking.
+                if !s.hover_live { s.hover_at = 1.0e18 }
+            }
+        }
+        .LibraryKind { i } => {
+            s.settings.library_kind = std.num.min<u64>(i, reel.library.KIND_SHOTS)
+            save_settings(mut s)
+        }
         .SetRecordKeys { on } => {
             s.settings.record_keys = on
             // Turning it on asks for Input Monitoring (the system prompt shows the first time).

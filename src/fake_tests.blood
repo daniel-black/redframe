@@ -300,6 +300,14 @@ pub layer Native.Fake: reel.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_style ${std.text.from_utf8_lossy(json)}") })
         1
     }
+    fn hover_open(path: [u8], w: u64, h: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("hover_open ${std.text.from_utf8_lossy(path)} ${w}x$h") })
+        1
+    }
+    fn hover_frame() -> u64 { 7 }
+    fn hover_close() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("hover_close") })
+    }
     fn image_palette(path: [u8], t: f64, mut out: [f64]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("image_palette") })
         // A mostly white window with a blue and an orange part.
@@ -2210,5 +2218,32 @@ test "in Area mode, Record asks for the area every time, like Screenshot" {
         FakeCtrl.clear_calls()
         send(mut s, .TakeShot)
         assert s.phase == .PickingShot && called("pick_area")
+    }
+}
+
+test "a recording's card plays its preview after the pointer rests on it, and stops when it leaves" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let s = reel.app.State {}
+        s.library.push(reel.store.Item { dir: "/lib/r", name: "r" })
+        s.library.push(reel.store.Item { dir: "/lib/s", name: "s", still: true })
+        reel.home.reset_thumbs(mut s)
+        s.thumb_key[0] = "368x224"
+        send(mut s, .HoverThumb { i: 0 })
+        assert s.hovering() && !s.hover_live
+        // Not yet: the pointer only just arrived.
+        send(mut s, .HoverTick)
+        assert !s.hover_live && !called("hover_open /lib/r/screen.mov 368x224")
+        s.hover_at = s.hover_at - reel.app.HOVER_DELAY
+        send(mut s, .HoverTick)
+        let (tw, th) = reel.home.thumb_size(s)
+        assert s.hover_live && called("hover_open /lib/r/screen.mov ${std.f32.round(tw * 2.0).to_u64()}x${std.f32.round(th * 2.0).to_u64()}")
+        // Leaving stops it, and the card gets its thumbnail back.
+        send(mut s, .HoverThumb { i: reel.app.NO_HOVER })
+        assert called("hover_close") && !s.hover_live && s.thumb_key[0] == "" && !s.hovering()
+        // A screenshot's card does not play.
+        send(mut s, .HoverThumb { i: 1 })
+        assert !s.hovering()
+        send(mut s, .HoverTick)
+        assert s.hover_item == reel.app.NO_HOVER
     }
 }

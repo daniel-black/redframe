@@ -1102,7 +1102,7 @@ test "library cards come in three sizes, and the list view shows rows" {
     assert reel.home.thumb_size(s) == (reel.home.LIST_THUMB_W, reel.home.LIST_THUMB_H)
 }
 
-test "thumbnail slots go to the cards on screen and are reused as they scroll away" {
+test "thumbnail slots go to the cards on screen, stay with cards that leave, and are taken back only when needed" {
     let s = lib_state()
     for k in 4..120u64 {
         s.library.push(reel.store.Item { dir: "/lib/x$k", name: "x$k", source: "App", still: true })
@@ -1115,7 +1115,8 @@ test "thumbnail slots go to the cards on screen and are reused as they scroll aw
     let wanted = reel.home.visible_thumbs(w, s)
     // The first cards are on screen; the last ones are far below.
     assert wanted[0] && wanted[2] && !wanted[119]
-    assert reel.home.assign_slots(mut s, wanted)
+    let none: Vec<bool> = []
+    assert reel.home.assign_slots(mut s, wanted, none.clone())
     assert s.thumb_slot[0] >= reel.home.THUMB_SLOT && s.thumb_slot[119] == 0u32
     // Every slot in use is distinct and in range.
     let seen: Vec<u32> = []
@@ -1126,16 +1127,30 @@ test "thumbnail slots go to the cards on screen and are reused as they scroll aw
     }
     // Nothing changed: no work.
     s.thumbs[0] = true
-    assert !reel.home.assign_slots(mut s, wanted)
+    assert !reel.home.assign_slots(mut s, wanted, none.clone())
     assert s.thumbs[0]
-    // Scrolled to the end: the first card gives its slot to the last one.
+    // Off screen (another tab): the card keeps its slot and its picture, ready to come back.
     let far: Vec<bool> = Vec.filled(120, false)
     far[119] = true
-    assert reel.home.assign_slots(mut s, far)
-    assert s.thumb_slot[0] == 0u32 && !s.thumbs[0] && s.thumb_slot[119] >= reel.home.THUMB_SLOT
+    let _ = reel.home.assign_slots(mut s, far, none.clone())
+    assert s.thumb_slot[0] > 0u32 && s.thumbs[0] && s.thumb_slot[119] >= reel.home.THUMB_SLOT
+    // Spare slots go to the first cards of the other tabs.
+    let spare: Vec<bool> = Vec.filled(120, false)
+    spare[100] = true
+    let _ = reel.home.assign_slots(mut s, far, spare.clone())
+    assert s.thumb_slot[100] > 0u32
+    // When every slot is in use, a wanted card takes one from a card that is not wanted, a
+    // spare one last.
+    let given0: u64 = 0
+    for sl in s.thumb_slot { if sl > 0u32 { given0 += 1 } }
+    let more: Vec<bool> = Vec.filled(120, false)
+    for k in 60..(60 + reel.home.THUMB_SLOTS.to_u64() - given0 + 1) { more[k] = true }
+    let _ = reel.home.assign_slots(mut s, more, spare.clone())
+    for k in 60..(60 + reel.home.THUMB_SLOTS.to_u64() - given0 + 1) { assert s.thumb_slot[k] > 0u32 }
+    assert s.thumb_slot[100] > 0u32
     // More cards than slots: the extra ones wait with their placeholder.
     let all: Vec<bool> = Vec.filled(120, true)
-    let _ = reel.home.assign_slots(mut s, all)
+    let _ = reel.home.assign_slots(mut s, all, none.clone())
     let given: u64 = 0
     for sl in s.thumb_slot { if sl > 0u32 { given += 1 } }
     assert given == reel.home.THUMB_SLOTS.to_u64()
@@ -1431,4 +1446,11 @@ test "the pointer on a recording's thumbnail tells the app, and a click still op
     w.input_with(mut s, ui.Input.Move { x: th.x + th.w + 6.0, y: th.y - 30.0 }, draw, hover_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert s.hover_item == reel.app.NO_HOVER
+}
+
+test "the first cards of every tab get a slot ahead of time" {
+    let s = dated_library()
+    let spare = reel.home.spare_thumbs(s)
+    // Each tab's first cards are spares; a small library is spare in full.
+    for i in 0..s.library.len() { assert spare[i] }
 }

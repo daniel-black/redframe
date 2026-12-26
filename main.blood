@@ -300,7 +300,7 @@ pub fn main() -> u8 {
             // Library thumbnails: cards on or near the screen get a slot, and a thumbnail at the
             // size they show. Decoding runs in the background; "thumb-ready" brings us back here.
             if r.is_open(.Home) {
-                let changed = reel.home.assign_slots(mut s, wanted_thumbs)
+                let changed = reel.home.assign_slots(mut s, wanted_thumbs, reel.home.spare_thumbs(s))
                 // Cards stretch to fill the row: render in steps of a quarter of the chosen size,
                 // so a window resize does not decode every thumbnail again at each point.
                 let (bw, bh) = reel.home.base_thumb_size(s)

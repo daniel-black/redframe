@@ -73,29 +73,45 @@ pub fn reset_thumbs(mut s: reel.app.State) {
     }
 }
 
-/// Gives the items in `wanted` a slot, keeping the slot of any item that stays wanted and
-/// taking slots back from items that are not. An item whose slot changes is no longer bound.
-/// Returns true when anything changed.
-pub fn assign_slots(mut s: reel.app.State, wanted: Vec<bool>) -> bool {
+/// Gives each card in `wanted` (on or near the screen) a slot. A card keeps its slot, and its
+/// bound thumbnail, after it leaves the screen or its tab, until a wanted card needs the slot: so
+/// a card that comes back (a tab switch, a scroll back) shows its picture at once. Slots left over
+/// go to the `spare` cards (the first cards of the other tabs), so a first switch is instant too.
+/// A card whose slot changes is no longer bound. Returns true when anything changed.
+pub fn assign_slots(mut s: reel.app.State, wanted: Vec<bool>, spare: Vec<bool>) -> bool {
     if s.thumb_slot.len() != s.library.len() { reset_thumbs(mut s) }
     let n = s.thumb_slot.len()
     let changed = false
     let used: Vec<bool> = Vec.filled(THUMB_SLOTS.to_u64(), false)
     for i in 0..n {
-        let keep = i < wanted.len() && wanted[i]
-        if s.thumb_slot[i] > 0u32 && !keep {
-            s.thumb_slot[i] = 0u32
-            s.thumbs[i] = false
-            s.thumb_key[i] = ""
-            changed = true
-        }
         if s.thumb_slot[i] > 0u32 { used[(s.thumb_slot[i] - THUMB_SLOT).to_u64()] = true }
     }
     let next: u64 = 0
     for i in 0..n {
-        if !(i < wanted.len() && wanted[i]) || s.thumb_slot[i] > 0u32 { continue }
+        if !flag(wanted, i) || s.thumb_slot[i] > 0u32 { continue }
         while next < used.len() && used[next] { next += 1 }
-        // More cards on screen than slots: the rest keep their placeholder.
+        let slot: u32 = 0u32
+        if next < used.len() {
+            used[next] = true
+            slot = THUMB_SLOT + next.to_u32()
+        } else {
+            // No free slot: take one from a card that is not wanted, a spare one last.
+            let from = steal_from(s, wanted, spare)
+            // More cards on screen than slots: the rest keep their placeholder.
+            if from >= n { break }
+            slot = s.thumb_slot[from]
+            s.thumb_slot[from] = 0u32
+            s.thumbs[from] = false
+            s.thumb_key[from] = ""
+        }
+        s.thumb_slot[i] = slot
+        s.thumbs[i] = false
+        s.thumb_key[i] = ""
+        changed = true
+    }
+    for i in 0..n {
+        if !flag(spare, i) || s.thumb_slot[i] > 0u32 { continue }
+        while next < used.len() && used[next] { next += 1 }
         if next >= used.len() { break }
         used[next] = true
         s.thumb_slot[i] = THUMB_SLOT + next.to_u32()
@@ -104,6 +120,35 @@ pub fn assign_slots(mut s: reel.app.State, wanted: Vec<bool>) -> bool {
         changed = true
     }
     changed
+}
+
+priv fn flag(v: Vec<bool>, i: u64) -> bool { i < v.len() && v[i] }
+
+/// The card to take a slot from: one that has a slot and is not wanted, not a spare if one
+/// exists. `s.library.len()` when every slot holds a wanted card.
+priv fn steal_from(s: reel.app.State, wanted: Vec<bool>, spare: Vec<bool>) -> u64 {
+    let n = s.thumb_slot.len()
+    let fallback = n
+    for j in 0..n {
+        if s.thumb_slot[j] == 0u32 || flag(wanted, j) { continue }
+        if !flag(spare, j) { return j }
+        if fallback == n { fallback = j }
+    }
+    fallback
+}
+
+/// How many cards at the top of each tab get a slot ahead of time.
+pub const SPARE_PER_TAB: u64 = 12
+
+/// The first cards of each tab (with the current search and order): the ones a tab switch
+/// shows first.
+pub fn spare_thumbs(s: reel.app.State) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(s.library.len(), false)
+    for kind in [reel.library.KIND_ALL, reel.library.KIND_RECS, reel.library.KIND_SHOTS] {
+        let ids = reel.library.order_kind(s.library, kind, s.search, s.settings.library_sort)
+        for k in 0..ids.len() { if k < SPARE_PER_TAB { out[ids[k]] = true } }
+    }
+    out
 }
 
 /// Which cards are on or near the screen: their thumbnail is inside the library's scroll view,

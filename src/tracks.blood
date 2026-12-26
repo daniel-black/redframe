@@ -39,14 +39,33 @@ priv fn hit(mut v: ui.View<redframe.app.Msg>, track: u8) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.rect("hit", ui.Box { w: .Fill, h: .Fill, style: st })
     v.on_drag { ev =>
-        let kind = match ev.kind {
-            .Start => redframe.app.DRAG_START
-            .Move => redframe.app.DRAG_MOVE
-            .End => redframe.app.DRAG_END
-            .Cancel => redframe.app.DRAG_CANCEL
-        }
-        .Some(.Track { track, kind, ratio: ev.ratio_x().to_f64(), width: ev.rect.w.to_f64() })
+        .Some(.Track { track, kind: redframe.widgets.drag_kind(ev.kind), ratio: ev.ratio_x().to_f64(), width: ev.rect.w.to_f64() })
     }
+}
+
+/// A track's lane, `h` points tall: what `body` draws, the hint `empty` (if any), and
+/// over them the hit area that sends drags as `track`.
+priv fn lane(mut v: ui.View<redframe.app.Msg>, key: str, h: f32, track: u8, empty: str, body: |mut ui.View<redframe.app.Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LANE)), radius: 8.0 })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(h), style: st }) { mut v =>
+        body(mut v)
+        if empty.len() > 0 {
+            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
+            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
+                v.text("t", empty, hint)
+            }
+        }
+        hit(mut v, track)
+    }
+}
+
+/// An item on a lane: `fill` with an `edge`, white when selected, and white text.
+priv fn item_style(mut v: ui.View<redframe.app.Msg>, on: bool, fill: u32, edge: u32) -> ui.StyleId {
+    v.style(ui.Style {
+        radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
+        bg: .Some(redframe.theme.c(fill)), border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { edge }))
+        color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
+    })
 }
 
 /// Seconds between ruler labels so they sit at least 70 points apart.
@@ -96,17 +115,12 @@ priv fn ruler(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
-priv fn label(mut v: ui.View<redframe.app.Msg>, key: str, text: str, style: ui.StyleId) {
-    v.text(key, text, style)
-}
-
 priv fn clip(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
     let d = s.duration()
     let ts = p.edits.trim_start
     let te = p.trim_end(d)
-    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
-    v.stack("clip", ui.Box { w: .Fill, h: .Fixed(CLIP_H), style: lane }) { mut v =>
+    lane(mut v, "clip", CLIP_H, redframe.app.TRACK_CLIP, "") { mut v =>
         let body = v.style(ui.Style {
             radius: 8.0, border_w: 1.0
             gradient: .Some(ui.Gradient { from: redframe.theme.c(0x3A6AE0), to: redframe.theme.c(0x2A52B8), vertical: true })
@@ -117,7 +131,7 @@ priv fn clip(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let lab = v.style(ui.Style { font: redframe.theme.digits(11.0), color: .Some(redframe.theme.ca(0xFFFFFF, 0.85)) })
         place(mut v, "body", x0, x1 - x0, CLIP_H, body) { mut v =>
             v.spacer("l", .Fixed(8.0), .Fixed(1.0))
-            label(mut v, "t", redframe.theme.clock(s.out_duration(), true), lab)
+            v.text("t", redframe.theme.clock(s.out_duration(), true), lab)
         }
         wave(s, mut v, ts, te)
         // Cut stretches: dark red, struck through.
@@ -148,7 +162,6 @@ priv fn clip(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let handle = v.style(ui.Style { bg: .Some(redframe.theme.c(0xF2F2F5)), radius: 4.0, color: .Some(redframe.theme.c(0x2A52B8)) })
         place(mut v, "h0", x0, 10.0, CLIP_H, handle) { mut _v => {} }
         place(mut v, "h1", x1 - 10.0, 10.0, CLIP_H, handle) { mut _v => {} }
-        hit(mut v, redframe.app.TRACK_CLIP)
     }
 }
 
@@ -205,17 +218,12 @@ priv fn wave(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, ts: f64, t
 
 priv fn zooms(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
-    v.stack("zoom", ui.Box { w: .Fill, h: .Fixed(ZOOM_H), style: lane }) { mut v =>
+    let empty = if p.edits.zooms.len() == 0 { "Drag here to add a zoom" } else { "" }
+    lane(mut v, "zoom", ZOOM_H, redframe.app.TRACK_ZOOM, empty) { mut v =>
         for i in 0..p.edits.zooms.len() {
             let z = p.edits.zooms[i]
             let on = s.sel == .Zoom { i }
-            let st = v.style(ui.Style {
-                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(redframe.theme.c(if on { redframe.theme.ZOOM_SEL } else { redframe.theme.ZOOM }))
-                border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { 0x7A66E0 }))
-                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
-            })
+            let st = item_style(mut v, on, if on { redframe.theme.ZOOM_SEL } else { redframe.theme.ZOOM }, 0x7A66E0)
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
             place(mut v, "z$i", a, b - a, ZOOM_H, st) { mut v =>
@@ -227,29 +235,17 @@ priv fn zooms(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 }
             }
         }
-        if p.edits.zooms.len() == 0 {
-            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
-            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
-                v.text("t", "Drag here to add a zoom", hint)
-            }
-        }
-        hit(mut v, redframe.app.TRACK_ZOOM)
     }
 }
 
 priv fn speeds(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
-    v.stack("speed", ui.Box { w: .Fill, h: .Fixed(SPEED_H), style: lane }) { mut v =>
+    let empty = if p.edits.speeds.len() == 0 { "Drag here to speed up a stretch" } else { "" }
+    lane(mut v, "speed", SPEED_H, redframe.app.TRACK_SPEED, empty) { mut v =>
         for i in 0..p.edits.speeds.len() {
             let z = p.edits.speeds[i]
             let on = s.sel == .Speed { i }
-            let st = v.style(ui.Style {
-                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(redframe.theme.c(if on { redframe.theme.SPEED_SEL } else { redframe.theme.SPEED }))
-                border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { 0xD98A35 }))
-                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
-            })
+            let st = item_style(mut v, on, if on { redframe.theme.SPEED_SEL } else { redframe.theme.SPEED }, 0xD98A35)
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
             place(mut v, "s$i", a, b - a, SPEED_H, st) { mut v =>
@@ -257,32 +253,21 @@ priv fn speeds(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 if b - a > 56.0 { v.text("t", redframe.theme.factor(z.speed), st) }
             }
         }
-        if p.edits.speeds.len() == 0 {
-            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
-            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
-                v.text("t", "Drag here to speed up a stretch", hint)
-            }
-        }
-        hit(mut v, redframe.app.TRACK_SPEED)
     }
 }
 
 /// The facecam's layout segments: stretches where the camera hides or fills the frame.
 priv fn faces(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
-    let lane = v.style(ui.Style { bg: .Some(redframe.theme.c(0x161112)), radius: 8.0 })
-    v.stack("face", ui.Box { w: .Fill, h: .Fixed(FACE_H), style: lane }) { mut v =>
+    let empty = if p.edits.faces.len() == 0 { "Drag here to hide the camera or fill the frame with it" } else { "" }
+    lane(mut v, "face", FACE_H, redframe.app.TRACK_FACE, empty) { mut v =>
         for i in 0..p.edits.faces.len() {
             let z = p.edits.faces[i]
             let on = s.sel == .Face { i }
             let full = z.mode == .Full
             let fill: u32 = if full { 0x2F7D6B } else { 0x3A3338 }
             let edge: u32 = if full { 0x4FC3A1 } else { 0x6E6168 }
-            let st = v.style(ui.Style {
-                radius: 7.0, border_w: if on { 2.0 } else { 1.0 }
-                bg: .Some(redframe.theme.c(fill)), border: .Some(redframe.theme.c(if on { 0xFFFFFF } else { edge }))
-                color: .Some(redframe.theme.c(0xFFFFFF)), font: redframe.theme.medium(11.0)
-            })
+            let st = item_style(mut v, on, fill, edge)
             let a = x_of(s, z.start)
             let b = x_of(s, z.end)
             place(mut v, "f$i", a, b - a, FACE_H, st) { mut v =>
@@ -290,13 +275,6 @@ priv fn faces(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 if b - a > 80.0 { v.text("t", if full { "Full frame" } else { "Hidden" }, st) }
             }
         }
-        if p.edits.faces.len() == 0 {
-            let hint = v.style(ui.Style { font: redframe.theme.font(11.0), color: .Some(redframe.theme.c(redframe.theme.TEXT3)), blocks_input: false })
-            v.row("hint", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: hint }) { mut v =>
-                v.text("t", "Drag here to hide the camera or fill the frame with it", hint)
-            }
-        }
-        hit(mut v, redframe.app.TRACK_FACE)
     }
 }
 

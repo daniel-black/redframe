@@ -110,10 +110,34 @@ pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str) {
     v.text(key, text, st)
 }
 
+/// A line of text in one size, face and color.
+pub fn text<Msg>(mut v: ui.View<Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
+    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(color)) })
+    v.text(key, s, st)
+}
+
 /// A thin divider line.
-pub fn divider<Msg>(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
-    v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st })
+pub fn divider<Msg>(mut v: ui.View<Msg>, key: str) { line(mut v, key, .Fill, .Fixed(1.0), redframe.theme.LINE_SOFT) }
+
+/// A divider in the stronger line color, such as between rows in a card.
+pub fn rule<Msg>(mut v: ui.View<Msg>, key: str) { line(mut v, key, .Fill, .Fixed(1.0), redframe.theme.LINE) }
+
+/// An upright line `h` points tall between groups of buttons in a bar.
+pub fn separator<Msg>(mut v: ui.View<Msg>, key: str, h: f32) { line(mut v, key, .Fixed(1.0), .Fixed(h), redframe.theme.LINE) }
+
+priv fn line<Msg>(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: ui.Sizing, ink: u32) {
+    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(ink)) })
+    v.rect(key, ui.Box { w, h, style: st })
+}
+
+/// The drag phase as one of the `redframe.app.DRAG_*` codes that drag messages carry.
+pub fn drag_kind(k: ui.DragKind) -> u8 {
+    match k {
+        .Start => redframe.app.DRAG_START
+        .Move => redframe.app.DRAG_MOVE
+        .End => redframe.app.DRAG_END
+        .Cancel => redframe.app.DRAG_CANCEL
+    }
 }
 
 /// A horizontal slider from `lo` to `hi`. `send` turns a new value into a message.
@@ -277,12 +301,25 @@ pub fn none_swatch<Msg>(mut v: ui.View<Msg>, key: str, on: bool, move msg: Msg) 
 
 /// A small round color dot that picks `c`; `on` rings it.
 pub fn color_dot<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, move msg: Msg) {
+    dot_any(mut v, key, c, on, true, move msg)
+}
+
+/// A color dot with no faint edge, a little smaller in its ring (the ripple colors).
+pub fn plain_dot<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, move msg: Msg) {
+    dot_any(mut v, key, c, on, false, move msg)
+}
+
+priv fn dot_any<Msg>(mut v: ui.View<Msg>, key: str, c: u32, on: bool, edged: bool, move msg: Msg) {
     let ring = v.style(ui.Style {
-        radius: 11.0, border_w: 2.0, pad: ui.Insets.all(2.0)
+        radius: 11.0, border_w: 2.0, pad: ui.Insets.all(if edged { 2.0 } else { 3.0 })
         border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.RAISED }))
         hover_border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.TEXT3 }))
     })
-    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(c)), border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.12)) })
+    let dot = v.style(if edged {
+        ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(c)), border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.12)) }
+    } else {
+        ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(c)) }
+    })
     let g = v.open_col(key, ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring })
         v.on_click(move msg)
         v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
@@ -303,9 +340,14 @@ pub fn keycap<Msg>(mut v: ui.View<Msg>, key: str, text: str, on_color: bool) {
     v.text(key, text, st)
 }
 
+/// A card's look: a raised fill with rounded corners and a soft edge.
+pub fn card_style() -> ui.Style {
+    ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) }
+}
+
 /// Opens a rounded card; close it with `v.end(g)`.
 pub fn card_open<Msg>(mut v: ui.View<Msg>, key: str) -> ui.Group {
-    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
+    let st = v.style(card_style())
     v.open_col(key, ui.Box { w: .Fill, style: st, gap: 8.0, pad: ui.Insets.all(12.0) })
 }
 

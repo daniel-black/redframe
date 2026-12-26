@@ -23,6 +23,12 @@ pub const RECORD_PRESS: u32 = 0xE0322A
 pub const WARN: u32 = 0xFFB340
 pub const GOOD: u32 = 0x32D74B
 
+/// The fill of the chosen row in a list, and of the hovered chosen row.
+pub const SELECTED: u32 = 0x2E2349
+pub const SELECTED_HOVER: u32 = 0x332752
+/// Behind a thumbnail or a live preview, before its picture arrives.
+pub const WELL: u32 = 0x0C0A0A
+
 /// Timeline colors.
 pub const CLIP: u32 = 0x2F5FD0
 pub const CLIP_EDGE: u32 = 0x5B8CFF
@@ -33,6 +39,8 @@ pub const ZOOM_SEL: u32 = 0x9C76FF
 pub const SPEED: u32 = 0xB86B1F
 pub const SPEED_SEL: u32 = 0xF2A03D
 pub const PLAYHEAD: u32 = 0xFF453A
+/// The fill of a track's lane.
+pub const LANE: u32 = 0x161112
 
 pub fn c(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
 
@@ -85,6 +93,14 @@ pub fn one_decimal(x: f64) -> str {
     out
 }
 
+/// A ratio as a whole percent, such as "45%"; below 0 reads "0%".
+pub fn percent(x: f64) -> str {
+    let out: str = ""
+    std.text.push_u64(mut out, std.f64.round(redframe.math.max(x, 0.0) * 100.0).to_u64())
+    out.push("%")
+    out
+}
+
 /// A speed or zoom factor: "2×", "1.5×".
 pub fn factor(x: f64) -> str {
     let tenths = std.f64.round(x * 10.0).to_u64()
@@ -106,4 +122,6 @@ test "clock formats" {
     assert one_decimal(0.55) == "0.6"
     assert factor(2.0) == "2×"
     assert factor(1.5) == "1.5×"
+    assert percent(0.456) == "46%"
+    assert percent(-0.2) == "0%"
 }

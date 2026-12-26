@@ -2,25 +2,19 @@
 /// timeline, with the export sheet over them while exporting.
 namespace redframe.editor
 
-priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(color)) })
-    v.text(key, s, st)
-}
-
 priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.row("bar", ui.Box { w: .Fill, h: .Fixed(redframe.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 80.0, top: 0.0, right: redframe.app.PAD, bottom: 0.0 } }) { mut v =>
         let m = s.doc.rec.meta
         // Back to Home, next to the title, like a navigation bar.
         redframe.widgets.icon_button(mut v, "back", "chevron.left", 28.0, false, s.cropping, .ShowHome)
-        text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-        text(mut v, "d", "  ${redframe.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+        redframe.widgets.text(mut v, "d", "  ${redframe.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
         redframe.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
         redframe.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
         if s.marking() {
             v.spacer("s4", .Fixed(6.0), .Fixed(1.0))
-            let sep = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
-            v.rect("tsep", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
+            redframe.widgets.separator(mut v, "tsep", 18.0)
             v.spacer("s5", .Fixed(6.0), .Fixed(1.0))
             v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
                 for t in redframe.markup.TOOLS {
@@ -29,7 +23,7 @@ priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             }
         }
         v.spacer("s2", .Fill, .Fixed(1.0))
-        if s.notice.len() > 0 { text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+        if s.notice.len() > 0 { redframe.widgets.text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
         if s.cropping {
             redframe.widgets.tool_button(mut v, "creset", "arrow.counterclockwise", "Reset", s.doc.project.crop.is_full(), .CropReset)
@@ -98,13 +92,7 @@ priv fn crop_overlay(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, pw
     let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.rect("crophit", ui.Box { w: .Fill, h: .Fill, style: hit })
     v.on_drag { ev =>
-        let kind = match ev.kind {
-            .Start => redframe.app.DRAG_START
-            .Move => redframe.app.DRAG_MOVE
-            .End => redframe.app.DRAG_END
-            .Cancel => redframe.app.DRAG_CANCEL
-        }
-        .Some(.CropDrag { kind, x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
+        .Some(.CropDrag { kind: redframe.widgets.drag_kind(ev.kind), x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
     }
 }
 
@@ -156,13 +144,7 @@ priv fn marks_overlay(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, p
     let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
     v.rect("markhit", ui.Box { w: .Fill, h: .Fill, style: hit })
     v.on_drag { ev =>
-        let kind = match ev.kind {
-            .Start => redframe.app.DRAG_START
-            .Move => redframe.app.DRAG_MOVE
-            .End => redframe.app.DRAG_END
-            .Cancel => redframe.app.DRAG_CANCEL
-        }
-        .Some(.MarkDrag { kind, x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
+        .Some(.MarkDrag { kind: redframe.widgets.drag_kind(ev.kind), x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64(), w: ev.rect.w.to_f64(), h: ev.rect.h.to_f64() })
     }
 }
 
@@ -210,7 +192,7 @@ priv fn preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 } else {
                     v.col("ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
                         v.system_symbol("i", "film", 36.0, 28.0, 1, .StyleInk)
-                        text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                        redframe.widgets.text(mut v, "t", "Loading the preview…", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
                     }
                 }
                 // ⌘-scroll zooms around the pointer; a scroll pans while zoomed in.
@@ -324,15 +306,14 @@ priv fn transport(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         redframe.widgets.tool_button(mut v, "az", "plus.magnifyingglass", "Zoom", false, .AddZoom)
         redframe.widgets.tool_button(mut v, "sp", "forward", "Speed Up", false, .AddSpeed)
         redframe.widgets.tool_button(mut v, "cut", "scissors", "Cut", false, .AddCut)
-        let sep = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
-        v.rect("sep", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
+        redframe.widgets.separator(mut v, "sep", 18.0)
         redframe.widgets.tool_button(mut v, "auto", "wand.and.stars", "Auto Zoom", false, .AutoZoom)
         redframe.widgets.tool_button(mut v, "idle", "hare", "Speed Up Quiet Parts", false, .SpeedUpIdle)
         v.spacer("s2", .Fill, .Fixed(1.0))
         // Timeline zoom: out and in (also ⌘− and ⌘+, ⌘0 to fit, and ⌘-scroll).
         redframe.widgets.icon_button(mut v, "tzo", "minus.magnifyingglass", 28.0, false, s.tl_zoom <= 1.0, .TimelineZoom { factor: 0.5, at: -1.0 })
         redframe.widgets.icon_button(mut v, "tzi", "plus.magnifyingglass", 28.0, false, s.tl_zoom >= s.tl_max_zoom(), .TimelineZoom { factor: 2.0, at: -1.0 })
-        v.rect("sep2", ui.Box { w: .Fixed(1.0), h: .Fixed(18.0), style: sep })
+        redframe.widgets.separator(mut v, "sep2", 18.0)
         redframe.widgets.icon_button(mut v, "del", "trash", 30.0, false, s.sel == .None, .DeleteSel)
     }
 }
@@ -374,13 +355,13 @@ priv fn key_cap(mut v: ui.View<redframe.app.Msg>, key: str, label: str) {
 /// "/" separates two choices, for example "← / →".
 priv fn key_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str) {
     v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
-        text(mut v, "a", what, 13.0, ui.FACE_REGULAR, redframe.theme.TEXT)
+        redframe.widgets.text(mut v, "a", what, 13.0, ui.FACE_REGULAR, redframe.theme.TEXT)
         v.spacer("s", .Fill, .Fixed(1.0))
         v.row("k", ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>
             let i: u64 = 0
             for part in keys.split(" ") {
                 if part == "/" {
-                    text(mut v, "o$i", "/", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                    redframe.widgets.text(mut v, "o$i", "/", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
                 } else if part.len() > 0 {
                     key_cap(mut v, "c$i", part)
                 }
@@ -393,14 +374,32 @@ priv fn key_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str
 /// A group's heading: small, quiet capitals over a thin line.
 priv fn key_heading(mut v: ui.View<redframe.app.Msg>, key: str, title: str) {
     v.col(key, ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
-        text(mut v, "t", title, 10.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
-        let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
-        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+        redframe.widgets.text(mut v, "t", title, 10.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
+        redframe.widgets.rule(mut v, "l")
     }
 }
 
 /// The space between two groups.
 priv fn key_spacer(mut v: ui.View<redframe.app.Msg>, key: str) { v.spacer(key, .Fixed(1.0), .Fixed(18.0)) }
+
+/// The keys that zoom the timeline (a video) or the picture (a screenshot).
+priv fn zoom_keys(mut v: ui.View<redframe.app.Msg>) {
+    key_row(mut v, "zi", "Zoom in", "⌘ +")
+    key_row(mut v, "zo", "Zoom out", "⌘ −")
+    key_row(mut v, "zf", "Fit", "⌘ 0")
+}
+
+/// Undo, Redo and Export: the end of the Edit group for both.
+priv fn edit_keys(mut v: ui.View<redframe.app.Msg>) {
+    key_row(mut v, "un", "Undo", "⌘ Z")
+    key_row(mut v, "re", "Redo", "⇧ ⌘ Z")
+    key_row(mut v, "ex", "Export", "⌘ E")
+}
+
+/// A sheet over the editor: a raised card with a deep shadow.
+priv fn sheet_style() -> ui.Style {
+    ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 }
+}
 
 /// The keyboard shortcut sheet (the ? key): the keys for what is open, a video or a screenshot.
 priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
@@ -409,12 +408,12 @@ priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.rect("keyscatch", ui.Box { w: .Fill, h: .Fill, style: dim })
     v.on_click(.KeysSheet { open: false })
     v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+        let card = v.style(sheet_style())
         v.col("card", ui.Box { w: .Fixed(KEYS_W), style: card, gap: 18.0, pad: ui.Insets { left: 26.0, top: 20.0, right: 26.0, bottom: 24.0 } }) { mut v =>
             // A click on the card keeps it open (it does not reach the backdrop).
             v.on_click(.KeysSheet { open: true })
             v.row("h", ui.Box { w: .Fill, align: .Center }) { mut v =>
-                text(mut v, "t", "Keyboard Shortcuts", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                redframe.widgets.text(mut v, "t", "Keyboard Shortcuts", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
                 v.spacer("s", .Fill, .Fixed(1.0))
                 redframe.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .KeysSheet { open: false })
             }
@@ -430,16 +429,12 @@ priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     }
                     v.col("r", ui.Box { w: .Fill }) { mut v =>
                         key_heading(mut v, "view", "VIEW")
-                        key_row(mut v, "zi", "Zoom in", "⌘ +")
-                        key_row(mut v, "zo", "Zoom out", "⌘ −")
-                        key_row(mut v, "zf", "Fit", "⌘ 0")
+                        zoom_keys(mut v)
                         key_spacer(mut v, "g2")
                         key_heading(mut v, "edit", "EDIT")
                         key_row(mut v, "cp", "Copy image", "⌘ C")
                         key_row(mut v, "ct", "Copy text", "⇧ ⌘ C")
-                        key_row(mut v, "un", "Undo", "⌘ Z")
-                        key_row(mut v, "re", "Redo", "⇧ ⌘ Z")
-                        key_row(mut v, "ex", "Export", "⌘ E")
+                        edit_keys(mut v)
                     }
                 } else {
                     v.col("l", ui.Box { w: .Fill }) { mut v =>
@@ -456,16 +451,12 @@ priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     }
                     v.col("r", ui.Box { w: .Fill }) { mut v =>
                         key_heading(mut v, "tl", "TIMELINE")
-                        key_row(mut v, "zi", "Zoom in", "⌘ +")
-                        key_row(mut v, "zo", "Zoom out", "⌘ −")
-                        key_row(mut v, "zf", "Fit", "⌘ 0")
+                        zoom_keys(mut v)
                         key_row(mut v, "del", "Delete selection", "⌫")
                         key_row(mut v, "esc", "Deselect", "Esc")
                         key_spacer(mut v, "g2")
                         key_heading(mut v, "edit", "EDIT")
-                        key_row(mut v, "un", "Undo", "⌘ Z")
-                        key_row(mut v, "re", "Redo", "⇧ ⌘ Z")
-                        key_row(mut v, "ex", "Export", "⌘ E")
+                        edit_keys(mut v)
                     }
                 }
             }
@@ -477,15 +468,14 @@ priv fn export_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if s.export == .Idle { return }
     let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: dim, align: .Center, justify: .Center }) { mut v =>
-        let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5, color: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)) })
+        let card = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.ACCENT_HOVER)), ..sheet_style() })
         v.col("card", ui.Box { w: .Fixed(420.0), style: card, gap: 12.0, pad: ui.Insets.all(22.0) }) { mut v =>
             match s.export {
                 .Running => {
-                    text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                    redframe.widgets.text(mut v, "t", "Exporting…", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
                     redframe.widgets.progress(mut v, "p", s.export_progress, 376.0)
                     v.row("r", ui.Box { w: .Fill, align: .Center }) { mut v =>
-                        let pc = std.f64.round(s.export_progress * 100.0).to_u64()
-                        text(mut v, "pc", "$pc%", 12.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                        redframe.widgets.text(mut v, "pc", redframe.theme.percent(s.export_progress), 12.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
                         v.spacer("s", .Fill, .Fixed(1.0))
                         redframe.widgets.button(mut v, "cancel", "Cancel", .Plain, .ExportCancel)
                     }
@@ -518,7 +508,7 @@ priv fn export_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     }
                 }
                 .Failed => {
-                    text(mut v, "t", "The export failed", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                    redframe.widgets.text(mut v, "t", "The export failed", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
                     let st = v.style(ui.Style { font: redframe.theme.font(12.0), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
                     v.text_box("e", s.export_error, .Fill, .Hug, st)
                     v.row("b", ui.Box { w: .Fill, justify: .End }) { mut v =>
@@ -541,8 +531,7 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 redframe.inspector.draw(s, mut v)
             }
             if !s.is_still() {
-                let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
-                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+                redframe.widgets.divider(mut v, "line")
                 let panel = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)) })
                 v.col("bottom", ui.Box { w: .Fill, style: panel }) { mut v =>
                     transport(s, mut v)

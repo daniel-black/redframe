@@ -168,17 +168,12 @@ pub fn visible_thumbs<Msg>(w: ui.Scene<Msg>, s: redframe.app.State) -> Vec<bool>
     out
 }
 
-priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(color)) })
-    v.text(key, s, st)
-}
-
 /// A large choice card for a capture mode.
 priv fn mode_card(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str, on: bool, move msg: redframe.app.Msg) {
     let st = v.style(ui.Style {
         radius: 10.0, border_w: 1.0
         bg: .Some(redframe.theme.c(if on { 0x261D3D } else { redframe.theme.RAISED }))
-        hover_bg: .Some(redframe.theme.c(if on { 0x2E2349 } else { redframe.theme.CONTROL }))
+        hover_bg: .Some(redframe.theme.c(if on { redframe.theme.SELECTED } else { redframe.theme.CONTROL }))
         border: .Some(redframe.theme.c(if on { redframe.theme.ACCENT } else { redframe.theme.LINE_SOFT }))
         color: .Some(redframe.theme.c(if on { 0xFFFFFF } else { redframe.theme.TEXT2 }))
     })
@@ -195,8 +190,8 @@ priv fn mode_card(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label
 priv fn source_row(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, icon: u32, title: str, detail: str, on: bool, move msg: redframe.app.Msg) {
     let st = v.style(ui.Style {
         radius: 7.0
-        bg: if on { .Some(redframe.theme.c(0x2E2349)) } else { .None }
-        hover_bg: .Some(redframe.theme.c(if on { 0x332752 } else { redframe.theme.CONTROL }))
+        bg: if on { .Some(redframe.theme.c(redframe.theme.SELECTED)) } else { .None }
+        hover_bg: .Some(redframe.theme.c(if on { redframe.theme.SELECTED_HOVER } else { redframe.theme.CONTROL }))
         color: .Some(redframe.theme.c(if on { redframe.theme.ACCENT_HOVER } else { redframe.theme.TEXT3 }))
     })
     let cg2 = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(38.0), style: st, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) })
@@ -234,7 +229,7 @@ priv fn permission_card(mut v: ui.View<redframe.app.Msg>) {
         let ink = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.WARN)) })
         v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0, style: ink }) { mut v =>
             v.system_symbol("i", "lock.shield", 18.0, 14.0, 1, .StyleInk)
-            text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+            redframe.widgets.text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
         }
         let body = v.style(ui.Style { font: redframe.theme.font(12.0), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
         v.text_box("b", "Turn on Redframe in Settings, then reopen it.", .Fill, .Hug, body)
@@ -252,7 +247,7 @@ priv fn sources(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
     if s.mode == 0 {
         if s.sources.displays.len() == 0 {
-            text(mut v, "none", "Looking for displays…", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "none", "Looking for displays…", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         }
         for i in 0..s.sources.displays.len() {
             let d = s.sources.displays[i]
@@ -266,7 +261,7 @@ priv fn sources(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let list = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)), radius: 8.0 })
         v.scroll("wins", ui.Box { w: .Fill, h: .Fill, style: list, gap: 2.0, pad: ui.Insets.all(4.0) }) { mut v =>
             if s.sources.windows.len() == 0 {
-                text(mut v, "none", "No windows found. Open a window and it shows up here.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "none", "No windows found. Open a window and it shows up here.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             }
             for i in 0..s.sources.windows.len() {
                 let w = s.sources.windows[i]
@@ -292,7 +287,7 @@ priv fn sources(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
 /// selection arrives, the box shows the source's symbol.
 priv fn source_preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let bh = redframe.sources.box_h(s)
-    let frame = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(0x0C0A0A)), border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
+    let frame = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(redframe.theme.WELL)), border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
     v.col("preview", ui.Box { w: .Fixed(redframe.sources.PREVIEW_W), h: .Fixed(bh), style: frame, align: .Center, justify: .Center }) { mut v =>
         let t = redframe.sources.target(s)
         let (w, h) = redframe.sources.fit(s)
@@ -305,31 +300,31 @@ priv fn source_preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) 
     }
 }
 
-/// `level` >= 0 shows a level meter before the switch.
-priv fn option_row(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str, on: bool, level: f64, move msg: redframe.app.Msg) {
+/// Opens an option row: an SF Symbol and `label` on the left. Add the controls on the right,
+/// then close it with `v.end(g)`.
+priv fn option_open(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str) -> ui.Group {
     let ic = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
     let lab = v.style(ui.Style { font: redframe.theme.font(12.5), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
-        v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
-            v.system_symbol("s", symbol, 18.0, 13.0, 1, .StyleInk)
-        }
-        v.text("l", label, lab)
-        v.spacer("sp", .Fill, .Fixed(1.0))
+    let g = v.open_row(key, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 })
+    v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
+        v.system_symbol("s", symbol, 18.0, 13.0, 1, .StyleInk)
+    }
+    v.text("l", label, lab)
+    v.spacer("sp", .Fill, .Fixed(1.0))
+    g
+}
+
+/// `level` >= 0 shows a level meter before the switch.
+priv fn option_row(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str, on: bool, level: f64, move msg: redframe.app.Msg) {
+    let g = option_open(mut v, key, symbol, label)
         if level >= 0.0 { redframe.audio.meter(mut v, "meter", level, redframe.audio.HOME_BARS) }
         redframe.widgets.toggle(mut v, "t", on, move msg)
-    }
+    v.end(move g)
 }
 
 /// The Camera switch; while on, which camera, as a small menu button.
 priv fn camera_row(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
-    let ic = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
-    let lab = v.style(ui.Style { font: redframe.theme.font(12.5), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
-    v.row("cam", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 10.0 }) { mut v =>
-        v.col("i", ui.Box { w: .Fixed(18.0), style: ic, align: .Center }) { mut v =>
-            v.system_symbol("s", "video", 18.0, 13.0, 1, .StyleInk)
-        }
-        v.text("l", "Camera", lab)
-        v.spacer("sp", .Fill, .Fixed(1.0))
+    let gr = option_open(mut v, "cam", "video", "Camera")
         if s.camera {
             let pick = v.style(ui.Style {
                 radius: 6.0, hover_bg: .Some(redframe.theme.c(redframe.theme.CONTROL)), pressed_bg: .Some(redframe.theme.c(redframe.theme.CONTROL_HOVER))
@@ -343,7 +338,7 @@ priv fn camera_row(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             v.end(move g)
         }
         redframe.widgets.toggle(mut v, "t", s.camera, .ToggleCamera)
-    }
+    v.end(move gr)
 }
 
 /// `name` cut to `max` characters with an ellipsis.
@@ -375,7 +370,7 @@ priv fn side(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     }
                 }
             }
-            text(mut v, "name", "Redframe", 20.0, ui.FACE_BOLD, redframe.theme.TEXT)
+            redframe.widgets.text(mut v, "name", "Redframe", 20.0, ui.FACE_BOLD, redframe.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
             redframe.widgets.icon_button(mut v, "settings", "gearshape", 28.0, false, false, .OpenSettings)
         }
@@ -607,7 +602,7 @@ priv fn library_row(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: 
 /// An item's thumbnail, with the length on a recording (on cards; a list row shows it as text).
 priv fn thumb(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: u64, tw: f32, th: f32, pill: bool, actions: bool) {
     let it = s.library[i]
-    let frame = v.style(ui.Style { radius: if pill { 6.0 } else { 4.0 }, bg: .Some(redframe.theme.c(0x0C0A0A)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
+    let frame = v.style(ui.Style { radius: if pill { 6.0 } else { 4.0 }, bg: .Some(redframe.theme.c(redframe.theme.WELL)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
     v.stack("th", ui.Box { w: .Fixed(tw), h: .Fixed(th), style: frame }) { mut v =>
         if i < s.thumbs.len() && s.thumbs[i] && i < s.thumb_slot.len() && s.thumb_slot[i] > 0u32 {
             let slot = ui.ExternalSlot.new(s.thumb_slot[i]) ?? ui.ExternalSlot { raw: THUMB_SLOT }
@@ -648,7 +643,7 @@ priv fn thumb(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: u64, t
         }
         if actions {
             v.col("ov", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets.all(6.0) }) { mut v =>
-                let back = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x0C0A0A, 0.78)), radius: 8.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.08)) })
+                let back = v.style(ui.Style { bg: .Some(redframe.theme.ca(redframe.theme.WELL, 0.78)), radius: 8.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.08)) })
                 v.row("acts", ui.Box { w: .Hug, style: back, align: .Center, gap: 1.0, pad: ui.Insets.all(2.0) }) { mut v =>
                     item_actions(s, mut v, i)
                 }
@@ -747,8 +742,7 @@ priv fn section_key(s: redframe.app.State) -> str {
 
 /// The library: the cards of the chosen kind in a grid for each day group (with a small
 /// subheading), or in one grid when sorted by name.
-priv fn library_section(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
-    let items = shown_items(s)
+priv fn library_section(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, items: [u64]) {
     let n = items.len()
     if n == 0 { return }
     v.col(section_key(s), ui.Box { w: .Fill, gap: 22.0 }) { mut v =>
@@ -764,7 +758,7 @@ priv fn library_section(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>)
             while end < n && group_of(s, items[end]) == group { end += 1 }
             v.col(group_key(s, items[k]), ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
                 if group != NO_GROUP {
-                    text(mut v, "h", redframe.library.day_label(group), 11.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
+                    redframe.widgets.text(mut v, "h", redframe.library.day_label(group), 11.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
                 }
                 if s.settings.library_list {
                     v.col("l", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
@@ -794,7 +788,7 @@ priv fn search_bar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             v.stack("fs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 if s.search.len() == 0 {
                     v.col("ph", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
-                        text(mut v, "t", "Search", 12.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                        redframe.widgets.text(mut v, "t", "Search", 12.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
                     }
                 }
                 // The field paints its own fill: match the row's, or its edge shows as a strip.
@@ -824,42 +818,39 @@ priv fn search_bar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
+/// A message in place of the library: a large symbol, a title and an optional line below.
+priv fn empty_state(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, box: f32, size: f32, title: str, body: str) {
+    let ink = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
+        v.system_symbol("i", symbol, box, size, 1, .StyleInk)
+        redframe.widgets.text(mut v, "a", title, 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT2)
+        if body.len() > 0 { redframe.widgets.text(mut v, "b", body, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+    }
+}
+
 priv fn library(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let items = shown_items(s)
     v.col("lib", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets { left: 22.0, top: 40.0, right: 22.0, bottom: 0.0 } }) { mut v =>
         if s.library.len() > 0 { search_bar(s, mut v) }
         banner(s, mut v)
         update_banner(s, mut v)
         trash_toast(s, mut v)
-        if s.library.len() > 0 && shown_items(s).len() == 0 && s.search.trim().len() == 0 {
+        if s.library.len() > 0 && items.len() == 0 && s.search.trim().len() == 0 {
             // A kind with nothing in it yet.
-            let ink = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
             let shots = s.settings.library_kind == redframe.library.KIND_SHOTS
-            v.col("nokind", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
-                v.system_symbol("i", if shots { "camera.viewfinder" } else { "film" }, 40.0, 28.0, 1, .StyleInk)
-                text(mut v, "a", if shots { "No screenshots yet" } else { "No recordings yet" }, 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT2)
-            }
+            empty_state(mut v, "nokind", if shots { "camera.viewfinder" } else { "film" }, 40.0, 28.0, if shots { "No screenshots yet" } else { "No recordings yet" }, "")
             return
         }
-        if s.library.len() > 0 && shown_items(s).len() == 0 {
-            let ink = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
-            v.col("nomatch", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
-                v.system_symbol("i", "magnifyingglass", 40.0, 28.0, 1, .StyleInk)
-                text(mut v, "a", "No matches", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT2)
-                text(mut v, "b", "No recording or screenshot has “${s.search.trim()}” in its name.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
-            }
+        if s.library.len() > 0 && items.len() == 0 {
+            empty_state(mut v, "nomatch", "magnifyingglass", 40.0, 28.0, "No matches", "No recording or screenshot has “${s.search.trim()}” in its name.")
             return
         }
         if s.library.len() == 0 {
-            let ink = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
-            v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, style: ink }) { mut v =>
-                v.system_symbol("i", "film.stack", 56.0, 40.0, 1, .StyleInk)
-                text(mut v, "a", "Nothing here yet", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT2)
-                text(mut v, "b", "Pick a display, a window or an area, then record or take a screenshot.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
-            }
+            empty_state(mut v, "empty", "film.stack", 56.0, 40.0, "Nothing here yet", "Pick a display, a window or an area, then record or take a screenshot.")
             return
         }
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 28.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
-            library_section(s, mut v)
+            library_section(s, mut v, items)
         }
     }
 }

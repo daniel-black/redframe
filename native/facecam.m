@@ -15,15 +15,6 @@
 #import <QuartzCore/QuartzCore.h>
 #include <os/lock.h>
 
-// Receives each camera frame on the camera's output queue, with its presentation time
-// converted to the host clock (the clock of ScreenCaptureKit's timestamps).
-typedef void (^RedframeCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
-
-// Internal to the native layer (capture.m declares them). The names have no `redframe_` prefix,
-// so Blood does not bind them.
-uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err);
-void facecam_detach(uint64_t token);
-
 // ---------------------------------------------------------------------------------------------
 // Permission and the camera list
 // ---------------------------------------------------------------------------------------------
@@ -32,15 +23,7 @@ void facecam_detach(uint64_t token);
 // `request` and not asked yet, shows the prompt and posts `camera-access 0|1` when the user
 // answers.
 uint64_t redframe_camera_access(uint64_t request) {
-    AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
-    if (st == AVAuthorizationStatusAuthorized) return 2;
-    if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) return 1;
-    if (request) {
-        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
-            redframe_post([NSString stringWithFormat:@"camera-access %d", granted ? 1 : 0]);
-        }];
-    }
-    return 0;
+    return redframe_av_access(AVMediaTypeVideo, request, @"camera-access");
 }
 
 static BOOL camera_allowed(void) {
@@ -465,12 +448,8 @@ static double g_bubble_height;
 // The screen the user last dragged the bubble to (0: the main screen).
 static CGDirectDisplayID g_bubble_screen;
 
-static CGDirectDisplayID display_of(NSScreen *s) {
-    return (CGDirectDisplayID)[s.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
-}
-
 static NSScreen *bubble_screen(void) {
-    for (NSScreen *s in [NSScreen screens]) if (g_bubble_screen && display_of(s) == g_bubble_screen) return s;
+    for (NSScreen *s in [NSScreen screens]) if (g_bubble_screen && redframe_screen_id(s) == g_bubble_screen) return s;
     return [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
 }
 
@@ -497,7 +476,7 @@ static void bubble_snap(void) {
     if (!screen) screen = bubble_screen();
     NSRect v = screen.visibleFrame;
     uint64_t corner = (c.y >= NSMidY(v) ? 0 : 2) + (c.x >= NSMidX(v) ? 1 : 0);
-    g_bubble_screen = display_of(screen);
+    g_bubble_screen = redframe_screen_id(screen);
     g_bubble_corner = corner;
     NSRect target = bubble_frame(screen, corner, bubble_size(g_bubble_shape, g_bubble_height));
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {

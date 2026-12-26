@@ -62,53 +62,33 @@ static void write_thumb(CGImageRef img, NSString *path) {
 
 // The frontmost normal window of another app, from the window server's front-to-back list.
 static CGWindowID front_window(void) {
-    pid_t me = getpid();
-    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
-    CGWindowID found = 0;
-    for (NSDictionary *w in (__bridge NSArray *)list) {
-        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
-        if ([w[(id)kCGWindowOwnerPID] intValue] == me) continue;
-        if ([w[(id)kCGWindowAlpha] doubleValue] <= 0.01) continue;
-        CGRect b;
-        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
-        if (b.size.width < 80 || b.size.height < 60) continue;
+    __block CGWindowID found = 0;
+    redframe_each_other_window(^BOOL(NSDictionary *w, CGRect b) {
+        if ([w[(id)kCGWindowAlpha] doubleValue] <= 0.01) return NO;
+        if (b.size.width < 80 || b.size.height < 60) return NO;
         found = [w[(id)kCGWindowNumber] unsignedIntValue];
-        break;
-    }
-    if (list) CFRelease(list);
+        return YES;
+    });
     return found;
 }
 
 BOOL redframe_window_at(CGPoint p, NSString **name, NSString **bundle) {
-    pid_t me = getpid();
-    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
-    BOOL found = NO;
-    for (NSDictionary *w in (__bridge NSArray *)list) {
-        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
-        pid_t pid = [w[(id)kCGWindowOwnerPID] intValue];
-        if (pid == me) continue;
-        if ([w[(id)kCGWindowAlpha] doubleValue] <= 0.01) continue;
-        CGRect b;
-        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
-        if (!CGRectContainsPoint(b, p)) continue;
-        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    __block NSString *foundName = nil, *foundBundle = nil;
+    redframe_each_other_window(^BOOL(NSDictionary *w, CGRect b) {
+        if ([w[(id)kCGWindowAlpha] doubleValue] <= 0.01) return NO;
+        if (!CGRectContainsPoint(b, p)) return NO;
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:[w[(id)kCGWindowOwnerPID] intValue]];
         NSString *appName = app.localizedName ?: w[(id)kCGWindowOwnerName] ?: @"";
         NSString *title = w[(id)kCGWindowName] ?: @"";
-        if (!appName.length && !title.length) continue;
-        *name = appName.length && title.length ? [NSString stringWithFormat:@"%@ — %@", appName, title] : (title.length ? title : appName);
-        *bundle = app.bundleIdentifier ?: @"";
-        found = YES;
-        break;
-    }
-    if (list) CFRelease(list);
-    return found;
-}
-
-// The display under the mouse pointer, in global top-left points.
-static CGPoint mouse_top_left(void) {
-    NSPoint m = [NSEvent mouseLocation];
-    CGFloat top = NSScreen.screens.firstObject.frame.size.height;
-    return CGPointMake(m.x, top - m.y);
+        if (!appName.length && !title.length) return NO;
+        foundName = appName.length && title.length ? [NSString stringWithFormat:@"%@ — %@", appName, title] : (title.length ? title : appName);
+        foundBundle = app.bundleIdentifier ?: @"";
+        return YES;
+    });
+    if (!foundName) return NO;
+    *name = foundName;
+    *bundle = foundBundle;
+    return YES;
 }
 
 // The camera sound macOS plays for its own screenshots (loaded once, played from memory).
@@ -164,7 +144,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
     CGWindowID wantWindow = [mode isEqualToString:@"front"] ? front_window() : (CGWindowID)[cfg[@"window"] unsignedIntValue];
     NSArray *rect = cfg[@"rect"];
-    CGPoint mouse = mouse_top_left();
+    CGPoint mouse = redframe_mouse_top_left();
     pid_t me = getpid();
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
         completionHandler:^(SCShareableContent *content, NSError *error) {
@@ -200,8 +180,6 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 CGPoint probe = mouse;
                 if ([mode isEqualToString:@"area"] && rect.count == 4) {
                     probe = CGPointMake([rect[0] doubleValue] + [rect[2] doubleValue] / 2, [rect[1] doubleValue] + [rect[3] doubleValue] / 2);
-                }
-                if ([mode isEqualToString:@"area"] && rect.count == 4) {
                     for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, probe)) { disp = d; break; }
                 }
                 if (!disp) for (SCDisplay *d in content.displays) if (wantDisplay != 0 && d.displayID == wantDisplay) disp = d;
@@ -212,7 +190,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 region = disp.frame;
                 if (name.length == 0) {
                     for (NSScreen *s in NSScreen.screens) {
-                        if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == disp.displayID) name = s.localizedName ?: @"Display";
+                        if (redframe_screen_id(s) == disp.displayID) name = s.localizedName ?: @"Display";
                     }
                 }
                 if ([mode isEqualToString:@"area"] && rect.count == 4) {

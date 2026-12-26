@@ -32,15 +32,7 @@ uint64_t redframe_screen_access(uint64_t request) {
 // Microphone permission: 0 not asked yet, 1 denied, 2 allowed. With `request` and not asked
 // yet, shows the prompt and posts `mic-access 0|1` when the user answers.
 uint64_t redframe_mic_access(uint64_t request) {
-    AVAuthorizationStatus st = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
-    if (st == AVAuthorizationStatusAuthorized) return 2;
-    if (st == AVAuthorizationStatusDenied || st == AVAuthorizationStatusRestricted) return 1;
-    if (request) {
-        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
-            redframe_post([NSString stringWithFormat:@"mic-access %d", granted ? 1 : 0]);
-        }];
-    }
-    return 0;
+    return redframe_av_access(AVMediaTypeAudio, request, @"mic-access");
 }
 
 // Opens a Privacy & Security pane: 0 screen recording, 1 microphone, 2 camera.
@@ -57,18 +49,9 @@ void redframe_open_privacy(uint64_t which) {
 static NSString *g_sources_json = @"{\"displays\":[],\"windows\":[]}";
 static NSDictionary<NSNumber *, NSString *> *g_screen_names;
 
-static double primary_height(void) {
-    NSArray<NSScreen *> *screens = [NSScreen screens];
-    return screens.count ? screens[0].frame.size.height : 0;
-}
-
-static CGDirectDisplayID screen_id(NSScreen *s) {
-    return (CGDirectDisplayID)[s.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
-}
-
 static double scale_for_display(CGDirectDisplayID did) {
     for (NSScreen *s in [NSScreen screens]) {
-        if (screen_id(s) == did) return s.backingScaleFactor;
+        if (redframe_screen_id(s) == did) return s.backingScaleFactor;
     }
     return 2.0;
 }
@@ -126,7 +109,7 @@ void redframe_sources_refresh(void) {
     @autoreleasepool {
     // Screen names come from AppKit on this (main) thread.
     NSMutableDictionary *names = [NSMutableDictionary dictionary];
-    for (NSScreen *s in [NSScreen screens]) names[@(screen_id(s))] = s.localizedName ?: @"Display";
+    for (NSScreen *s in [NSScreen screens]) names[@(redframe_screen_id(s))] = s.localizedName ?: @"Display";
     g_screen_names = names;
     pid_t me = getpid();
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
@@ -338,14 +321,6 @@ static NSString *key_name(CGKeyCode code) {
     out = [out stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     return out.length ? out : nil;
 }
-
-// The camera session shared with the live bubble (facecam.m). The sink gets each camera frame
-// on the camera's queue with its time on the host clock. `facecam_attach` runs on the main
-// thread and returns 0 with `*err` when the camera cannot be used; `facecam_detach` returns
-// when no frame is in the sink.
-typedef void (^RedframeCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
-uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err);
-void facecam_detach(uint64_t token);
 
 // A retained copy of `sb` with every timing entry shifted back by `offset` seconds, at
 // `timescale` (0 keeps each time's own timescale).
@@ -1225,8 +1200,7 @@ uint64_t redframe_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     NSArray *rect = cfg[@"rect"];
     pid_t me = getpid();
     // Display 0: the one under the pointer now (global top-left points).
-    NSPoint mloc = [NSEvent mouseLocation];
-    CGPoint mouse = CGPointMake(mloc.x, NSScreen.screens.firstObject.frame.size.height - mloc.y);
+    CGPoint mouse = redframe_mouse_top_left();
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
         completionHandler:^(SCShareableContent *content, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1577,7 +1551,7 @@ static void area_finish(NSRect r, BOOL ok) {
     own_windows_back();
     if (!ok) { redframe_post(@"area-cancel"); return; }
     // AppKit's origin is the bottom-left of the main screen; Redframe uses the top-left.
-    double top = primary_height() - (r.origin.y + r.size.height);
+    double top = redframe_primary_height() - (r.origin.y + r.size.height);
     redframe_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
 }
 
@@ -1586,7 +1560,7 @@ static void area_finish(NSRect r, BOOL ok) {
 // fits in `out`. Capture Previous Area fits the remembered area to these.
 uint64_t redframe_screens(double *out, size_t n) {
     NSArray<NSScreen *> *screens = [NSScreen screens];
-    double ph = primary_height();
+    double ph = redframe_primary_height();
     size_t i = 0;
     for (NSScreen *s in screens) {
         if (i + 4 > n) break;
@@ -1637,16 +1611,9 @@ static RedframePickWindow *g_pick_hot;
 // Normal windows of other apps on screen, front to back. Taken once when the picker opens.
 static NSArray<RedframePickWindow *> *pick_candidates(void) {
     NSMutableArray *out = [NSMutableArray array];
-    NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
-        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-    pid_t me = getpid();
-    for (NSDictionary *w in list) {
-        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
-        if ([w[(id)kCGWindowOwnerPID] intValue] == me) continue;
-        if ([w[(id)kCGWindowAlpha] doubleValue] < 0.05) continue;
-        CGRect b;
-        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
-        if (b.size.width < 60 || b.size.height < 40) continue;
+    redframe_each_other_window(^BOOL(NSDictionary *w, CGRect b) {
+        if ([w[(id)kCGWindowAlpha] doubleValue] < 0.05) return NO;
+        if (b.size.width < 60 || b.size.height < 40) return NO;
         RedframePickWindow *p = [RedframePickWindow new];
         p.wid = [w[(id)kCGWindowNumber] unsignedIntValue];
         p.frame = NSRectFromCGRect(b);
@@ -1654,7 +1621,8 @@ static NSArray<RedframePickWindow *> *pick_candidates(void) {
         NSString *title = w[(id)kCGWindowName] ?: @"";
         p.name = title.length && app.length ? [NSString stringWithFormat:@"%@ — %@", app, title] : (title.length ? title : app);
         [out addObject:p];
-    }
+        return NO;
+    });
     return out;
 }
 
@@ -1679,13 +1647,12 @@ static void pick_finish(RedframePickWindow *w);
 
 // A global top-left rect, in this view's coordinates.
 - (NSRect)local:(NSRect)g {
-    NSRect screen = NSMakeRect(g.origin.x, primary_height() - g.origin.y - g.size.height, g.size.width, g.size.height);
+    NSRect screen = NSMakeRect(g.origin.x, redframe_primary_height() - g.origin.y - g.size.height, g.size.width, g.size.height);
     return [self convertRect:[self.window convertRectFromScreen:screen] fromView:nil];
 }
 
 - (void)updateHot:(NSEvent *)e {
-    NSPoint m = [NSEvent mouseLocation];
-    RedframePickWindow *hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
+    RedframePickWindow *hot = pick_at(NSPointFromCGPoint(redframe_mouse_top_left()));
     if (hot != g_pick_hot) {
         g_pick_hot = hot;
         for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
@@ -1766,8 +1733,7 @@ void redframe_pick_window(void) {
     }
     picker_show(g_pick_windows);
     [[NSCursor pointingHandCursor] set];
-    NSPoint m = [NSEvent mouseLocation];
-    g_pick_hot = pick_at(NSMakePoint(m.x, primary_height() - m.y));
+    g_pick_hot = pick_at(NSPointFromCGPoint(redframe_mouse_top_left()));
     for (NSWindow *w in g_pick_windows) [w.contentView setNeedsDisplay:YES];
 }
 
@@ -1818,7 +1784,7 @@ void redframe_area_dim(uint64_t on, double x, double y, double w, double h) {
     g_dim_windows = nil;
     if (!on || w < 1 || h < 1) return;
     g_dim_windows = [NSMutableArray array];
-    NSRect area = NSMakeRect(x, primary_height() - y - h, w, h);
+    NSRect area = NSMakeRect(x, redframe_primary_height() - y - h, w, h);
     for (NSScreen *s in [NSScreen screens]) {
         NSWindow *win = [[NSWindow alloc] initWithContentRect:s.frame styleMask:NSWindowStyleMaskBorderless
             backing:NSBackingStoreBuffered defer:NO];
@@ -1945,8 +1911,7 @@ void redframe_selftest(void) {
         if (xy.count != 2) continue;
         NSPoint p = NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue]);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NSWindow *w = nil;
-            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Redframe"]) w = c;
+            NSWindow *w = redframe_window_titled(@"Redframe");
             if (!w) { fprintf(stderr, "selftest: no window\n"); return; }
             fprintf(stderr, "selftest: click %.0f,%.0f\n", p.x, p.y);
             post_mouse(w, NSEventTypeMouseMoved, p);
@@ -2007,8 +1972,7 @@ void redframe_set_tooltips(const uint8_t *tp, size_t tn, const uint8_t *sp, size
     @autoreleasepool {
     NSString *title = redframe_str(tp, tn);
     NSString *spec = redframe_str(sp, sn);
-    NSWindow *win = nil;
-    for (NSWindow *w in NSApp.windows) if ([w.title isEqualToString:title]) win = w;
+    NSWindow *win = redframe_window_titled(title);
     if (!win) return;
     NSView *view = drawing_view(win.contentView) ?: win.contentView;
     [view removeAllToolTips];

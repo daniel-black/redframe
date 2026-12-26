@@ -319,7 +319,7 @@ priv fn transport(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         v.text("now", redframe.theme.clock(s.t_out, true), t)
         v.text("tot", " / ${redframe.theme.clock(s.out_duration(), true)}", t2)
         v.spacer("g2", .Fixed(8.0), .Fixed(1.0))
-        redframe.widgets.button_sized(mut v, "rate", redframe.app.PLAY_RATE_LABELS[redframe.app.play_rate_index(s.play_rate)], .Plain, .Fixed(50.0), 24.0, 12.0, .PlayRate)
+        redframe.widgets.button_sized(mut v, "rate", redframe.app.PLAY_RATE_LABELS[redframe.app.play_rate_index(s.play_rate)], .Plain, .Fixed(64.0), 24.0, 12.0, .PlayRate)
         v.spacer("s1", .Fill, .Fixed(1.0))
         redframe.widgets.tool_button(mut v, "az", "plus.magnifyingglass", "Zoom", false, .AddZoom)
         redframe.widgets.tool_button(mut v, "sp", "forward", "Speed Up", false, .AddSpeed)

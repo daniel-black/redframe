@@ -386,8 +386,12 @@ pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64
 
 /// Where the recording sits on a canvas of the given aspect (fractions of the canvas).
 pub fn content(look: Look, src_aspect: f64) -> redframe.camera.Content {
+    framed_content(look.framed(), src_aspect)
+}
+
+/// `content` for a look that is already `framed`.
+priv fn framed_content(look: Look, src_aspect: f64) -> redframe.camera.Content {
     let ratio = look.ratio(src_aspect)
-    let look = look.framed()
     // Padding is a share of the shorter side; express it per axis.
     let pad = redframe.math.clamp(look.padding, 0.0, 0.3)
     let px = if ratio >= 1.0 { pad / ratio } else { pad }
@@ -512,7 +516,9 @@ pub fn paint(p: Project, meta: redframe.rec.Meta, dir: str) -> Paint {
 pub fn render_style(p: Project, meta: redframe.rec.Meta, dir: str, out_w: u64, out_h: u64) -> RenderStyle {
     let (sw, sh) = p.src_size(meta)
     let src_aspect = if sh == 0 { 16.0 / 9.0 } else { sw.to_f64() / sh.to_f64() }
-    let c = content(p.look, src_aspect)
+    let framed = p.look.framed()
+    let c = framed_content(framed, src_aspect)
+    let unframed = framed.padding < 0.001
     let w = out_w.to_f64()
     let h = out_h.to_f64()
     let unit = redframe.math.min(w, h) / 1080.0
@@ -527,8 +533,8 @@ pub fn render_style(p: Project, meta: redframe.rec.Meta, dir: str, out_w: u64, o
         content_y: c.y * h
         content_w: content_px_w
         content_h: c.h * h
-        radius: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.radius * unit }
-        shadow: if p.look.framed().padding < 0.001 { 0.0 } else { p.look.shadow }
+        radius: if unframed { 0.0 } else { p.look.radius * unit }
+        shadow: if unframed { 0.0 } else { p.look.shadow }
         bg_kind: bg.kind
         bg_none: p.look.none
         bg_colors: bg.colors

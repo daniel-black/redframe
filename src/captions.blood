@@ -280,9 +280,7 @@ pub fn srt(cues: [Cue], pieces: [redframe.timeline.Piece]) -> str {
 /// The output time where the source stretch [a, b) first shows, if any of it is kept.
 priv fn first_kept(pieces: [redframe.timeline.Piece], a: f64, b: f64) -> Option<f64> {
     for p in pieces {
-        if p.src_end <= a || p.src_start >= b { continue }
-        let s = redframe.math.max(a, p.src_start)
-        return .Some(p.out_start + (s - p.src_start) / p.speed)
+        if overlaps(p, a, b) { return .Some(out_time(p, redframe.math.max(a, p.src_start))) }
     }
     .None
 }
@@ -291,11 +289,19 @@ priv fn first_kept(pieces: [redframe.timeline.Piece], a: f64, b: f64) -> Option<
 priv fn last_kept(pieces: [redframe.timeline.Piece], a: f64, b: f64) -> Option<f64> {
     let out: Option<f64> = .None
     for p in pieces {
-        if p.src_end <= a || p.src_start >= b { continue }
-        let e = redframe.math.min(b, p.src_end)
-        out = .Some(p.out_start + (e - p.src_start) / p.speed)
+        if overlaps(p, a, b) { out = .Some(out_time(p, redframe.math.min(b, p.src_end))) }
     }
     out
+}
+
+/// True when piece `p` keeps some of the source stretch [a, b).
+priv fn overlaps(p: redframe.timeline.Piece, a: f64, b: f64) -> bool {
+    p.src_end > a && p.src_start < b
+}
+
+/// The output time of source time `src` inside piece `p`.
+priv fn out_time(p: redframe.timeline.Piece, src: f64) -> f64 {
+    p.out_start + (src - p.src_start) / p.speed
 }
 
 /// The cues as plain text: one paragraph per stretch of speech.

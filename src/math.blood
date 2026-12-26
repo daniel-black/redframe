@@ -16,6 +16,11 @@ pub fn max(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
 
 pub fn abs(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
 
+/// The order of `a` and `b`, for `sort_by`. Values that do not compare (NaN) count as equal.
+pub fn order(a: f64, b: f64) -> std.Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
 /// Smootherstep (Perlin): zero first and second derivatives at both ends.
 pub fn smooth(t: f64) -> f64 {
     let u = clamp01(t)

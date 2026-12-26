@@ -139,9 +139,7 @@ pub fn parse_events(mut r: Recording, text: str, t0: f64) {
 pub fn Recording.pos_at(r: Recording, t: f64, mut hint: u64) -> (f64, f64) {
     let n = r.moves.len()
     if n == 0 { return (0.5, 0.5) }
-    if hint >= n { hint = n - 1 }
-    while hint > 0 && r.moves[hint].t > t { hint -= 1 }
-    while hint + 1 < n && r.moves[hint + 1].t <= t { hint += 1 }
+    move_index(r.moves, t, mut hint)
     let a = r.moves[hint]
     if t <= a.t || hint + 1 >= n { return (a.x, a.y) }
     let b = r.moves[hint + 1]
@@ -153,12 +151,19 @@ pub fn Recording.pos_at(r: Recording, t: f64, mut hint: u64) -> (f64, f64) {
 
 /// The cursor shape at time `t` (the latest move at or before `t`).
 pub fn Recording.cursor_at(r: Recording, t: f64, mut hint: u64) -> u32 {
-    let n = r.moves.len()
-    if n == 0 { return 0 }
-    if hint >= n { hint = n - 1 }
-    while hint > 0 && r.moves[hint].t > t { hint -= 1 }
-    while hint + 1 < n && r.moves[hint + 1].t <= t { hint += 1 }
+    if r.moves.len() == 0 { return 0 }
+    move_index(r.moves, t, mut hint)
     r.moves[hint].cursor
+}
+
+/// Moves `hint` to the latest move at or before `t` (or to the first move when none is). The
+/// search starts at `hint`, so it is cheap when callers sample forward in time. `moves` must
+/// not be empty.
+priv fn move_index(moves: [Move], t: f64, mut hint: u64) {
+    let n = moves.len()
+    if hint >= n { hint = n - 1 }
+    while hint > 0 && moves[hint].t > t { hint -= 1 }
+    while hint + 1 < n && moves[hint + 1].t <= t { hint += 1 }
 }
 
 test "parse events relative to t0" {

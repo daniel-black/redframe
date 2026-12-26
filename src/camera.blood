@@ -111,7 +111,7 @@ pub fn auto_zooms(r: redframe.rec.Recording, scale: f64) -> Vec<Zoom> {
         }
         i = j
     }
-    hits.sort_by { a, b => if a.t < b.t { .Less } else if a.t > b.t { .Greater } else { .Equal } }
+    hits.sort_by { a, b => redframe.math.order(a.t, b.t) }
     // The area a zoom can keep in view: a little less than what the zoom shows.
     let reach = 0.8 / redframe.math.max(scale, 1.0)
     let zooms: Vec<Zoom> = []
@@ -188,7 +188,7 @@ pub fn refresh_auto(current: [Zoom], proposal: [Zoom]) -> Vec<Zoom> {
 }
 
 pub fn sort(mut zooms: Vec<Zoom>) {
-    zooms.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    zooms.sort_by { a, b => redframe.math.order(a.start, b.start) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -344,7 +344,7 @@ pub fn idle_spans(r: redframe.rec.Recording) -> Vec<redframe.timeline.Span> {
     }
     for k in r.keys { times.push(k) }
     times.push(r.meta.duration)
-    times.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    times.sort_by { a, b => redframe.math.order(a, b) }
     let out: Vec<redframe.timeline.Span> = []
     for i in 1..times.len() {
         let a = times[i - 1]

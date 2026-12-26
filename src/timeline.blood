@@ -53,7 +53,7 @@ pub fn build(duration: f64, trim_start: f64, trim_end: f64, cuts: [Span], speeds
         if s.start > a && s.start < b { edges.push(s.start) }
         if s.end > a && s.end < b { edges.push(s.end) }
     }
-    edges.sort_by { x, y => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    edges.sort_by { x, y => redframe.math.order(x, y) }
     let out: Vec<Piece> = []
     let t_out: f64 = 0.0
     for i in 1..edges.len() {

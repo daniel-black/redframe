@@ -257,14 +257,12 @@ pub fn dragged(start: Mark, grab: u64, dx: f64, dy: f64) -> Mark {
         m.y1 = start.y1 + my
         return m
     }
-    if grab == GRAB_P0 || grab == GRAB_X0Y1 { m.x0 = clamp01(start.x0 + dx) }
-    if grab == GRAB_P1 || grab == GRAB_X1Y0 { m.x1 = clamp01(start.x1 + dx) }
-    if grab == GRAB_P0 || grab == GRAB_X1Y0 { m.y0 = clamp01(start.y0 + dy) }
-    if grab == GRAB_P1 || grab == GRAB_X0Y1 { m.y1 = clamp01(start.y1 + dy) }
+    if grab == GRAB_P0 || grab == GRAB_X0Y1 { m.x0 = redframe.math.clamp01(start.x0 + dx) }
+    if grab == GRAB_P1 || grab == GRAB_X1Y0 { m.x1 = redframe.math.clamp01(start.x1 + dx) }
+    if grab == GRAB_P0 || grab == GRAB_X1Y0 { m.y0 = redframe.math.clamp01(start.y0 + dy) }
+    if grab == GRAB_P1 || grab == GRAB_X0Y1 { m.y1 = redframe.math.clamp01(start.y1 + dy) }
     m
 }
-
-priv fn clamp01(x: f64) -> f64 { redframe.math.clamp(x, 0.0, 1.0) }
 
 // ---------------------------------------------------------------------------------------------
 // Mapping between the preview and the image

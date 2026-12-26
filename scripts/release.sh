@@ -53,6 +53,8 @@ build_number=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Content
 min_os=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
 pub_date=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")
 html=$(printf '%s\n' "$news" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | sed -n 's/^- \(.*\)/<li>\1<\/li>/p')
+description=""
+[ -n "$html" ] && description="      <description><![CDATA[<ul>$html</ul>]]></description>"
 appcast="build/appcast.xml"
 cat > "$appcast" <<XML
 <?xml version="1.0" encoding="utf-8"?>
@@ -65,7 +67,7 @@ cat > "$appcast" <<XML
       <sparkle:version>$build_number</sparkle:version>
       <sparkle:shortVersionString>$version</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>$min_os</sparkle:minimumSystemVersion>
-      <description><![CDATA[<ul>$html</ul>]]></description>
+$description
       <enclosure url="https://github.com/daniel-black/redframe/releases/download/$tag/Redframe-$version.zip" type="application/octet-stream" $sig />
     </item>
   </channel>

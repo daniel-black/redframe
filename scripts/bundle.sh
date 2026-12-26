@@ -10,6 +10,8 @@ set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
 
+# The old app goes first: Blood refuses the symbolic links in its Sparkle.framework.
+rm -rf build/Redframe.app
 blood build -o build/redframe
 
 # The version comes from package.blood.

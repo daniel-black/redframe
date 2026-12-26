@@ -4,7 +4,7 @@
 // Each result becomes one text line in a locked queue, and one byte goes into a pipe whose read
 // end Blood watches with `Shell.fd`. Blood then drains the queue with `reel_event_next`.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #include <fcntl.h>

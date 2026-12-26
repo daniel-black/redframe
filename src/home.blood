@@ -227,7 +227,7 @@ priv fn dims(w: f64, h: f64) -> str {
     out
 }
 
-/// Shown in place of the source list until Bloodshot may see the screen.
+/// Shown in place of the source list until Redframe may see the screen.
 priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
     let card = v.style(ui.Style { bg: .Some(reel.theme.c(reel.theme.PANEL)), radius: 8.0, border_w: 1.0, border: .Some(reel.theme.ca(reel.theme.WARN, 0.35)) })
     v.col("perm", ui.Box { w: .Fill, style: card, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
@@ -237,7 +237,7 @@ priv fn permission_card(mut v: ui.View<reel.app.Msg>) {
             text(mut v, "t", "Allow screen recording", 13.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
         }
         let body = v.style(ui.Style { font: reel.theme.font(12.0), color: .Some(reel.theme.c(reel.theme.TEXT2)) })
-        v.text_box("b", "Turn on Bloodshot in Settings, then reopen it.", .Fill, .Hug, body)
+        v.text_box("b", "Turn on Redframe in Settings, then reopen it.", .Fill, .Hug, body)
         v.row("acts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             reel.widgets.button_sized(mut v, "open", "Open System Settings", .Primary, .Fill, 30.0, 12.5, .OpenPrivacy { i: 0 })
             reel.widgets.button_sized(mut v, "check", "Check Again", .Plain, .Fixed(104.0), 30.0, 12.5, .RefreshSources)
@@ -375,7 +375,7 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                     }
                 }
             }
-            text(mut v, "name", "Bloodshot", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
+            text(mut v, "name", "Redframe", 20.0, ui.FACE_BOLD, reel.theme.TEXT)
             v.spacer("sp", .Fill, .Fixed(1.0))
             reel.widgets.icon_button(mut v, "settings", "gearshape", 28.0, false, false, .OpenSettings)
         }

@@ -11,7 +11,7 @@
 // the movie. The file is "BSW1", the peak rate (u16, little endian), then one byte per peak
 // (0..255, the peak mapped from -48..0 dBFS).
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -99,7 +99,7 @@ static float buffer_peak(const AudioStreamBasicDescription *asbd, const void *da
     return peak;
 }
 
-// The peak of a PCM sample buffer, or -1 when it is not PCM Bloodshot can read.
+// The peak of a PCM sample buffer, or -1 when it is not PCM Redframe can read.
 static float sample_buffer_peak(CMSampleBufferRef sb) {
     CMFormatDescriptionRef fd = CMSampleBufferGetFormatDescription(sb);
     const AudioStreamBasicDescription *asbd = fd ? CMAudioFormatDescriptionGetStreamBasicDescription(fd) : NULL;
@@ -532,7 +532,7 @@ uint64_t reel_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, siz
         static dispatch_once_t once;
         dispatch_once(&once, ^{
             running = [NSMutableSet set];
-            q = dispatch_queue_create("bloodshot.voice", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+            q = dispatch_queue_create("redframe.voice", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         });
         @synchronized (running) {
             if ([running containsObject:out]) return 1;
@@ -541,7 +541,7 @@ uint64_t reel_voice_isolate(const uint8_t *mp, size_t mn, const uint8_t *op, siz
         dispatch_async(q, ^{
             NSString *fail = voice_isolate_now(mov, out);
             @synchronized (running) { [running removeObject:out]; }
-            if (fail) NSLog(@"Bloodshot: voice isolation failed for %@: %@", mov, fail);
+            if (fail) NSLog(@"Redframe: voice isolation failed for %@: %@", mov, fail);
             reel_post([NSString stringWithFormat:@"%@ %@", fail ? @"voice-failed" : @"voice-ready", out]);
         });
         return 1;

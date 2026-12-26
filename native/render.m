@@ -8,7 +8,7 @@
 // with their speeds), so AVFoundation handles decoding, audio sync and time stretching. Export
 // reads the same composition frame by frame.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -2145,7 +2145,7 @@ void reel_still_close(void) { g_still = nil; }
 // Frees everything the preview holds once the editor closes: the player item, the decoded
 // frames, the still, the cached background layer, the frame pool and Core Image's GPU caches.
 // Full-size frames are large (about 20 MB each on a wide display), and without this they stay
-// alive while Bloodshot waits in the menu bar. The next document rebuilds them on demand; the UI
+// alive while Redframe waits in the menu bar. The next document rebuilds them on demand; the UI
 // keeps its own reference to any frame it still shows.
 void reel_preview_release(void) {
     @autoreleasepool {
@@ -2290,7 +2290,7 @@ uint64_t reel_frame_export(double src_t, const uint8_t *jp, size_t jn, const dou
 }
 
 // Draws the preview frame for output time `t` with `spec`. Returns a CVPixelBufferRef for
-// Blood to show (Bloodshot keeps it alive until a later call), or 0 when there is nothing yet.
+// Blood to show (Redframe keeps it alive until a later call), or 0 when there is nothing yet.
 
 void reel_preview_view(double x, double y, double w, double h, uint64_t out_w, uint64_t out_h) {
     g_view = CGRectMake(x, y, w, h);
@@ -2874,7 +2874,7 @@ static NSMutableSet<NSString *> *g_thumb_pending;
 
 // The thumbnail of the image at `path` at `w` x `h` pixels, as a BGRA CVPixelBufferRef, if it is
 // ready. Never blocks: when it is not ready it is decoded in the background, and "thumb-ready"
-// is posted when it is. Cached per path and size; Bloodshot keeps it alive. 0 when not ready.
+// is posted when it is. Cached per path and size; Redframe keeps it alive. 0 when not ready.
 uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     @autoreleasepool {
     NSString *path = reel_str(p, n);
@@ -2896,7 +2896,7 @@ uint64_t reel_thumb(const uint8_t *p, size_t n, uint64_t w, uint64_t h) {
     [g_thumb_pending addObject:key];
     static dispatch_queue_t q;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ q = dispatch_queue_create("bloodshot.thumbs", DISPATCH_QUEUE_SERIAL); });
+    dispatch_once(&once, ^{ q = dispatch_queue_create("redframe.thumbs", DISPATCH_QUEUE_SERIAL); });
     dispatch_async(q, ^{
         CVPixelBufferRef pb = thumb_decode(path, (size_t)w, (size_t)h);
         dispatch_async(dispatch_get_main_queue(), ^{

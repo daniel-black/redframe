@@ -183,7 +183,7 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 
 priv fn general_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let g1 = card(mut v, "general", "STARTUP")
-        let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Bloodshot starts in the menu bar when you log in." }
+        let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Redframe starts in the menu bar when you log in." }
         switch_row(mut v, "login", "Open at login", login_note, s.login != 0, .SetLogin { on: s.login == 0 })
         if s.settings_note.len() > 0 {
             text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, reel.theme.WARN)
@@ -223,7 +223,7 @@ priv fn shots_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
 priv fn recording_page(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
     let g1 = card(mut v, "capture", "WHILE RECORDING")
         let keys_note = if s.settings.record_keys && !s.keys_ok {
-            "Turn on Bloodshot in System Settings > Privacy & Security > Input Monitoring, then reopen it."
+            "Turn on Redframe in System Settings > Privacy & Security > Input Monitoring, then reopen it."
         } else {
             "Shows shortcuts like ⌘C in recordings, never plain typing."
         }

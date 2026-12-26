@@ -6,7 +6,7 @@
 // mirrored preview layer (a self view). The recorder gets the unmirrored frames through a sink
 // block (see `facecam_attach` below), so camera.mov is not mirrored; the editor mirrors it.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -193,7 +193,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     if (!force && [key isEqualToString:_lastKey ?: @""]) return;
     _lastKey = key;
     _lastUID = uid;
-    if ([key isEqualToString:@"<denied>"]) reel_post(@"camera-error Bloodshot has no camera access.");
+    if ([key isEqualToString:@"<denied>"]) reel_post(@"camera-error Redframe has no camera access.");
     if ([key isEqualToString:@"<missing>"]) reel_post(@"camera-error The camera is not connected.");
     dispatch_async(self.sessionQ, ^{ [self runDevice:uid]; });
 }
@@ -222,7 +222,7 @@ static void *const OUTPUT_QUEUE_KEY = (void *)&OUTPUT_QUEUE_KEY;
     _input = nil;
     if (!input || ![self.session canAddInput:input]) {
         [self.session commitConfiguration];
-        reel_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"Bloodshot cannot open the camera."]);
+        reel_post([@"camera-error " stringByAppendingString:e.localizedDescription ?: @"Redframe cannot open the camera."]);
         return NO;
     }
     [self.session addInput:input];
@@ -313,7 +313,7 @@ static void watch_devices(void) {
 // the camera's name in `*name`. Returns 0 with the reason in `*err` when the camera cannot be
 // used (no permission, not connected); this never shows the permission prompt.
 uint64_t facecam_attach(NSString *uid, ReelCameraSink sink, NSString **name, NSString **err) {
-    if (!camera_allowed()) { *err = @"Bloodshot has no camera access, so the camera was not recorded."; return 0; }
+    if (!camera_allowed()) { *err = @"Redframe has no camera access, so the camera was not recorded."; return 0; }
     AVCaptureDevice *dev = camera_device(uid);
     if (!dev) { *err = @"The camera is not connected, so it was not recorded."; return 0; }
     watch_devices();
@@ -512,7 +512,7 @@ static void bubble_create(void) {
     ReelBubblePanel *w = [[ReelBubblePanel alloc] initWithContentRect:NSMakeRect(0, 0, 200, 200)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
-    w.title = @"Bloodshot Camera";
+    w.title = @"Redframe Camera";
     w.opaque = NO;
     w.backgroundColor = [NSColor clearColor];
     // The view draws a soft shadow; the window's own shadow would follow the square frame.
@@ -547,7 +547,7 @@ static void bubble_create(void) {
 // bubble's height in points. Repeating the same values is cheap. While a recording uses the
 // camera, the bubble shows the recorded camera. The user can drag the bubble; it snaps to the
 // nearest corner and posts `camera-corner N`. Posts `camera-error MESSAGE` when the camera is
-// not allowed, missing or fails. The window title is "Bloodshot Camera". Main thread.
+// not allowed, missing or fails. The window title is "Redframe Camera". Main thread.
 void reel_camera_bubble(const uint8_t *id, size_t n, uint64_t on, uint64_t shape, uint64_t corner, double size) {
     @autoreleasepool {
     if (!on) {

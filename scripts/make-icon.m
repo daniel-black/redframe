@@ -1,4 +1,4 @@
-// Draws Bloodshot's app icon at every size macOS needs, into an .iconset folder.
+// Draws Redframe's app icon at every size macOS needs, into an .iconset folder.
 //
 // The design: a red blood cell that doubles as a camera lens, on a dark rounded tile. It follows
 // Apple's macOS icon grid: an 824 pt rounded tile centered on a 1024 pt canvas, with a soft

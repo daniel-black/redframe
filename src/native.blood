@@ -1,4 +1,4 @@
-/// The bridge to Bloodshot's native code (`native/*.m`): capture, rendering, export and the macOS
+/// The bridge to Redframe's native code (`native/*.m`): capture, rendering, export and the macOS
 /// helpers Blood's standard library does not cover. Slices cross as (pointer, length) pairs.
 /// Long-running work reports back through `event_fd` and `event_next`.
 namespace reel.native
@@ -346,7 +346,7 @@ pub fn screens() -> Vec<f64> needs { Native } {
     buf.slice(0, n * 4)
 }
 
-/// The library folder (~/Movies/Bloodshot).
+/// The library folder (~/Movies/Redframe).
 pub fn library_dir() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.library_dir(mut buf)

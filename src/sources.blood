@@ -150,7 +150,7 @@ pub fn fit(s: reel.app.State) -> (f32, f32) {
     (std.f64.floor(sw * k).to_f32(), std.f64.floor(sh * k).to_f32())
 }
 
-/// The preview updates now: Home is on screen, Bloodshot is idle, permission is there, and a
+/// The preview updates now: Home is on screen, Redframe is idle, permission is there, and a
 /// display or window is selected with room for the preview.
 pub fn wants_preview(s: reel.app.State) -> bool {
     home_visible(s) && s.app_active && s.phase == .Idle && target(s).len() > 0 && box_h(s) > 0.0
@@ -164,7 +164,7 @@ pub fn wants_poll(s: reel.app.State) -> bool {
 /// Asks the native side for a fresh preview frame, if one is wanted and Home is not covered.
 pub fn request_preview(s: reel.app.State) needs { reel.native.Native } {
     if !wants_preview(s) { return }
-    if reel.native.Native.window_visible(reel.app.bytes("Bloodshot")) == 0 { return }
+    if reel.native.Native.window_visible(reel.app.bytes("Redframe")) == 0 { return }
     let t = target(s)
     let kind: u64 = if t.starts_with("1 ") { 1 } else { 0 }
     let id = std.num.parse_u64(t[2..t.len()]) ?? 0

@@ -662,7 +662,7 @@ test "settings: the panel and auto-copy follow the switches, and a chosen folder
     }
 }
 
-test "closing Home keeps Bloodshot running; the menu bar opens it again" {
+test "closing Home keeps Redframe running; the menu bar opens it again" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = reel.app.State {}
         send(mut s, .HomeClosed)
@@ -1009,7 +1009,7 @@ priv fn home_with_sources() -> reel.app.State {
     s
 }
 
-test "the source list refreshes when Bloodshot becomes active and when Home shows again" {
+test "the source list refreshes when Redframe becomes active and when Home shows again" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = home_with_sources()
         event(mut s, "app-active")
@@ -1065,7 +1065,7 @@ test "Window mode polls the source list; other modes and a hidden Home do not" {
     }
 }
 
-test "the preview updates while Home shows and Bloodshot is idle, and stops otherwise" {
+test "the preview updates while Home shows and Redframe is idle, and stops otherwise" {
     provide { std.sys.MemFs, Native.Fake } {
         let s = home_with_sources()
         assert reel.sources.wants_preview(s)
@@ -1246,7 +1246,7 @@ test "rename: Return saves the name in project.json, Esc cancels, the folder kee
         assert s.library[i].dir == "/lib/a" && s.library[i].title == "Launch demo"
         // The editor shows it.
         s.open_doc("/lib/a")
-        assert s.editor_title() == "Launch demo — Bloodshot Editor"
+        assert s.editor_title() == "Launch demo — Redframe Editor"
         // Renaming the open item updates the editor too, and undo keeps the name.
         send(mut s, .ShowHome)
         let j: u64 = if s.library[0].dir == "/lib/a" { 0 } else { 1 }
@@ -1948,7 +1948,7 @@ test "captions: denied, a build that cannot ask, a language that cannot start, a
         assert s.captions == reel.captions.FAILED && s.caption_note.contains("Speech Recognition")
         FakeCtrl.set_speech(3, true)
         send(mut s, .MakeCaptions)
-        assert s.caption_note.contains("Bloodshot app")
+        assert s.caption_note.contains("Redframe app")
         FakeCtrl.set_speech(2, false)
         send(mut s, .MakeCaptions)
         assert s.captions == reel.captions.FAILED && s.caption_note.contains("language")

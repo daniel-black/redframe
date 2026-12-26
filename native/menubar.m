@@ -1,4 +1,4 @@
-// The menu bar item: Bloodshot's home while no window is open. Menu choices post events to Blood:
+// The menu bar item: Redframe's home while no window is open. Menu choices post events to Blood:
 //   "menu record", "menu stop", "menu home", "menu settings", "menu quit",
 //   and "shot display|area|window|previous" (the same events the screenshot shortcuts post).
 #import <Cocoa/Cocoa.h>
@@ -30,7 +30,7 @@ static NSMenuItem *add_item(NSMenu *menu, NSString *title, NSString *event, NSSt
 static NSImage *status_image(BOOL recording) {
     NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
     NSImage *img = [[NSImage imageWithSystemSymbolName:recording ? @"record.circle.fill" : @"record.circle"
-        accessibilityDescription:@"Bloodshot"] imageWithSymbolConfiguration:cfg];
+        accessibilityDescription:@"Redframe"] imageWithSymbolConfiguration:cfg];
     if (recording) {
         // A red dot while recording, like the system's own indicator.
         NSImageSymbolConfiguration *red = [NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor whiteColor], [NSColor systemRedColor]]];
@@ -55,8 +55,8 @@ void reel_menubar(uint64_t on) {
     g_target = [ReelMenuTarget new];
     g_status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
     g_status.button.image = status_image(NO);
-    g_status.button.toolTip = @"Bloodshot";
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Bloodshot"];
+    g_status.button.toolTip = @"Redframe";
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Redframe"];
     menu.autoenablesItems = NO;
     g_record_item = add_item(menu, @"Record Screen…", @"menu record", nil, 0);
     add_item(menu, @"Record a Window…", @"menu record-window", @"2", NSEventModifierFlagOption | NSEventModifierFlagShift);
@@ -67,17 +67,17 @@ void reel_menubar(uint64_t on) {
     g_previous_item.enabled = g_previous_on;
     add_item(menu, @"Capture Window", @"shot window", @"5", NSEventModifierFlagOption | NSEventModifierFlagShift);
     [menu addItem:[NSMenuItem separatorItem]];
-    add_item(menu, @"Open Bloodshot", @"menu home", nil, 0);
+    add_item(menu, @"Open Redframe", @"menu home", nil, 0);
     add_item(menu, @"Settings…", @"menu settings", @",", NSEventModifierFlagCommand);
     [menu addItem:[NSMenuItem separatorItem]];
-    add_item(menu, @"Quit Bloodshot", @"menu quit", @"q", NSEventModifierFlagCommand);
+    add_item(menu, @"Quit Redframe", @"menu quit", @"q", NSEventModifierFlagCommand);
     g_status.menu = menu;
     g_recording = 0;
 }
 
 // The system's quit request (Quit & Reopen after a permission change, Dock > Quit, log out).
-// The UI toolkit turns it into window closes, and Bloodshot keeps running when its windows close,
-// so Bloodshot answers it itself: it posts "menu quit" and Blood ends the app.
+// The UI toolkit turns it into window closes, and Redframe keeps running when its windows close,
+// so Redframe answers it itself: it posts "menu quit" and Blood ends the app.
 @interface ReelQuitHandler : NSObject
 @end
 
@@ -90,7 +90,7 @@ void reel_menubar(uint64_t on) {
 static ReelQuitHandler *g_quit_handler;
 
 // Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it, points Quit (⌘Q) at
-// Bloodshot's own quit, and takes over the system's quit request.
+// Redframe's own quit, and takes over the system's quit request.
 static BOOL g_app_menu_done;
 static void add_app_menu_settings(void) {
     if (g_app_menu_done) return;
@@ -157,7 +157,7 @@ void reel_choose_folder(const uint8_t *start, size_t start_len) {
     p.canCreateDirectories = YES;
     p.allowsMultipleSelection = NO;
     p.prompt = @"Choose";
-    p.message = @"Choose where Bloodshot saves exports.";
+    p.message = @"Choose where Redframe saves exports.";
     NSString *dir = reel_str(start, start_len);
     if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
     [NSApp activateIgnoringOtherApps:YES];
@@ -174,7 +174,7 @@ void reel_choose_image(const uint8_t *start, size_t start_len) {
     p.allowsMultipleSelection = NO;
     p.allowedContentTypes = @[UTTypePNG, UTTypeJPEG];
     p.prompt = @"Use Image";
-    p.message = @"Choose a background image. Bloodshot copies it into the project.";
+    p.message = @"Choose a background image. Redframe copies it into the project.";
     NSString *dir = reel_str(start, start_len);
     if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
     [NSApp activateIgnoringOtherApps:YES];
@@ -253,7 +253,7 @@ uint64_t reel_untrash(void) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Popup menus in Bloodshot's windows (the library's View menu)
+// Popup menus in Redframe's windows (the library's View menu)
 // ---------------------------------------------------------------------------------------------
 
 // Shows a menu at the pointer. `spec` has one line per row: "-" a separator, "#Title" a section

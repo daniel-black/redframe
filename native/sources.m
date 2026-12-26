@@ -1,11 +1,11 @@
 // Helpers for Home's source list: app icons, a small live preview of the selected display or
-// window, and a notice when Bloodshot becomes the active app.
+// window, and a notice when Redframe becomes the active app.
 //
 // Icons and preview frames are BGRA CVPixelBuffers backed by IOSurfaces. Blood binds them to
 // external image slots of the Home window (`Window.bind_external`), the same way as library
 // thumbnails. A bound slot retains its buffer, so native code may drop its own reference later.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <Cocoa/Cocoa.h>
@@ -85,7 +85,7 @@ static CVPixelBufferRef icon_pixels(NSImage *img, size_t px) CF_RETURNS_RETAINED
 }
 
 // The icon of the app with bundle id `bundle` (or, without one, the app named `name`) as a
-// BGRA CVPixelBufferRef of `px` x `px` pixels with premultiplied alpha. Cached; Bloodshot keeps
+// BGRA CVPixelBufferRef of `px` x `px` pixels with premultiplied alpha. Cached; Redframe keeps
 // it alive. 0 when no such app is found.
 uint64_t reel_app_icon(const uint8_t *bp, size_t bn, const uint8_t *np, size_t nn, uint64_t px) {
     @autoreleasepool {
@@ -150,7 +150,7 @@ static void peek_capture(SCShareableContent *content, uint64_t token, uint64_t k
         filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:(SCWindow *)src];
         sc.ignoreShadowsSingleWindow = YES;
     } else {
-        // Like a recording: Bloodshot's own windows are not in the picture.
+        // Like a recording: Redframe's own windows are not in the picture.
         pid_t me = getpid();
         NSMutableArray *mine = [NSMutableArray array];
         for (SCRunningApplication *a in content.applications) if (a.processID == me) [mine addObject:a];
@@ -224,7 +224,7 @@ uint64_t reel_window_visible(const uint8_t *tp, size_t tn) {
     return 0;
 }
 
-// Posts `app-active` each time Bloodshot becomes the active app, and `app-inactive` each time
+// Posts `app-active` each time Redframe becomes the active app, and `app-inactive` each time
 // another app does. Call once.
 void reel_watch_active(void) {
     static id observer, resign;

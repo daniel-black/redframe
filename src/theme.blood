@@ -1,4 +1,4 @@
-/// Bloodshot's look: one dark palette and the text sizes every window shares. The grays carry a
+/// Redframe's look: one dark palette and the text sizes every window shares. The grays carry a
 /// faint wine tint (hue 345°, low saturation) that echoes the icon; the accent is a warm violet,
 /// kept apart from red, which means recording, the playhead and danger (Trash, Cut).
 namespace reel.theme

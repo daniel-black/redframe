@@ -677,7 +677,7 @@ priv fn set_on(mut s: reel.app.State, move msg: reel.app.Msg, move c: ui.Cmds<re
 
 test "the Settings window fits its controls" {
     let s = reel.app.State {}
-    s.library_root = "/Users/me/Movies/Bloodshot"
+    s.library_root = "/Users/me/Movies/Redframe"
     s.settings.export_dir = "/Users/me/Desktop/A long folder name for exports"
     let w = ui.Scene.open<reel.app.Msg>(2048u64, reel.settings.W, reel.settings.H)
     let sh = ui.FakeShell {}

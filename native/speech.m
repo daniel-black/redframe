@@ -15,7 +15,7 @@
 // NSSpeechRecognitionUsageDescription in its Info.plist. Every entry point checks the key
 // before it uses SFSpeechRecognizer, so the dev binary (no Info.plist) never touches it.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -194,7 +194,7 @@ static NSArray<NSDictionary *> *recognize_chunk_sf(ReelSpeechJob *job, const flo
         if (!r || !r.supportsOnDeviceRecognition) { *err = @"This Mac cannot make captions in this language."; return nil; }
         job.queue = [[NSOperationQueue alloc] init];
         job.queue.maxConcurrentOperationCount = 1;
-        job.queue.name = @"bloodshot.speech.results";
+        job.queue.name = @"redframe.speech.results";
         r.queue = job.queue;
         r.defaultTaskHint = SFSpeechRecognitionTaskHintDictation;
         job.recognizer = r;
@@ -347,7 +347,7 @@ static BOOL speech_buf_push(SpeechBuf *b, const float *src, int64_t n) {
 
 // Transcribes job.src into job.out. Returns nil when done (or cancelled), else a message.
 static NSString *transcribe_now(ReelSpeechJob *job) {
-    NSString *const unreadable = @"Bloodshot cannot read the sound in this recording.";
+    NSString *const unreadable = @"Redframe cannot read the sound in this recording.";
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:job.src] options:nil];
     AVAssetTrack *track = speech_track(asset);
     if (!track) return @"The recording has no sound to make captions from.";
@@ -453,14 +453,14 @@ static NSString *transcribe_now(ReelSpeechJob *job) {
     NSFileManager *fm = NSFileManager.defaultManager;
     if (![json writeToFile:tmp atomically:NO encoding:NSUTF8StringEncoding error:&err]) {
         [fm removeItemAtPath:tmp error:nil];
-        return @"Bloodshot cannot save the captions.";
+        return @"Redframe cannot save the captions.";
     }
     // Rename and post under the lock: a cancel before this point leaves no file and no event.
     @synchronized (g_job_lock) {
         if (job.cancelled) { [fm removeItemAtPath:tmp error:nil]; return nil; }
         if (rename(tmp.fileSystemRepresentation, job.out.fileSystemRepresentation) != 0) {
             [fm removeItemAtPath:tmp error:nil];
-            return @"Bloodshot cannot save the captions.";
+            return @"Redframe cannot save the captions.";
         }
         reel_post([@"captions-done " stringByAppendingString:job.out]);
     }
@@ -494,7 +494,7 @@ uint64_t reel_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t
         static dispatch_queue_t q;
         static dispatch_once_t once;
         dispatch_once(&once, ^{
-            q = dispatch_queue_create("bloodshot.speech", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+            q = dispatch_queue_create("redframe.speech", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         });
         ReelSpeechJob *job = [ReelSpeechJob new];
         job.src = src;
@@ -507,7 +507,7 @@ uint64_t reel_transcribe(const uint8_t *sp, size_t sn, const uint8_t *op, size_t
         dispatch_async(q, ^{
             NSString *fail = transcribe_now(job);
             if (fail) {
-                NSLog(@"Bloodshot: captions failed for %@: %@", job.src, fail);
+                NSLog(@"Redframe: captions failed for %@: %@", job.src, fail);
                 job_post(job, [NSString stringWithFormat:@"captions-failed %@\t%@", job.out, fail]);
             }
             @synchronized (g_job_lock) {

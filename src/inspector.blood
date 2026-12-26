@@ -170,7 +170,7 @@ priv fn captions(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 reel.widgets.progress(mut v, "p", s.caption_progress, INNER_W - 24.0 - 48.0)
                 text(mut v, "pc", "${std.f64.round(s.caption_progress * 100.0).to_u64()}%", 11.5, ui.FACE_TABULAR_MONO, reel.theme.TEXT3)
             }
-            text(mut v, "n", "Bloodshot is listening to the recording on this Mac. You can keep editing.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
+            text(mut v, "n", "Redframe is listening to the recording on this Mac. You can keep editing.", 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
             reel.widgets.button(mut v, "cancel", "Cancel", .Plain, .CancelCaptions)
         v.end(move g1)
         return
@@ -186,7 +186,7 @@ priv fn captions(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 }
                 text(mut v, "t", "Captions from your voice", 14.0, ui.FACE_SEMIBOLD, reel.theme.TEXT)
             }
-            text(mut v, "b", "Bloodshot listens to the recording and writes captions. It all happens on this Mac.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
+            text(mut v, "b", "Redframe listens to the recording and writes captions. It all happens on this Mac.", 12.0, ui.FACE_REGULAR, reel.theme.TEXT2)
             lang_row(s, mut v)
             reel.widgets.button_sized(mut v, "make", "Make Captions", .Primary, .Fill, 32.0, 13.0, .MakeCaptions)
             if s.captions == reel.captions.FAILED && s.caption_note.len() > 0 {
@@ -386,7 +386,7 @@ priv fn custom_panel(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             }
         } else {
             reel.widgets.button(mut v, "pick", "Choose Image…", .Plain, .ChooseBgImage)
-            let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Bloodshot copies it into this project's folder." }
+            let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Redframe copies it into this project's folder." }
             text(mut v, "n", note, 11.0, ui.FACE_REGULAR, reel.theme.TEXT3)
         }
     v.end(move g)
@@ -596,7 +596,7 @@ priv fn camera(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
         v.end(move g12)
     v.end(move g11)
     let g13 = reel.widgets.section_open(mut v, "auto", "AUTOMATIC")
-        text(mut v, "t", "Bloodshot zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
+        text(mut v, "t", "Redframe zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, reel.theme.TEXT2)
         // Stacked, each the full width: side by side, the longer label did not fit the inspector.
         v.col("b", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             reel.widgets.button_sized(mut v, "az", "Redo Auto Zoom", .Plain, .Fill, 30.0, 13.0, .AutoZoom)
@@ -646,7 +646,7 @@ priv fn audio(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             } else if s.voice == reel.audio.VOICE_READY {
                 "Background noise is taken out of your voice."
             } else if s.voice == reel.audio.VOICE_FAILED {
-                "Bloodshot could not isolate the voice. The microphone plays as recorded."
+                "Redframe could not isolate the voice. The microphone plays as recorded."
             } else {
                 "Isolating your voice…"
             }

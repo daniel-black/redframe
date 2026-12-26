@@ -1,10 +1,11 @@
-# Bloodshot
+# Redframe
 
-The name is a play on Blood, the language it is written in; the icon is a red blood cell that
-doubles as a camera lens. (It was called Reel before. Its library moves from `~/Movies/Reel` to
-`~/Movies/Bloodshot` the first time it runs.)
+The red in the name nods to Blood, the language it is written in; the icon is a red blood cell
+that doubles as a camera lens. (It was called Bloodshot, and Reel before that. Its library moves
+from `~/Movies/Bloodshot` to `~/Movies/Redframe` the first time it runs. The bundle id stays
+`local.bloodshot.app`, so the permissions macOS gave it carry over.)
 
-Bloodshot is a screen recorder and editor for macOS, written in [Blood](https://blood-lang.org) with a
+Redframe is a screen recorder and editor for macOS, written in [Blood](https://blood-lang.org) with a
 thin Objective-C layer for the macOS media APIs.
 
 - Record a display, one window, or an area you drag out. Add system audio and the microphone if
@@ -20,14 +21,14 @@ thin Objective-C layer for the macOS media APIs.
   style, bottom or top, with the spoken word colored), and exports save an .srt subtitle file
   beside the video, timed for your cuts and speed-ups. Click a line in the transcript to fix
   its words or remove it, choose the spoken language, or copy the whole transcript.
-- Voice isolation: after a recording, Bloodshot takes the background noise out of the
+- Voice isolation: after a recording, Redframe takes the background noise out of the
   microphone with Apple's voice isolation model and saves it as `voice.m4a` next to the movie.
   The preview and exports use it; turn off Isolate voice in the Audio tab to hear the
   microphone as recorded.
-- Bloodshot draws the cursor itself: larger, smoothed, gliding between stops, with click ripples and
+- Redframe draws the cursor itself: larger, smoothed, gliding between stops, with click ripples and
   motion blur.
 - Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
-- Trim, cut, and speed up slow stretches (or let Bloodshot find the quiet parts).
+- Trim, cut, and speed up slow stretches (or let Redframe find the quiet parts).
 - Frame the video on a background with padding, rounded corners and a shadow: a preset (more
   behind Show more), colors from a screenshot, a blur of the content itself, or your own
   color or image. Add a texture (grain, dots, grid or lines). Pick a canvas shape (16:9, 4:3,
@@ -35,14 +36,14 @@ thin Objective-C layer for the macOS media APIs.
 - A live mic level meter shows on Home and in the recording controls; the timeline clip shows the
   recording's waveform.
 - Export MP4 (H.264 + AAC) or GIF.
-- Press ⌥⇧2 in any app, click a window, and Bloodshot records it after the countdown. ⌃⌥⇧3
+- Press ⌥⇧2 in any app, click a window, and Redframe records it after the countdown. ⌃⌥⇧3
   records the screen under the pointer, and ⌃⌥⇧4 an area you drag (the screenshot keys plus ⌃).
   Press the same keys again to stop. The menu bar has the window command too.
 - Pause and resume a recording; the movie has no gap.
 - Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
   anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).
   ⌥⇧6 (Capture Previous Area) captures the same area as the last area screenshot, with no
-  picker; Bloodshot remembers it after a restart.
+  picker; Redframe remembers it after a restart.
   A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Screenshot thumbnails on
   Home have a Copy button too. Drag its thumbnail into any
   app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
@@ -66,8 +67,8 @@ thin Objective-C layer for the macOS media APIs.
   and the order; double-click a card's title (or use the pencil button) to rename an item.
 - Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
   closes it.
-- Bloodshot lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
-  Bloodshot window open it has no Dock icon. The menu records, captures, opens Bloodshot and Settings.
+- Redframe lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
+  Redframe window open it has no Dock icon. The menu records, captures, opens Redframe and Settings.
 - Settings (⌘,): open at login, the screenshot panel, auto-copy, hide desktop icons, the
   pointer in screenshots, the screenshot shortcuts, and where exports go.
 - Deleting moves items to the Trash, with Undo on Home for a few seconds.
@@ -78,18 +79,18 @@ Needs macOS 15 or later on Apple Silicon and the Blood toolchain in `~/.blood/bi
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-./scripts/bundle.sh          # builds build/Bloodshot.app
-open build/Bloodshot.app
+./scripts/bundle.sh          # builds build/Redframe.app
+open build/Redframe.app
 ```
 
-On the first recording, macOS asks for Screen Recording permission. Allow Bloodshot in System
-Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Bloodshot.
+On the first recording, macOS asks for Screen Recording permission. Allow Redframe in System
+Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Redframe.
 
 Each rebuild with an ad-hoc signature looks like a new app to macOS, so it asks again. To keep the
 permission across rebuilds, create a local signing certificate once:
 
 ```sh
-./scripts/make-dev-cert.sh   # adds a "Bloodshot Dev" certificate to your login keychain
+./scripts/make-dev-cert.sh   # adds a "Redframe Dev" certificate to your login keychain
 ./scripts/bundle.sh          # now signs with it
 ```
 
@@ -114,12 +115,12 @@ Permissions then belong to the terminal app that starts it.
    - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Zoom
      (zoom scale and pace, automatic zoom), Camera (the facecam, for recordings with one),
      Audio, Captions, Export.
-4. Exports go to `~/Movies/Bloodshot/Exports`, or the folder chosen in Settings. The finished sheet
+4. Exports go to `~/Movies/Redframe/Exports`, or the folder chosen in Settings. The finished sheet
    can open, show or copy the file.
 
-Recordings live in `~/Movies/Bloodshot/<date and time>/`. Edits are saved beside each recording in
-`project.json` and never change the recording. If `project.json` cannot be read, Bloodshot keeps it
-as `project.json.bak` and starts fresh. Settings are in `~/Movies/Bloodshot/.settings.json`.
+Recordings live in `~/Movies/Redframe/<date and time>/`. Edits are saved beside each recording in
+`project.json` and never change the recording. If `project.json` cannot be read, Redframe keeps it
+as `project.json.bak` and starts fresh. Settings are in `~/Movies/Redframe/.settings.json`.
 
 ### Command-line flags
 

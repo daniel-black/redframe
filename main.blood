@@ -1,4 +1,4 @@
-/// Bloodshot: a screen recorder and editor for macOS.
+/// Redframe: a screen recorder and editor for macOS.
 ///
 /// The runner loop declares the windows the state needs, routes messages to `reel.app.on`, and
 /// after each turn pushes fresh pixels (the editor preview, library thumbnails) to the windows.
@@ -9,7 +9,7 @@ pub const PREVIEW_SLOT: u32 = 1u32
 priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg>, fd: i32) {
     let recording = s.recording()
     if !recording && !s.home_hidden {
-        sh.window_with(.Home, "Bloodshot", ui.app.WindowSpec {
+        sh.window_with(.Home, "Redframe", ui.app.WindowSpec {
             kind: .Standard { initial_size: ui.app.Size { w: reel.home.W, h: reel.home.H }, min: .Some(ui.app.Size { w: 860.0, h: 540.0 }) }
         })
         sh.on_close(.HomeClosed)
@@ -23,7 +23,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         sh.on_change({ info => .EditorResized { w: info.w, h: info.h } })
     }
     if s.settings_open {
-        sh.window_with(.Settings, "Bloodshot Settings", ui.app.WindowSpec {
+        sh.window_with(.Settings, "Redframe Settings", ui.app.WindowSpec {
             kind: .Standard { initial_size: ui.app.Size { w: reel.settings.W, h: reel.settings.H }, min: .Some(ui.app.Size { w: 620.0, h: 400.0 }) }
         })
         sh.on_close(.SettingsClosed)
@@ -40,7 +40,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     let pw = ps[2].to_f32()
     let ph = ps[3].to_f32()
     if s.phase == .Starting || s.phase == .Recording || s.phase == .Saving {
-        sh.window_with(.Hud, "Bloodshot Recording", ui.app.WindowSpec {
+        sh.window_with(.Hud, "Redframe Recording", ui.app.WindowSpec {
             kind: .FloatingPanel {
                 size: ui.app.Size { w: reel.hud.HUD_W, h: reel.hud.HUD_H }
                 origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.HUD_W) * 0.5, y: vy + 28.0 })
@@ -50,7 +50,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
         })
     }
     if s.phase == .Countdown {
-        sh.window_with(.Countdown, "Bloodshot Countdown", ui.app.WindowSpec {
+        sh.window_with(.Countdown, "Redframe Countdown", ui.app.WindowSpec {
             kind: .OverlayHud {
                 size: ui.app.Size { w: reel.hud.COUNT_W, h: reel.hud.COUNT_H }
                 origin: .Some(ui.app.Point { x: vx + (vw - reel.hud.COUNT_W) * 0.5, y: vy + (vh - reel.hud.COUNT_H) * 0.5 })
@@ -61,7 +61,7 @@ priv fn shell(s: reel.app.State, mut sh: ui.app.Shell<reel.app.Win, reel.app.Msg
     }
     if s.shot_dir.len() > 0 && !recording {
         // The quick-actions panel sits in the bottom-right corner of the screen it captured.
-        sh.window_with(.Shot, "Bloodshot Screenshot", ui.app.WindowSpec {
+        sh.window_with(.Shot, "Redframe Screenshot", ui.app.WindowSpec {
             kind: .FloatingPanel {
                 size: ui.app.Size { w: reel.hud.SHOT_W, h: reel.hud.SHOT_H }
                 origin: .Some(ui.app.Point { x: px + pw - reel.hud.SHOT_W - 20.0, y: py + ph - reel.hud.SHOT_H - 20.0 })
@@ -161,7 +161,7 @@ pub fn main() -> u8 {
             reel.native.Native.menubar_recording(if s.recording() { 1 } else { 0 })
             // An area recording dims the rest of the screens.
             reel.app.sync_area_dim(mut s)
-            // With no Bloodshot window open, Bloodshot lives in the menu bar only (no Dock icon).
+            // With no Redframe window open, Redframe lives in the menu bar only (no Dock icon).
             let windowless = !r.is_open(.Home) && !r.is_open(.Editor) && !r.is_open(.Settings) && s.home_hidden && !s.has_doc && !s.settings_open
             if windowless != s.accessory {
                 s.accessory = windowless
@@ -219,7 +219,7 @@ pub fn main() -> u8 {
                     if reel.tips.rect(lw.session.scene, ui.key("shot").child("th")) is .Some(rc) { drag_rect = rc }
                     r.restore_slot(ix, move lw)
                     if spec != s.tips_shot {
-                        reel.native.Native.set_tooltips(reel.app.bytes("Bloodshot Screenshot"), reel.app.bytes(spec))
+                        reel.native.Native.set_tooltips(reel.app.bytes("Redframe Screenshot"), reel.app.bytes(spec))
                         s.tips_shot = spec
                     }
                 }
@@ -232,7 +232,7 @@ pub fn main() -> u8 {
             if drag_key != s.shot_drag_key {
                 s.shot_drag_key = drag_key.clone()
                 let png = if drag_key.len() > 0 { reel.app.still_png(s.shot_dir) } else { "" }
-                reel.native.Native.shot_drag(reel.app.bytes("Bloodshot Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), reel.app.bytes(png))
+                reel.native.Native.shot_drag(reel.app.bytes("Redframe Screenshot"), drag_rect.0.to_f64(), drag_rect.1.to_f64(), drag_rect.2.to_f64(), drag_rect.3.to_f64(), reel.app.bytes(png))
             }
             // Home: a new day changes the card dates and groups.
             let today = reel.library.local_now()[0..10].clone()
@@ -253,7 +253,7 @@ pub fn main() -> u8 {
                         r.wake_now()
                     }
                     if spec != s.tips_home {
-                        reel.native.Native.set_tooltips(reel.app.bytes("Bloodshot"), reel.app.bytes(spec))
+                        reel.native.Native.set_tooltips(reel.app.bytes("Redframe"), reel.app.bytes(spec))
                         s.tips_home = spec
                     }
                 }
@@ -268,13 +268,13 @@ pub fn main() -> u8 {
             }
             // The recording controls: no rectangular window shadow behind the rounded pill.
             if r.is_open(.Hud) {
-                if !s.hud_styled { s.hud_styled = reel.native.Native.style_panel(reel.app.bytes("Bloodshot Recording"), reel.hud.HUD_RADIUS.to_f64()) == 1 }
+                if !s.hud_styled { s.hud_styled = reel.native.Native.style_panel(reel.app.bytes("Redframe Recording"), reel.hud.HUD_RADIUS.to_f64()) == 1 }
             } else {
                 s.hud_styled = false
             }
             // The quick-actions panel: rounded look and its thumbnail.
             if r.is_open(.Shot) {
-                if !s.shot_styled { s.shot_styled = reel.native.Native.style_panel(reel.app.bytes("Bloodshot Screenshot"), reel.hud.SHOT_RADIUS.to_f64()) == 1 }
+                if !s.shot_styled { s.shot_styled = reel.native.Native.style_panel(reel.app.bytes("Redframe Screenshot"), reel.hud.SHOT_RADIUS.to_f64()) == 1 }
                 if s.shot_thumb_dirty {
                     s.shot_thumb_dirty = false
                     let path = std.path.join(s.shot_dir, "thumb.jpg")

@@ -3,10 +3,10 @@
 // logs pointer moves, clicks, key presses and cursor shapes, the area picker and the global
 // stop shortcut.
 //
-// The video is captured without the cursor. Bloodshot draws the cursor itself from `events.tsv`,
+// The video is captured without the cursor. Redframe draws the cursor itself from `events.tsv`,
 // so it can smooth it, enlarge it and add click effects.
 #if !__has_feature(objc_arc)
-#error "Bloodshot's native code requires ARC"
+#error "Redframe's native code requires ARC"
 #endif
 #import "reel.h"
 #import <AVFoundation/AVFoundation.h>
@@ -22,7 +22,7 @@
 // Permissions
 // ---------------------------------------------------------------------------------------------
 
-// 1 when Bloodshot may record the screen. With `request`, asks macOS (once) and returns the result.
+// 1 when Redframe may record the screen. With `request`, asks macOS (once) and returns the result.
 uint64_t reel_screen_access(uint64_t request) {
     if (CGPreflightScreenCaptureAccess()) return 1;
     if (request) return CGRequestScreenCaptureAccess() ? 1 : 0;
@@ -750,7 +750,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             if (offset > 0) {
                 copy = copy_retimed_sample(sb, offset);
                 if (!copy) {
-                    [self fail:@"Bloodshot could not retime the recording."];
+                    [self fail:@"Redframe could not retime the recording."];
                     return;
                 }
                 send = copy;
@@ -758,7 +758,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             BOOL ok = [self.videoIn appendSampleBuffer:send];
             if (copy) CFRelease(copy);
             if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
-                [self fail:@"Bloodshot could not write the recording (is the disk full?)"];
+                [self fail:@"Redframe could not write the recording (is the disk full?)"];
                 return;
             }
             atomic_store(&_footage, true);
@@ -786,7 +786,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
         if (offset > 0) {
             copy = copy_retimed_sample(sb, offset);
             if (!copy) {
-                [self fail:@"Bloodshot could not retime the recording."];
+                [self fail:@"Redframe could not retime the recording."];
                 return;
             }
             send = copy;
@@ -794,7 +794,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
         BOOL ok = [input appendSampleBuffer:send];
         if (copy) CFRelease(copy);
         if (!ok || self.writer.status == AVAssetWriterStatusFailed) {
-            [self fail:@"Bloodshot could not write the recording (is the disk full?)"];
+            [self fail:@"Redframe could not write the recording (is the disk full?)"];
             return;
         }
     }
@@ -850,11 +850,11 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     // One shift maps the session clock to the host clock and removes the pauses.
     double shift = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) - t + offset;
     CMSampleBufferRef copy = copy_shifted_sample(sb, shift, 1000000000);
-    if (!copy) { [self cameraFailed:@"Bloodshot could not retime the camera."]; return; }
+    if (!copy) { [self cameraFailed:@"Redframe could not retime the camera."]; return; }
     BOOL ok = [self.camIn appendSampleBuffer:copy];
     CFRelease(copy);
     if (!ok || self.camWriter.status == AVAssetWriterStatusFailed) {
-        [self cameraFailed:self.camWriter.error.localizedDescription ?: @"Bloodshot could not write the camera."];
+        [self cameraFailed:self.camWriter.error.localizedDescription ?: @"Redframe could not write the camera."];
         return;
     }
     _camFrames = true;
@@ -863,7 +863,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
 // Camera queue. Stops recording the camera; the screen recording goes on.
 - (void)cameraFailed:(NSString *)msg {
     if (atomic_exchange(&_camFailed, true)) return;
-    NSLog(@"Bloodshot camera: %@", msg);
+    NSLog(@"Redframe camera: %@", msg);
     reel_post([@"camera-error " stringByAppendingString:msg]);
 }
 
@@ -878,7 +878,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     NSError *e = nil;
     AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeQuickTimeMovie error:&e];
-    if (!writer) return e.localizedDescription ?: @"Bloodshot cannot create the camera file.";
+    if (!writer) return e.localizedDescription ?: @"Redframe cannot create the camera file.";
     // About 6 Mbit/s at 1080p30.
     double bits = MIN(MAX((double)w * (double)h * 30 * 0.1, 2e6), 12e6);
     NSDictionary *video = @{
@@ -924,7 +924,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     [w endSessionAtSourceTime:CMTimeMakeWithSeconds(stop, 600000)];
     [w finishWritingWithCompletionHandler:^{
         BOOL ok = w.status == AVAssetWriterStatusCompleted;
-        if (!ok) NSLog(@"Bloodshot camera: %@", w.error.localizedDescription ?: @"camera.mov was not saved");
+        if (!ok) NSLog(@"Redframe camera: %@", w.error.localizedDescription ?: @"camera.mov was not saved");
         dispatch_async(dispatch_get_main_queue(), ^{ done(ok); });
     }];
     return YES;
@@ -937,7 +937,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     _camPending = NO;
     _camOK = NO;
     AVAssetWriter *w = self.camWriter;
-    NSLog(@"Bloodshot camera: camera.mov did not finish in time; it was dropped");
+    NSLog(@"Redframe camera: camera.mov did not finish in time; it was dropped");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         if (w.status == AVAssetWriterStatusWriting) [w cancelWriting];
         [[NSFileManager defaultManager] removeItemAtURL:w.outputURL error:nil];
@@ -1178,7 +1178,7 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
             if (g_rec != rec) return;
             if (error || !content) {
                 g_rec = nil;
-                [rec fail:error.localizedDescription ?: @"Bloodshot cannot see the screen. Check Screen Recording permission."];
+                [rec fail:error.localizedDescription ?: @"Redframe cannot see the screen. Check Screen Recording permission."];
                 return;
             }
             NSMutableArray *mine = [NSMutableArray array];
@@ -1335,12 +1335,12 @@ static void ensure_hotkey_handler(void) {
 // The global shortcuts: Option-Shift-2 (record a window: posts `rec-hotkey`), -3 (display),
 // -4 (area), -5 (front window), -6 (the previous area again): `shot display|area|window|previous`;
 // Control-Option-Shift-3 and -4 record the display under the pointer or an area
-// (`rec-display-hotkey`, `rec-area-hotkey`). They stay on while Bloodshot runs.
+// (`rec-display-hotkey`, `rec-area-hotkey`). They stay on while Redframe runs.
 static EventHotKeyRef g_shot_keys[7];
 
 void reel_shot_hotkeys(uint64_t on) {
-    // Development only: BLOODSHOT_NO_HOTKEYS leaves the global shortcuts to another copy.
-    if (on && getenv("BLOODSHOT_NO_HOTKEYS")) return;
+    // Development only: REDFRAME_NO_HOTKEYS leaves the global shortcuts to another copy.
+    if (on && getenv("REDFRAME_NO_HOTKEYS")) return;
     UInt32 codes[7] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_3, kVK_ANSI_4};
     for (int i = 0; i < 7; i++) {
         if (on && !g_shot_keys[i]) {
@@ -1368,7 +1368,7 @@ static NSMutableArray<NSWindow *> *g_area_windows;
 static void area_finish(NSRect global, BOOL ok);
 
 // The pickers are non-activating panels: they take the mouse and Esc without activating
-// Bloodshot, so Home or the editor never jumps in front of what is being picked, and the app
+// Redframe, so Home or the editor never jumps in front of what is being picked, and the app
 // that was in front keeps its place.
 @interface ReelAreaWindow : NSPanel
 @end
@@ -1405,7 +1405,7 @@ static void picker_show(NSArray<NSWindow *> *windows) {
     [key makeFirstResponder:key.contentView];
 }
 
-// While a picker is open, Bloodshot's own windows step aside: captures leave them out, so the
+// While a picker is open, Redframe's own windows step aside: captures leave them out, so the
 // dimmed screen then shows exactly what the capture gets. They come back shortly after, once the
 // capture has its frame (or the recording has closed Home).
 static NSMutableArray<NSWindow *> *g_stepped_aside;
@@ -1525,7 +1525,7 @@ static void area_finish(NSRect r, BOOL ok) {
     g_area_windows = nil;
     own_windows_back();
     if (!ok) { reel_post(@"area-cancel"); return; }
-    // AppKit's origin is the bottom-left of the main screen; Bloodshot uses the top-left.
+    // AppKit's origin is the bottom-left of the main screen; Redframe uses the top-left.
     double top = primary_height() - (r.origin.y + r.size.height);
     reel_post([NSString stringWithFormat:@"area %.0f %.0f %.0f %.0f", r.origin.x, top, r.size.width, r.size.height]);
 }
@@ -1729,8 +1729,8 @@ void reel_pick_window_cancel(void) {
 // The recorded area: while an area recording runs, the rest of every screen is dimmed
 // ---------------------------------------------------------------------------------------------
 //
-// Click-through windows just above normal windows (Bloodshot's recording controls and floating
-// panels stay above them). Recordings leave out Bloodshot's windows, so the dim never shows in
+// Click-through windows just above normal windows (Redframe's recording controls and floating
+// panels stay above them). Recordings leave out Redframe's windows, so the dim never shows in
 // the video.
 
 @interface ReelDimView : NSView
@@ -1802,10 +1802,10 @@ void reel_open_file(const uint8_t *p, size_t n) {
     [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:reel_str(p, n)]];
 }
 
-// Brings Bloodshot to the front.
+// Brings Redframe to the front.
 void reel_activate(void) { [NSApp activateIgnoringOtherApps:YES]; }
 
-// Hides or shows Bloodshot's Dock icon (used while recording a display, so the icon does not
+// Hides or shows Redframe's Dock icon (used while recording a display, so the icon does not
 // bounce in the video). 0 regular, 1 accessory.
 void reel_set_accessory(uint64_t on) {
     [NSApp setActivationPolicy:on ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
@@ -1826,12 +1826,13 @@ void reel_main_screen(double *out, size_t n) {
     out[3] = v.size.height;
 }
 
-// The folder that holds every recording (~/Movies/Bloodshot), created if needed. The app was
-// called Reel before: the first time, its library (~/Movies/Reel) is renamed to the new name, so
-// recordings, screenshots and settings carry over. It is never merged into an existing folder.
+// The folder that holds every recording (~/Movies/Redframe), created if needed. The app was
+// called Bloodshot, and Reel before that: the first time, the old library (~/Movies/Bloodshot, or
+// else ~/Movies/Reel) is renamed to the new name, so recordings, screenshots and settings carry
+// over. It is never merged into an existing folder.
 static NSString *library_dir(void) {
-    // Development only: BLOODSHOT_LIBRARY points the app at another library (no migration).
-    const char *over = getenv("BLOODSHOT_LIBRARY");
+    // Development only: REDFRAME_LIBRARY points the app at another library (no migration).
+    const char *over = getenv("REDFRAME_LIBRARY");
     if (over && over[0]) {
         NSString *d = @(over);
         [[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
@@ -1839,12 +1840,14 @@ static NSString *library_dir(void) {
     }
     NSString *movies = NSSearchPathForDirectoriesInDomains(NSMoviesDirectory, NSUserDomainMask, YES).firstObject
         ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Movies"];
-    NSString *dir = [movies stringByAppendingPathComponent:@"Bloodshot"];
+    NSString *dir = [movies stringByAppendingPathComponent:@"Redframe"];
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *old = [movies stringByAppendingPathComponent:@"Reel"];
-    BOOL isdir = NO;
-    if (![fm fileExistsAtPath:dir] && [fm fileExistsAtPath:old isDirectory:&isdir] && isdir) {
-        [fm moveItemAtPath:old toPath:dir error:nil];
+    for (NSString *name in @[@"Bloodshot", @"Reel"]) {
+        NSString *old = [movies stringByAppendingPathComponent:name];
+        BOOL isdir = NO;
+        if (![fm fileExistsAtPath:dir] && [fm fileExistsAtPath:old isDirectory:&isdir] && isdir) {
+            [fm moveItemAtPath:old toPath:dir error:nil];
+        }
     }
     [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
     return dir;
@@ -1866,7 +1869,7 @@ uint64_t reel_new_recording_dir(uint8_t *buf, size_t cap) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Dev self-test: posts mouse events into Bloodshot's own event queue (never system-wide).
+// Dev self-test: posts mouse events into Redframe's own event queue (never system-wide).
 // REEL_CLICKS="x,y;x,y;..." in window points from the top left; REEL_CLICK_MS spaces them out.
 // ---------------------------------------------------------------------------------------------
 
@@ -1892,7 +1895,7 @@ void reel_selftest(void) {
         NSPoint p = NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue]);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             NSWindow *w = nil;
-            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Bloodshot"]) w = c;
+            for (NSWindow *c in NSApp.windows) if ([c.title isEqualToString:@"Redframe"]) w = c;
             if (!w) { fprintf(stderr, "selftest: no window\n"); return; }
             fprintf(stderr, "selftest: click %.0f,%.0f\n", p.x, p.y);
             post_mouse(w, NSEventTypeMouseMoved, p);

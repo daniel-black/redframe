@@ -1,4 +1,4 @@
-/// Bloodshot's state, its messages and how each message changes the state.
+/// Redframe's state, its messages and how each message changes the state.
 ///
 /// One `State` drives every window: the home window (sources, options, library), the
 /// countdown, the recording controls and the editor. Native work (capture, playback, export)
@@ -421,7 +421,7 @@ pub struct State {
     /// The cue being edited (its start in source time; negative for none), and its text field.
     pub cap_sel: f64 = -1.0
     pub cap_text: str = ""
-    /// Bloodshot is the frontmost app (Home's live preview and window list update only then).
+    /// Redframe is the frontmost app (Home's live preview and window list update only then).
     pub app_active: bool = true
     /// A recording error to show once its saved part opens (the recorder posts rec-error, then
     /// rec-done for the footage written before the failure).
@@ -435,7 +435,7 @@ pub struct State {
     pub login: u64 = 0
     /// A problem to show in the Settings window.
     pub settings_note: str = ""
-    /// True while Bloodshot has no Dock icon (no Bloodshot window is open; the menu bar item remains).
+    /// True while Redframe has no Dock icon (no Redframe window is open; the menu bar item remains).
     pub accessory: bool = false
     /// The name of the item just moved to the Trash, and until when Home offers Undo.
     pub trashed_name: str = ""
@@ -613,7 +613,7 @@ priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Nativ
         s.trashed_name = name
         s.trash_until = now() + TRASH_UNDO_SECS
     } else {
-        s.error = "Bloodshot could not move this item to the Trash."
+        s.error = "Redframe could not move this item to the Trash."
     }
     s.refresh_library()
 }
@@ -634,7 +634,7 @@ pub fn State.doc_name(s: State) -> str {
 
 /// The editor window's title: the item's name, so the Window menu and Mission Control show it.
 pub fn State.editor_title(s: State) -> str {
-    "${s.doc_name()} — Bloodshot Editor"
+    "${s.doc_name()} — Redframe Editor"
 }
 
 /// A screen's visible frame: display id 0 is the screen under the pointer.
@@ -685,7 +685,7 @@ priv fn open_settings(mut s: State) needs { reel.native.Native } {
 
 /// Saves the settings; a failure shows in the Settings window.
 priv fn save_settings(mut s: State) needs { std.sys.Fs } {
-    if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Bloodshot could not save the settings." }
+    if !reel.settings.save(s.library_root, s.settings) { s.settings_note = "Redframe could not save the settings." }
 }
 
 /// Where exports go.
@@ -700,7 +700,7 @@ priv fn exports_folder(s: State) -> str needs { std.sys.Fs } {
     if made { folder } else { "" }
 }
 
-/// The user's home folder (the library is ~/Movies/Bloodshot).
+/// The user's home folder (the library is ~/Movies/Redframe).
 pub fn State.home_dir(s: State) -> str {
     let movies = std.path.parent(s.library_root) ?? ""
     std.path.parent(movies) ?? ""
@@ -745,7 +745,7 @@ priv fn push_undo(mut s: State, before: str) {
 /// True while something on screen moves on its own, so the runner needs a frame timer.
 pub fn State.needs_tick(s: State) -> bool {
     // Editor work counts only while a document is open: a stale counter must never keep a
-    // windowless Bloodshot ticking at 60 Hz in the menu bar.
+    // windowless Redframe ticking at 60 Hz in the menu bar.
     let editor = s.has_doc && (s.playing || s.hot > 0 || (s.dirty && s.save_at > 0.0) || s.drag.is_some())
     s.phase == .Countdown || s.phase == .Starting || s.phase == .Recording || s.phase == .Saving
         || editor || s.export == .Running || s.notice.len() > 0
@@ -753,7 +753,7 @@ pub fn State.needs_tick(s: State) -> bool {
 
 /// The recording folder's name, used when no export name is set.
 pub fn State.default_export_stem(s: State) -> str {
-    s.doc.dir.split("/").get_cloned(s.doc.dir.split("/").len() - 1) ?? "Bloodshot"
+    s.doc.dir.split("/").get_cloned(s.doc.dir.split("/").len() - 1) ?? "Redframe"
 }
 
 /// The export file name without the extension: the typed name if it has any usable text.
@@ -1036,7 +1036,7 @@ priv fn take_shot(mut s: State, kind: str) needs { reel.native.Native } {
     if s.recording() || s.phase != .Idle { return }
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Redframe."
         return
     }
     s.screen_ok = true
@@ -1125,7 +1125,7 @@ priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     if !s.has_doc || s.is_still() { return }
     let folder = exports_folder(s)
     if folder.len() == 0 {
-        say(mut s, "Bloodshot could not create the folder ${s.exports_dir()}.")
+        say(mut s, "Redframe could not create the folder ${s.exports_dir()}.")
         return
     }
     let spec: Vec<f64> = Vec.filled(reel.plan.SPEC, 0.0)
@@ -1134,7 +1134,7 @@ priv fn save_frame(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let path = export_path_for(folder, "${s.export_file_stem()} frame $at", "png")
     let ok = reel.native.Native.frame_export(spec[0], bytes(full_style(s.doc)), spec, bytes(path), 0, s.doc.rec.meta.scale) == 1
     if !ok {
-        say(mut s, "Bloodshot could not save this frame.")
+        say(mut s, "Redframe could not save this frame.")
         return
     }
     s.export = .Done
@@ -1309,7 +1309,7 @@ pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, reel.native.Native 
     if title == shown { return }
     // Typing the source name back drops the custom title.
     let custom = if title == source { "" } else { title }
-    if !set_item_title(mut s, dir, custom) { s.error = "Bloodshot could not rename this item." }
+    if !set_item_title(mut s, dir, custom) { s.error = "Redframe could not rename this item." }
 }
 
 /// Writes a custom title into the item's project.json; the open editor takes it too. The folder
@@ -1381,7 +1381,7 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
     s.error = ""
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Redframe."
         return
     }
     s.screen_ok = true
@@ -1402,7 +1402,7 @@ priv fn begin_record(mut s: State) needs { reel.native.Native } {
 priv fn pick_window(mut s: State) needs { reel.native.Native } {
     if reel.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
-        s.error = "Allow screen recording in System Settings, then reopen Bloodshot."
+        s.error = "Allow screen recording in System Settings, then reopen Redframe."
         s.home_hidden = false
         return
     }
@@ -1448,7 +1448,7 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
     }
     let started = reel.native.Native.record_start(bytes(std.json.encode(cfg))) == 1
     if !started {
-        s.error = "Bloodshot could not start recording."
+        s.error = "Redframe could not start recording."
         s.phase = .Idle
         s.picked_window = 0
         return
@@ -1498,7 +1498,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     }
     if d.rec.meta.kind == "still" {
         if reel.native.Native.still_open(bytes(still_png(dir))) == 0 {
-            s.error = "Bloodshot could not open this screenshot."
+            s.error = "Redframe could not open this screenshot."
             s.home_hidden = false
             return
         }
@@ -1508,7 +1508,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
         // Duration, width, height, audio tracks, then whether camera.mov opened and its shape.
         let info: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         if reel.native.Native.media_open(bytes(std.path.join(dir, "screen.mov")), mut info) == 0 {
-            s.error = "Bloodshot could not open this recording's video."
+            s.error = "Redframe could not open this recording's video."
             s.home_hidden = false
             return
         }
@@ -1563,7 +1563,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
     // The window title changes with the document: send the tooltips again.
     s.tips_editor = ""
     if d_damaged(s) {
-        say_long(mut s, "Bloodshot could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
+        say_long(mut s, "Redframe could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
     }
 }
 
@@ -1593,7 +1593,7 @@ priv fn picture_colors(s: State) -> Vec<reel.palette.Swatch> needs { reel.native
 /// Saves the project. Returns false (and says so) when the write failed.
 priv fn save_doc(mut s: State) -> bool needs { std.sys.Fs, reel.native.Native } {
     if reel.store.save(s.doc) { return true }
-    say_long(mut s, "Bloodshot could not save your edits. Check that the disk has free space.")
+    say_long(mut s, "Redframe could not save your edits. Check that the disk has free space.")
     false
 }
 
@@ -1667,7 +1667,7 @@ priv fn make_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let a = reel.native.Native.speech_access(1)
     if a == 3 {
         s.captions = reel.captions.FAILED
-        s.caption_note = "This copy of Bloodshot cannot use speech recognition. Open the Bloodshot app to make captions."
+        s.caption_note = "This copy of Redframe cannot use speech recognition. Open the Redframe app to make captions."
     } else if a == 1 {
         caption_denied(mut s)
     } else if a == 0 {
@@ -1680,7 +1680,7 @@ priv fn make_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
 
 priv fn caption_denied(mut s: State) {
     s.captions = reel.captions.FAILED
-    s.caption_note = "Bloodshot cannot use speech recognition. Allow it in System Settings > Privacy & Security > Speech Recognition."
+    s.caption_note = "Redframe cannot use speech recognition. Allow it in System Settings > Privacy & Security > Speech Recognition."
 }
 
 priv fn start_captions(mut s: State) needs { std.sys.Fs, reel.native.Native } {
@@ -1721,7 +1721,7 @@ priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, reel.native.Na
 
 priv fn caption_unreadable(mut s: State) {
     s.captions = reel.captions.FAILED
-    s.caption_note = "Bloodshot could not read the captions it made. Try again."
+    s.caption_note = "Redframe could not read the captions it made. Try again."
 }
 
 /// Saves the subtitle file beside a finished video export, when asked for.
@@ -1770,7 +1770,7 @@ priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, reel.native.Na
         true
     } catch { std.sys.IoError { .. } => false }
     if !ok {
-        say(mut s, "Bloodshot could not copy that image.")
+        say(mut s, "Redframe could not copy that image.")
         return
     }
     begin_edit(mut s, 0)
@@ -2160,7 +2160,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "still-done" {
         s.refresh_library()
         if s.settings.auto_copy {
-            if !copy_still_dir(s, arg) { s.error = "Bloodshot could not copy the screenshot." }
+            if !copy_still_dir(s, arg) { s.error = "Redframe could not copy the screenshot." }
         }
         if s.settings.show_panel {
             s.shot_screen = screen_frame(0)
@@ -2207,7 +2207,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         reel.native.Native.activate()
         if s.rec_error.len() > 0 {
             // The recording stopped early; its first part was saved.
-            if s.has_doc { say_long(mut s, "The recording stopped early (${s.rec_error}). Bloodshot saved what it recorded.") }
+            if s.has_doc { say_long(mut s, "The recording stopped early (${s.rec_error}). Redframe saved what it recorded.") }
             s.rec_error = ""
         }
         if s.auto_export && s.has_doc {
@@ -2259,7 +2259,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         let n = std.num.parse_u64(arg) ?? 0
         say(mut s, if n == 0 { "No text found in this screenshot." } else { "Copied the text ($n characters)." })
     } else if name == "ocr-error" {
-        say(mut s, "Bloodshot could not read the text: $arg")
+        say(mut s, "Redframe could not read the text: $arg")
     } else if name == "shot-click" {
         if s.shot_dir.len() > 0 {
             let dir = s.shot_dir.clone()
@@ -2278,10 +2278,10 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             save_settings(mut s)
         }
     } else if name == "login-error" {
-        s.settings_note = "Bloodshot could not change this: $arg"
+        s.settings_note = "Redframe could not change this: $arg"
     } else if name == "hotkey-error" {
         let keys = hotkey_label(std.num.parse_u64(arg) ?? 0)
-        s.error = "Another app already uses $keys, so that Bloodshot shortcut does not work. Quit the other app or change its shortcut."
+        s.error = "Another app already uses $keys, so that Redframe shortcut does not work. Quit the other app or change its shortcut."
         if s.home_hidden && s.has_doc { say_long(mut s, s.error.clone()) }
     } else if name == "hotkey" {
         stop_record(mut s, false)
@@ -2341,7 +2341,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         let parts = arg.split("\t")
         if s.has_doc && parts.len() > 0 && parts[0] == captions_path(s) {
             s.captions = reel.captions.FAILED
-            s.caption_note = parts.get_cloned(1) ?? "Bloodshot could not make captions."
+            s.caption_note = parts.get_cloned(1) ?? "Redframe could not make captions."
         }
     } else if name == "caption-lang" {
         // The language menu.
@@ -2382,7 +2382,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
     } else if name == "mic-access" {
         if arg == "0" {
             s.mic = false
-            s.error = "Bloodshot cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
+            s.error = "Redframe cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
         }
     } else if name == "ended" {
         s.playing = false
@@ -2415,7 +2415,7 @@ priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let folder = exports_folder(s)
     if folder.len() == 0 {
         s.export = .Failed
-        s.export_error = "Bloodshot could not create the folder ${s.exports_dir()}."
+        s.export_error = "Redframe could not create the folder ${s.exports_dir()}."
         return
     }
     let o = s.doc.project.output
@@ -2425,7 +2425,7 @@ priv fn export_still(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     style.jpeg_quality = reel.project.jpeg_quality(o)
     if reel.native.Native.still_export(bytes(still_png(s.doc.dir)), bytes(std.json.encode(style)), bytes(path), 0, s.doc.rec.meta.scale) == 0 {
         s.export = .Failed
-        s.export_error = "Bloodshot could not save the image."
+        s.export_error = "Redframe could not save the image."
         return
     }
     s.export = .Done
@@ -2476,7 +2476,7 @@ priv fn start_export(mut s: State) needs { std.sys.Fs, reel.native.Native } {
     let folder = exports_folder(s)
     if folder.len() == 0 {
         s.export = .Failed
-        s.export_error = "Bloodshot could not create the folder ${s.exports_dir()}."
+        s.export_error = "Redframe could not create the folder ${s.exports_dir()}."
         return
     }
     let path = export_path_for(folder, s.export_file_stem(), if gif { "gif" } else { "mp4" })
@@ -2603,7 +2603,7 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, reel.native.Nat
                 start_capture(mut s)
                 s.auto_secs = secs
             } else {
-                s.error = "Bloodshot needs Screen Recording permission."
+                s.error = "Redframe needs Screen Recording permission."
             }
             i += 1
         } else if a == "--open" && i + 1 < args.len() {
@@ -2719,7 +2719,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if !s.mic {
                 let st = reel.native.Native.mic_access(1)
                 if st == 1 {
-                    s.error = "Bloodshot cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
+                    s.error = "Redframe cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
                     return
                 }
             }
@@ -2749,7 +2749,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .ShotCopy => {
             let dir = s.shot_dir.clone()
-            if copy_still_dir(s, dir) { s.shot_until = now() + 2.0 } else { s.error = "Bloodshot could not copy the screenshot." }
+            if copy_still_dir(s, dir) { s.shot_until = now() + 2.0 } else { s.error = "Redframe could not copy the screenshot." }
         }
         .ShotEdit => {
             let dir = s.shot_dir.clone()
@@ -2765,7 +2765,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .ShotPin => {
             let dir = s.shot_dir.clone()
             s.shot_dir = ""
-            if reel.native.Native.pin(bytes(still_png(dir))) == 0 { s.error = "Bloodshot could not pin the screenshot." }
+            if reel.native.Native.pin(bytes(still_png(dir))) == 0 { s.error = "Redframe could not pin the screenshot." }
         }
         .ShotTrash => {
             let dir = s.shot_dir.clone()
@@ -2888,7 +2888,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if !s.is_still() { return }
             let p = still_png(s.doc.dir)
             let ok = reel.native.Native.still_export(bytes(p), bytes(full_style(s.doc)), bytes(""), 1, s.doc.rec.meta.scale) == 1
-            say(mut s, if ok { "Copied to the clipboard." } else { "Bloodshot could not copy the image." })
+            say(mut s, if ok { "Copied to the clipboard." } else { "Redframe could not copy the image." })
         }
         .SaveFrame => save_frame(mut s)
         .Record => {
@@ -2907,7 +2907,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 s.copied_dir = dir
                 s.copied_until = now() + 1.5
             } else {
-                s.error = "Bloodshot could not copy the screenshot."
+                s.error = "Redframe could not copy the screenshot."
             }
         }
         .OpenItem { i } => {
@@ -2954,7 +2954,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .UndoTrash => {
             if s.trash_until == 0.0 { return }
             s.trash_until = 0.0
-            if reel.native.Native.untrash() == 0 { s.error = "Bloodshot could not put the item back. It is still in the Trash." }
+            if reel.native.Native.untrash() == 0 { s.error = "Redframe could not put the item back. It is still in the Trash." }
             s.refresh_library()
         }
         .QuitTick => {
@@ -3003,7 +3003,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.rename_field = ui.Id.none()
         }
         .HomeClosed => {
-            // Bloodshot keeps running in the menu bar, so the screenshot shortcuts still work.
+            // Redframe keeps running in the menu bar, so the screenshot shortcuts still work.
             s.home_hidden = true
             hover_to(mut s, NO_HOVER)
         }
@@ -3476,7 +3476,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 say(mut s, "Copied. Paste the file into any app.")
                 s.export = .Idle
             } else {
-                say(mut s, "Bloodshot could not copy the file.")
+                say(mut s, "Redframe could not copy the file.")
             }
         }
         .OpenExport => {

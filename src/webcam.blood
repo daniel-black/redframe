@@ -80,7 +80,7 @@ pub fn toggle(mut s: reel.app.State) needs { reel.native.Native } {
     let st = reel.native.Native.camera_access(1)
     if st == 1 {
         s.camera_ok = false
-        s.error = "Bloodshot cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
+        s.error = "Redframe cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
         return
     }
     refresh(mut s)
@@ -96,7 +96,7 @@ pub fn access_answer(mut s: reel.app.State, ok: bool) needs { reel.native.Native
         refresh(mut s)
     } else {
         s.camera = false
-        s.error = "Bloodshot cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
+        s.error = "Redframe cannot use the camera. Allow it in System Settings > Privacy & Security > Camera."
     }
 }
 

@@ -67,6 +67,15 @@ uint64_t redframe_av_access(NSString *mediaType, uint64_t request, NSString *eve
 }
 
 // ---------------------------------------------------------------------------------------------
+// Pixel buffers
+// ---------------------------------------------------------------------------------------------
+
+NSDictionary *redframe_metal_bgra_attrs(void) {
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+}
+
+// ---------------------------------------------------------------------------------------------
 // Audio reading
 // ---------------------------------------------------------------------------------------------
 

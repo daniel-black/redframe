@@ -12,10 +12,6 @@
 #import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
-static NSDictionary *pixel_buffer_attrs(void) {
-    return @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
-}
-
 // ---------------------------------------------------------------------------------------------
 // App icons
 // ---------------------------------------------------------------------------------------------
@@ -59,7 +55,7 @@ static NSImage *app_icon_image(NSString *bundle, NSString *name) {
 // Draws `img` into a new `px` x `px` BGRA pixel buffer (premultiplied alpha). Retained (+1).
 static CVPixelBufferRef icon_pixels(NSImage *img, size_t px) CF_RETURNS_RETAINED {
     CVPixelBufferRef pb = NULL;
-    CVPixelBufferCreate(NULL, px, px, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)pixel_buffer_attrs(), &pb);
+    CVPixelBufferCreate(NULL, px, px, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)redframe_metal_bgra_attrs(), &pb);
     if (!pb) return NULL;
     CVPixelBufferLockBaseAddress(pb, 0);
     void *base = CVPixelBufferGetBaseAddress(pb);

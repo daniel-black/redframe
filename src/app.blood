@@ -625,11 +625,7 @@ impl Region for redframe.face.Span { fn bounds(r: Self) -> (f64, f64) { (r.start
 
 /// Sorts regions by start.
 priv fn sort_regions<T: Region>(mut v: Vec<T>) {
-    v.sort_by { a, b =>
-        let x = a.bounds().0
-        let y = b.bounds().0
-        if x < y { .Less } else if x > y { .Greater } else { .Equal }
-    }
+    v.sort_by { a, b => redframe.math.order(a.bounds().0, b.bounds().0) }
 }
 
 /// Adds a region to a track, keeps the track sorted by start, and returns the region's index.
@@ -2053,8 +2049,8 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
                 let (lo, hi) = region_room(s.doc.project.edits.speeds, u64.MAX, d.anchor, dur)
                 if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             } else if d.track == TRACK_FACE {
-                if redframe.face.inside_any(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
-                let (lo, hi) = redframe.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                if inside_any_region(s.doc.project.edits.faces, d.anchor) { s.drag = .Some(d); return }
+                let (lo, hi) = region_room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
                 if redframe.math.min(b, hi) - redframe.math.max(a, lo) < MIN_REGION { s.drag = .Some(d); return }
             }
             d.moved = true
@@ -2073,7 +2069,7 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
                 let i = insert_region(mut s.doc.project.edits.speeds, z)
                 s.sel = .Speed { i }
             } else if d.track == TRACK_FACE {
-                let (lo, hi) = redframe.face.room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
+                let (lo, hi) = region_room(s.doc.project.edits.faces, u64.MAX, d.anchor, dur)
                 let z = redframe.face.Span { start: redframe.math.max(a, lo), end: redframe.math.min(b, hi), mode: .Hidden }
                 let i = insert_region(mut s.doc.project.edits.faces, z)
                 s.sel = .Face { i }
@@ -2103,7 +2099,7 @@ priv fn track_move(mut s: State, t: f64) needs { redframe.native.Native } {
             } else if d.track == TRACK_SPEED {
                 region_room(s.doc.project.edits.speeds, i, (d.start + d.end) * 0.5, dur)
             } else if d.track == TRACK_FACE {
-                redframe.face.room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
+                region_room(s.doc.project.edits.faces, i, (d.start + d.end) * 0.5, dur)
             } else {
                 (0.0, dur)
             }

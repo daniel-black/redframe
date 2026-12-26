@@ -69,13 +69,6 @@ static NSDictionary *bgra_attrs(void) {
     return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
 }
 
-// The same, also readable by Metal as a texture without a copy: for buffers Core Image draws
-// into or reads every frame.
-static NSDictionary *metal_bgra_attrs(void) {
-    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
-        (id)kCVPixelBufferMetalCompatibilityKey: @YES};
-}
-
 // Renders `img` once into GPU memory and returns the pixels as an image, or `img` itself when
 // that fails. For layers that stay the same for many frames (the background): each frame then
 // samples the texture directly. A CGImage would be uploaded to the GPU again on every frame,
@@ -89,7 +82,7 @@ static CIImage *bake(CIImage *img, CGRect canvas) {
     dispatch_once(&once, ^{ lock = [NSObject new]; });
     CVPixelBufferRef pb = NULL;
     CVPixelBufferCreate(NULL, (size_t)canvas.size.width, (size_t)canvas.size.height, kCVPixelFormatType_32BGRA,
-        (__bridge CFDictionaryRef)metal_bgra_attrs(), &pb);
+        (__bridge CFDictionaryRef)redframe_metal_bgra_attrs(), &pb);
     if (!pb) return img;
     @synchronized (lock) {
         if (!baker) baker = new_ctx(@"redframe-base");
@@ -2099,7 +2092,7 @@ uint64_t redframe_preview_timeline(const double *pieces, size_t n, double sys_vo
         item.videoComposition = vc;
         g_cam_fd = 1.0 / fps;
     }
-    g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:metal_bgra_attrs()];
+    g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:redframe_metal_bgra_attrs()];
     g_output.suppressesPlayerRendering = YES;
     [item addOutput:g_output];
     BOOL wasPlaying = g_player && g_player.rate != 0;
@@ -2185,7 +2178,7 @@ static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
     if (!g_pool || g_pool_w != w || g_pool_h != h) {
         if (g_pool) CVPixelBufferPoolRelease(g_pool);
         g_pool = NULL;
-        NSMutableDictionary *attrs = [metal_bgra_attrs() mutableCopy];
+        NSMutableDictionary *attrs = [redframe_metal_bgra_attrs() mutableCopy];
         attrs[(id)kCVPixelBufferWidthKey] = @(w);
         attrs[(id)kCVPixelBufferHeightKey] = @(h);
         CVPixelBufferPoolCreate(NULL, (__bridge CFDictionaryRef)@{(id)kCVPixelBufferPoolMinimumBufferCountKey: @4},
@@ -2938,7 +2931,7 @@ static CVPixelBufferRef thumb_decode(NSString *path, size_t w, size_t h) {
     CFRelease(src);
     if (!img) return NULL;
     CVPixelBufferRef pb = NULL;
-    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)metal_bgra_attrs(), &pb);
+    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)redframe_metal_bgra_attrs(), &pb);
     if (pb) {
         CVPixelBufferLockBaseAddress(pb, 0);
         CGContextRef c = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(pb), w, h, 8, CVPixelBufferGetBytesPerRow(pb), srgb(),

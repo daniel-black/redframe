@@ -230,32 +230,6 @@ pub fn style(l: Look) -> Style {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Layout segments
-// ---------------------------------------------------------------------------------------------
-
-/// The free room around time `t` among `spans` (skipping span `skip`).
-pub fn room(spans: [Span], skip: u64, t: f64, dur: f64) -> (f64, f64) {
-    let lo = 0.0
-    let hi = dur
-    for i in 0..spans.len() {
-        if i == skip { continue }
-        let z = spans[i]
-        if z.end <= t && z.end > lo { lo = z.end }
-        if z.start >= t && z.start < hi { hi = z.start }
-    }
-    (lo, hi)
-}
-
-pub fn inside_any(spans: [Span], t: f64) -> bool {
-    for z in spans { if t >= z.start && t < z.end { return true } }
-    false
-}
-
-pub fn sort(mut spans: Vec<Span>) {
-    spans.sort_by { a, b => redframe.math.order(a.start, b.start) }
-}
-
-// ---------------------------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------------------------
 

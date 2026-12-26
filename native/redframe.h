@@ -115,6 +115,10 @@ void redframe_each_other_window(BOOL (^visit)(NSDictionary *info, CGRect bounds)
 // user answers.
 uint64_t redframe_av_access(NSString *mediaType, uint64_t request, NSString *event);
 
+// Attributes for BGRA pixel buffers in IOSurfaces that Metal (and so Core Image and the UI) can
+// read as textures without a copy: for buffers drawn into or shown every frame. Any thread.
+NSDictionary *redframe_metal_bgra_attrs(void);
+
 // Reader output settings for interleaved mono 32-bit float PCM at `rate`. Any thread.
 NSDictionary *redframe_pcm_mono_float(double rate);
 

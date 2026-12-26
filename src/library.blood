@@ -134,7 +134,15 @@ pub fn lower(text: str) -> str {
 /// The name a card shows: the custom title, else the source name, else the kind.
 pub fn label(it: reel.store.Item) -> str {
     if it.title.len() > 0 { return it.title.clone() }
-    if it.source.len() > 0 { return it.source.clone() }
+    if it.source.len() > 0 {
+        // "App — Window title": the card shows the app's icon, so the title is the window's.
+        let k = it.source.find(" — ") ?? it.source.len()
+        if reel.sources.item_key(it).len() > 0 && k < it.source.len() {
+            let rest = it.source[k + " — ".len()..].trim()
+            if rest.len() > 0 { return rest.clone() }
+        }
+        return it.source.clone()
+    }
     if it.still { "Screenshot" } else { "Recording" }
 }
 
@@ -245,4 +253,22 @@ test "sort orders and filters" {
     assert order(items, true, "", SORT_NAME) == [2u64]
     assert order(items, false, "a", SORT_NEWEST) == [0u64, 1u64]
     assert order(items, false, "nothing", SORT_NEWEST).len() == 0
+}
+
+test "a title leaves out the app when the card shows its icon" {
+    let win = reel.store.Item { dir: "/a", name: "a", mode: "window", source: "OpenCode — Fix the picker", bundle: "ai.opencode" }
+    assert label(win) == "Fix the picker"
+    // Without a known app, the name stays whole.
+    let disp = reel.store.Item { dir: "/b", name: "b", mode: "display", source: "Built-in — Retina" }
+    assert label(disp) == "Built-in — Retina"
+    // An area named after the app under it gets the icon too.
+    let area = reel.store.Item { dir: "/c", name: "c", mode: "area", source: "Finder — Exports", bundle: "com.apple.finder", still: true }
+    assert label(area) == "Exports" && reel.sources.item_key(area) == "b:com.apple.finder"
+    // An app with no window title keeps its name; a custom title always wins.
+    let bare = reel.store.Item { dir: "/d", name: "d", mode: "window", source: "Finder", bundle: "com.apple.finder" }
+    assert label(bare) == "Finder"
+    let named = reel.store.Item { dir: "/e", name: "e", mode: "window", source: "Safari — Home", bundle: "com.apple.Safari", title: "Launch" }
+    assert label(named) == "Launch"
+    // Search still finds the app's name.
+    assert matches(win, "opencode")
 }

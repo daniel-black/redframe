@@ -43,6 +43,8 @@ pub fn window_key(w: reel.store.Window) -> str {
 /// The icon key of a library item: only window captures have one. Older items have no bundle
 /// id; their source name starts with the app name.
 pub fn item_key(it: reel.store.Item) -> str {
+    // Windows, and areas named after the app under them.
+    if it.mode == "area" && it.bundle.len() > 0 { return "b:${it.bundle}" }
     if it.mode != "window" { return "" }
     if it.bundle.len() > 0 { return "b:${it.bundle}" }
     let app = app_of_source(it.source)

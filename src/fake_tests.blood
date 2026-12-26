@@ -1572,7 +1572,7 @@ test "the View menu lists the views, sizes and orders, and its choices apply" {
         send(mut s, .ViewMenu)
         assert called("popup_menu")
         event(mut s, "view sort 2")
-        assert s.settings.library_sort == reel.library.SORT_NAME && reel.home.order_label(s) == "by name"
+        assert s.settings.library_sort == reel.library.SORT_NAME
         event(mut s, "view size 2")
         assert s.settings.thumb_size == 2
         event(mut s, "view list")

@@ -507,6 +507,8 @@ pub struct State {
     pub pic_colors: Vec<reel.palette.Swatch> = []
     /// The inspector shows the extra background presets.
     pub bg_more: bool = false
+    /// The inspector tab the main loop last reset the scroll for.
+    pub tab_scrolled: u64 = 0
     pub style_key: str = ""
     pub timeline_key: str = ""
     /// The marks last sent to the preview (JSON).
@@ -1519,6 +1521,15 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, reel.native.Na
 }
 
 priv fn d_damaged(s: State) -> bool { s.doc.damaged }
+
+/// A new inspector tab starts at the top. The tabs share one scroll view, and an offset left
+/// over from a longer tab could not be scrolled back. True when the scroll moved.
+pub fn tab_scroll<Msg>(mut s: State, mut w: ui.Scene<Msg>) -> bool {
+    if s.tab == s.tab_scrolled { return false }
+    s.tab_scrolled = s.tab
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
+    w.eph.scroll_by(body, -1.0e9f32, 0.0f32, 0u64)
+}
 
 /// A screenshot's main colors, for the backgrounds made from them. A video has none: one frame
 /// rarely stands for the whole video.

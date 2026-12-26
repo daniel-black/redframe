@@ -1224,6 +1224,12 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                     if (a.size.width < 16 || a.size.height < 16) { g_rec = nil; [rec fail:@"The selected area is too small."]; return; }
                     sc.sourceRect = CGRectMake(a.origin.x - disp.frame.origin.x, a.origin.y - disp.frame.origin.y, a.size.width, a.size.height);
                     region = a;
+                    // Named after the app under the area's middle (the desktop keeps "Area").
+                    NSString *n = nil, *b = nil;
+                    if ([rec.sourceName isEqualToString:@"Area"] && reel_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) {
+                        rec.sourceName = n;
+                        rec.sourceBundle = b;
+                    }
                 }
             }
             scale = filter.pointPixelScale > 0 ? filter.pointPixelScale : 2.0;

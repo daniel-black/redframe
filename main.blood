@@ -195,9 +195,11 @@ pub fn main() -> u8 {
             if r.find_slot(.Editor) is .Some(ix) {
                 if r.take_slot(ix) is .Some(lw) {
                     focus = lw.session.scene.focused()
+                    let rescrolled = reel.app.tab_scroll(mut s, mut lw.session.scene)
                     // Tooltips follow the layout; send them only when they change.
                     let spec = reel.tips.spec(lw.session.scene, reel.tips.editor(s))
                     r.restore_slot(ix, move lw)
+                    if rescrolled { r.invalidate(.Editor) }
                     if spec != s.tips_editor {
                         reel.native.Native.set_tooltips(reel.app.bytes(s.editor_title()), reel.app.bytes(spec))
                         s.tips_editor = spec
@@ -297,9 +299,13 @@ pub fn main() -> u8 {
             // size they show. Decoding runs in the background; "thumb-ready" brings us back here.
             if r.is_open(.Home) {
                 let changed = reel.home.assign_slots(mut s, wanted_thumbs)
-                let (tw, th) = reel.home.thumb_size(s)
-                let w = std.f32.round(tw * 2.0).to_u64()
-                let h = std.f32.round(th * 2.0).to_u64()
+                // Cards stretch to fill the row: render in steps of a quarter of the chosen size,
+                // so a window resize does not decode every thumbnail again at each point.
+                let (bw, bh) = reel.home.base_thumb_size(s)
+                let (tw, _) = reel.home.thumb_size(s)
+                let k = std.f32.ceil(tw / bw * 4.0) / 4.0
+                let w = std.f32.round(bw * k * 2.0).to_u64()
+                let h = std.f32.round(bh * k * 2.0).to_u64()
                 let key = "${w}x$h"
                 for i in 0..s.thumb_slot.len() {
                     if s.thumb_slot[i] == 0u32 || s.thumb_key[i] == key { continue }

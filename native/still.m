@@ -89,6 +89,31 @@ static CGWindowID front_window(void) {
     return found;
 }
 
+BOOL reel_window_at(CGPoint p, NSString **name, NSString **bundle) {
+    pid_t me = getpid();
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    BOOL found = NO;
+    for (NSDictionary *w in (__bridge NSArray *)list) {
+        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
+        pid_t pid = [w[(id)kCGWindowOwnerPID] intValue];
+        if (pid == me) continue;
+        if ([w[(id)kCGWindowAlpha] doubleValue] <= 0.01) continue;
+        CGRect b;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
+        if (!CGRectContainsPoint(b, p)) continue;
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        NSString *appName = app.localizedName ?: w[(id)kCGWindowOwnerName] ?: @"";
+        NSString *title = w[(id)kCGWindowName] ?: @"";
+        if (!appName.length && !title.length) continue;
+        *name = appName.length && title.length ? [NSString stringWithFormat:@"%@ — %@", appName, title] : (title.length ? title : appName);
+        *bundle = app.bundleIdentifier ?: @"";
+        found = YES;
+        break;
+    }
+    if (list) CFRelease(list);
+    return found;
+}
+
 // The display under the mouse pointer, in global top-left points.
 static CGPoint mouse_top_left(void) {
     NSPoint m = [NSEvent mouseLocation];
@@ -213,7 +238,11 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                     if (a.size.width < 4 || a.size.height < 4) { still_fail(dir, @"The selected area is too small."); return; }
                     sc.sourceRect = CGRectMake(a.origin.x - disp.frame.origin.x, a.origin.y - disp.frame.origin.y, a.size.width, a.size.height);
                     region = a;
-                    name = @"Area";
+                    // Named after the app under the area's middle (the desktop: "Area").
+                    if (sourceName.length == 0) {
+                        NSString *n = nil, *b = nil;
+                        if (reel_window_at(CGPointMake(CGRectGetMidX(a), CGRectGetMidY(a)), &n, &b)) { name = n; bundle = b; } else { name = @"Area"; }
+                    }
                 }
             }
             double scale = filter.pointPixelScale > 0 ? filter.pointPixelScale : 2.0;

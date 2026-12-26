@@ -49,6 +49,11 @@ enum {
     F_KEY_SHOW = 31,
 };
 
+// The frontmost window of another app under `p` (global top-left points), to name an area
+// capture after: "App — Title" (or the app's name) and the app's bundle id (still.m). NO when
+// there is none, such as over the desktop.
+BOOL reel_window_at(CGPoint p, NSString **name, NSString **bundle);
+
 // Drops the still shown in the preview (render.m). Opening a movie calls it.
 void reel_still_close(void);
 

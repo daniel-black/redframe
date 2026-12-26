@@ -392,6 +392,11 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     // Each tile shows its shortcut inside it.
     let k = rect_of(w, acts.child("shot").child("t").child("kr").child("k"))
     assert k.x >= b.x && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h
+    // ⌥⇧2 records a window, so Record shows it only in Window mode.
+    assert !has(w, acts.child("record").child("t").child("kr").child("k"))
+    s.mode = 1
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     assert has(w, acts.child("record").child("t").child("kr").child("k"))
     // The shortcut starts at the same x as the label above it.
     assert k.x == rect_of(w, acts.child("shot").child("t").child("l")).x
@@ -1052,7 +1057,12 @@ test "library cards come in three sizes, and the list view shows rows" {
         w.invalidate()
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let th = rect_of(w, reel.home.card_id(s, 0).child("th"))
-        assert th.w == reel.home.THUMB_WS[size] && th.h == reel.home.THUMB_HS[size]
+        // At least the chosen size, stretched so the row of cards fills the library's width
+        // (to within a point of rounding), with the chosen shape.
+        assert th.w >= reel.home.THUMB_WS[size] && (th.h - th.w * reel.home.THUMB_HS[size] / reel.home.THUMB_WS[size]).abs() <= 0.5
+        let n = reel.home.library_columns(reel.home.W, reel.home.THUMB_WS[size]).to_f32()
+        let used = n * (th.w + 12.0) + (n - 1.0) * 14.0
+        assert used <= reel.home.library_room(reel.home.W) && used > reel.home.library_room(reel.home.W) - n - 0.5
         widths.push(th.w)
         // The size buttons and the view toggle fit next to the search field.
         let bar = ui.key("root").child("lib").child("bar")
@@ -1348,4 +1358,30 @@ test "the area card explains that Record and Screenshot both ask for the area" {
     let t = rect_of(w, card.child("t"))
     let c = rect_of(w, card)
     assert t.x >= c.x && t.x + t.w <= c.x + c.w
+}
+
+test "switching inspector tabs starts the new tab at the top" {
+    let s = still_state()
+    s.doc.rec.meta.kind = "display"
+    s.doc.rec.meta.duration = 10.0
+    s.tab = reel.app.TAB_LOOK
+    s.bg_more = true
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, 1200.0, 700.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    let body = look_body()
+    let r = rect_of(w, body)
+    // Scroll the Look tab far down.
+    for _ in 0..20u64 {
+        w.input_with(mut s, ui.Input.Wheel { x: r.x + 40.0, y: r.y + 100.0, dy: 200.0, dx: 0.0, precise: true }, draw_editor, tl_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    }
+    assert w.scroll_of(body) > 50.0
+    let _ = reel.app.tab_scroll(mut s, mut w)
+    s.tab = reel.app.TAB_CURSOR
+    assert reel.app.tab_scroll(mut s, mut w)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+    assert w.scroll_of(body) == 0.0
+    // Staying on the tab leaves the scroll alone.
+    assert !reel.app.tab_scroll(mut s, mut w)
 }

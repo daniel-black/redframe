@@ -2,7 +2,7 @@
 //
 // The design: a red blood cell that doubles as a camera lens, on a dark rounded tile. It follows
 // Apple's macOS icon grid: an 824 pt rounded tile centered on a 1024 pt canvas, with a soft
-// shadow in the margin. The concepts it came from are in design/icon-concepts.
+// shadow in the margin.
 //
 // Build and run with scripts/make-icon.sh.
 #import <Cocoa/Cocoa.h>

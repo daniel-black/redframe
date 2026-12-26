@@ -117,7 +117,6 @@ test "export finished: title and file name share a left edge, right of the icon"
     let title = rect_of(w, h.child("txt").child("t"))
     let name = rect_of(w, h.child("txt").child("p"))
     let card = rect_of(w, ui.key("root").child("sheet").child("card"))
-    dbg("card ${card.x} ${card.w} icon ${icon.x} title ${title.x} ${title.w} name ${name.x}")
     assert title.x == name.x
     assert icon.x + icon.w < title.x
     assert icon.x - card.x < 30.0
@@ -139,7 +138,6 @@ test "export tab shows the file name field" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let f = rect_of(w, ui.key("root").child("main").child("mid").child("inspector").child("body").child("name").child("f"))
-    dbg("field h ${f.h}")
     assert f.w > 200.0 && f.h >= 26.0 && f.h <= 34.0
 }
 
@@ -197,7 +195,6 @@ test "Backspace and Space edit the file name instead of running editor shortcuts
     w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw_editor, editor_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     assert !s.playing
-    let _ = dbg("name '${s.export_name}'")
 }
 
 priv fn shown_tips(w: ui.Scene<redframe.app.Msg>, tips: [redframe.tips.Tip]) -> u64 {
@@ -239,7 +236,6 @@ test "every tooltip points at a button on screen" {
     let _ = we.step_with(e, mut sh, ui.OutlineText {}, draw_editor)
     let etips = redframe.tips.editor(e)
     let spec = redframe.tips.spec(we, etips)
-    let _ = dbg(spec.clone())
     assert tip_lines(spec) == etips.len()
 }
 
@@ -658,7 +654,6 @@ test "the crop view draws the box and a corner drag resizes it" {
     w.input_with(mut s, ui.Input.Up { x: x1, y: y1 }, draw_editor, crop_on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
     let c = s.doc.project.crop
-    let _ = dbg("crop ${c.x} ${c.y} ${c.w} ${c.h}")
     assert redframe.math.abs(c.x - 0.1) < 0.01 && redframe.math.abs(c.w - 0.5) < 0.01 && redframe.math.abs(c.h - 0.4) < 0.01
     // The result: the canvas takes the cropped size.
     let (sw, sh2) = s.doc.project.src_size(s.doc.rec.meta)

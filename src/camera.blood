@@ -450,7 +450,6 @@ test "a diagonal cursor move pans the camera on a straight line" {
     let zooms: Vec<Zoom> = [Zoom { start: 1.0, end: 7.0, scale: 2.0 }]
     let p = build(zooms, cursor, Content {}, 8.0, .Medium)
     let b = bend(p, 3.0, 5.5)
-    dbg("pan bend $b")
     assert b < 0.005
 }
 
@@ -460,6 +459,5 @@ test "zooming in toward a corner moves on a straight line" {
     let zooms: Vec<Zoom> = [Zoom { start: 1.0, end: 5.0, scale: 2.5 }]
     let p = build(zooms, cursor, Content {}, 6.0, .Medium)
     let b = bend(p, 1.0, 2.5)
-    dbg("zoom-in bend $b")
     assert b < 0.01
 }

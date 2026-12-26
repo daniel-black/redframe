@@ -35,16 +35,19 @@
 static CIContext *g_ctx;
 static NSObject *g_ctx_lock;
 
+// A Metal context (or a software one without a GPU). No intermediate cache: every frame is new,
+// so cached intermediates only pile up.
+static CIContext *new_ctx(NSString *name) {
+    id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+    NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: name};
+    return dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
+}
+
 static CIContext *ctx(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ g_ctx_lock = [NSObject new]; });
     @synchronized (g_ctx_lock) {
-        if (!g_ctx) {
-            id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-            // No intermediate cache: every frame is new, so cached intermediates only pile up.
-            NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"redframe"};
-            g_ctx = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
-        }
+        if (!g_ctx) g_ctx = new_ctx(@"redframe");
         return g_ctx;
     }
 }
@@ -59,6 +62,43 @@ static CGColorSpaceRef srgb(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); });
     return cs;
+}
+
+// BGRA pixel buffers in IOSurfaces, as AVFoundation hands them over.
+static NSDictionary *bgra_attrs(void) {
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
+}
+
+// The same, also readable by Metal as a texture without a copy: for buffers Core Image draws
+// into or reads every frame.
+static NSDictionary *metal_bgra_attrs(void) {
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+}
+
+// Renders `img` once into GPU memory and returns the pixels as an image, or `img` itself when
+// that fails. For layers that stay the same for many frames (the background): each frame then
+// samples the texture directly. A CGImage would be uploaded to the GPU again on every frame,
+// because the shared context keeps no caches.
+// The baking context is kept, but its caches are emptied after each use: the big shadow blur
+// needs large working buffers (hundreds of MB on a wide display).
+static CIImage *bake(CIImage *img, CGRect canvas) {
+    static CIContext *baker;
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    CVPixelBufferRef pb = NULL;
+    CVPixelBufferCreate(NULL, (size_t)canvas.size.width, (size_t)canvas.size.height, kCVPixelFormatType_32BGRA,
+        (__bridge CFDictionaryRef)metal_bgra_attrs(), &pb);
+    if (!pb) return img;
+    @synchronized (lock) {
+        if (!baker) baker = new_ctx(@"redframe-base");
+        [baker render:img toCVPixelBuffer:pb bounds:canvas colorSpace:srgb()];
+        [baker clearCaches];
+    }
+    CIImage *out = [CIImage imageWithCVPixelBuffer:pb options:@{kCIImageColorSpace: (__bridge id)srgb()}];
+    CVPixelBufferRelease(pb);
+    return out;
 }
 
 static CIColor *rgb(uint32_t c, double a) {
@@ -489,18 +529,8 @@ static RedframeStyle *parse_style(NSString *json) {
         contact = [[contact imageByApplyingGaussianBlurWithSigma:3 * unit] imageByCroppingToRect:canvas];
         base = [contact imageByCompositingOverImage:[wide imageByCompositingOverImage:base]];
     }
-    // Render the static layers once; every frame then reuses the pixels. A throwaway context does
-    // it: the big shadow blur needs large working buffers (hundreds of MB on a wide display), and
-    // the shared context would keep them for good. This one frees them when it goes away.
-    CGImageRef cg = NULL;
-    @autoreleasepool {
-        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-        NSDictionary *opts = @{kCIContextCacheIntermediates: @NO, kCIContextName: @"redframe-base"};
-        CIContext *once = dev ? [CIContext contextWithMTLDevice:dev options:opts] : [CIContext contextWithOptions:opts];
-        cg = [once createCGImage:base fromRect:canvas format:kCIFormatRGBA8 colorSpace:srgb()];
-    }
-    s.base = cg ? [CIImage imageWithCGImage:cg] : base;
-    if (cg) CGImageRelease(cg);
+    // Render the static layers once; every frame then reuses the pixels.
+    s.base = bake(base, canvas);
     s.mask = rounded(s.content, s.radius, [CIColor colorWithRed:1 green:1 blue:1 alpha:1 colorSpace:srgb()]);
     NSMutableDictionary *sprites = [NSMutableDictionary dictionary];
     NSString *dir = j[@"cursor_dir"] ?: @"";
@@ -1480,12 +1510,7 @@ static CIImage *compose(RedframeStyle *st, CIImage *src, const double *spec, CII
                 CGRect grown = CGRectInset(cur.extent, -radius - 2, -radius - 2);
                 cur = [mb.outputImage imageByCroppingToRect:grown];
             }
-            if (alpha < 0.999) {
-                CIFilter *f = [CIFilter filterWithName:@"CIColorMatrix"];
-                [f setValue:cur forKey:kCIInputImageKey];
-                [f setValue:[CIVector vectorWithX:0 Y:0 Z:0 W:alpha] forKey:@"inputAVector"];
-                cur = f.outputImage;
-            }
+            cur = with_alpha(cur, alpha);
             overlay = overlay ? [cur imageByCompositingOverImage:overlay] : cur;
         }
     }
@@ -1585,7 +1610,8 @@ static CMTime cam_lead(void) {
 
 // 1 when the facecam has a frame at recording time `t` (its first frame covers the lead).
 static BOOL cam_has(CMTime t) {
-    if (CMTimeCompare(t, cam_lead()) < 0 && CMTimeGetSeconds(t) >= 0 && cam_lead().value > 0) return YES;
+    CMTime lead = cam_lead();
+    if (CMTimeCompare(t, lead) < 0 && CMTimeGetSeconds(t) >= 0 && lead.value > 0) return YES;
     return spans_have(g_cam_spans, t);
 }
 
@@ -1845,10 +1871,6 @@ static CVPixelBufferRef cam_ring_get(CMTime t, double fd, CIImage **mask) {
 @implementation RedframeFaceInstruction
 @end
 
-static NSDictionary *bgra_attrs(void) {
-    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}};
-}
-
 // Passes the screen frame through and stashes the camera frame for the same time.
 @interface RedframeFaceCompositor : NSObject <AVVideoCompositing>
 @end
@@ -2077,9 +2099,7 @@ uint64_t redframe_preview_timeline(const double *pieces, size_t n, double sys_vo
         item.videoComposition = vc;
         g_cam_fd = 1.0 / fps;
     }
-    NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-        (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
-    g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:attrs];
+    g_output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:metal_bgra_attrs()];
     g_output.suppressesPlayerRendering = YES;
     [item addOutput:g_output];
     BOOL wasPlaying = g_player && g_player.rate != 0;
@@ -2165,9 +2185,9 @@ static CVPixelBufferRef pool_buffer(size_t w, size_t h) {
     if (!g_pool || g_pool_w != w || g_pool_h != h) {
         if (g_pool) CVPixelBufferPoolRelease(g_pool);
         g_pool = NULL;
-        NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-            (id)kCVPixelBufferWidthKey: @(w), (id)kCVPixelBufferHeightKey: @(h),
-            (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
+        NSMutableDictionary *attrs = [metal_bgra_attrs() mutableCopy];
+        attrs[(id)kCVPixelBufferWidthKey] = @(w);
+        attrs[(id)kCVPixelBufferHeightKey] = @(h);
         CVPixelBufferPoolCreate(NULL, (__bridge CFDictionaryRef)@{(id)kCVPixelBufferPoolMinimumBufferCountKey: @4},
             (__bridge CFDictionaryRef)attrs, &g_pool);
         g_pool_w = w;
@@ -2619,7 +2639,7 @@ uint64_t redframe_export_start(const uint8_t *path_p, size_t path_n, const uint8
             AVAssetReader *vreader = [AVAssetReader assetReaderWithAsset:b.comp error:&err];
             if (!vreader || !b.video) { export_fail(path, err.localizedDescription ?: @"cannot read the recording"); return; }
             AVAssetReaderTrackOutput *vout = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:b.video
-                outputSettings:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id)kCVPixelBufferIOSurfacePropertiesKey: @{}}];
+                outputSettings:bgra_attrs()];
             vout.alwaysCopiesSampleData = NO;
             [vreader addOutput:vout];
             if (![vreader startReading]) { export_fail(path, vreader.error.localizedDescription ?: @"cannot read the recording"); return; }
@@ -2918,8 +2938,7 @@ static CVPixelBufferRef thumb_decode(NSString *path, size_t w, size_t h) {
     CFRelease(src);
     if (!img) return NULL;
     CVPixelBufferRef pb = NULL;
-    NSDictionary *attrs = @{(id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferMetalCompatibilityKey: @YES};
-    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)attrs, &pb);
+    CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)metal_bgra_attrs(), &pb);
     if (pb) {
         CVPixelBufferLockBaseAddress(pb, 0);
         CGContextRef c = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(pb), w, h, 8, CVPixelBufferGetBytesPerRow(pb), srgb(),

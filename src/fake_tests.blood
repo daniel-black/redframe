@@ -2247,3 +2247,29 @@ test "a recording's card plays its preview after the pointer rests on it, and st
         assert s.hover_item == reel.app.NO_HOVER
     }
 }
+
+test "⌃⌥⇧3 records the display under the pointer and ⌃⌥⇧4 an area; again, each stops" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        s.mode = 1
+        event(mut s, "rec-display-hotkey")
+        assert s.mode == 0 && s.phase == .Countdown && s.rec_pointer
+        // Pressed again during the countdown: it stops.
+        event(mut s, "rec-display-hotkey")
+        assert s.phase == .Idle
+        // The Record button records the display chosen on Home.
+        s.rec_pointer = true
+        send(mut s, .Record)
+        assert !s.rec_pointer
+        s.phase = .Idle
+        FakeCtrl.clear_calls()
+        event(mut s, "rec-area-hotkey")
+        assert s.mode == 2 && s.phase == .PickingArea && called("pick_area")
+        // While the picker is up, the keys do nothing (Esc closes it).
+        event(mut s, "rec-area-hotkey")
+        assert s.phase == .PickingArea
+        assert reel.app.hotkey_label(7) == "⌃⌥⇧3" && reel.app.hotkey_label(8) == "⌃⌥⇧4"
+    }
+}

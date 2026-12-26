@@ -35,7 +35,7 @@ pub fn home(s: reel.app.State) -> Vec<Tip> {
     let out: Vec<Tip> = []
     let side = ui.key("root").child("side")
     out.push(tip(side.child("brand").child("settings"), "Settings (⌘,)"))
-    out.push(tip(side.child("acts").child("record"), "Record the chosen display, window or area. ⌥⇧2 picks a window and records it from any app; press it again to stop."))
+    out.push(tip(side.child("acts").child("record"), "Record the chosen display, window or area. From any app: ⌃⌥⇧3 records the screen under the pointer, ⌥⇧2 a window you click, ⌃⌥⇧4 an area you drag. Press the same keys again to stop."))
     out.push(tip(side.child("acts").child("shot"), "Shortcuts work in any app: ⌥⇧3 the screen under the pointer, ⌥⇧4 an area you drag, ⌥⇧5 the front window, ⌥⇧6 the last area again"))
     let lib = ui.key("root").child("lib")
     out.push(tip(lib.child("banner").child("x"), "Dismiss"))

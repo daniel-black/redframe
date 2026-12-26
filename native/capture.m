@@ -1169,6 +1169,9 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     CGWindowID wantWindow = (CGWindowID)[cfg[@"window"] unsignedIntValue];
     NSArray *rect = cfg[@"rect"];
     pid_t me = getpid();
+    // Display 0: the one under the pointer now (global top-left points).
+    NSPoint mloc = [NSEvent mouseLocation];
+    CGPoint mouse = CGPointMake(mloc.x, NSScreen.screens.firstObject.frame.size.height - mloc.y);
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
         completionHandler:^(SCShareableContent *content, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1205,6 +1208,9 @@ uint64_t reel_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                     for (SCDisplay *d in content.displays) {
                         if (d.displayID == wantDisplay) disp = d;
                     }
+                }
+                if (!disp && wantDisplay == 0) {
+                    for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, mouse)) { disp = d; break; }
                 }
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
@@ -1296,6 +1302,8 @@ static OSStatus hotkey_pressed(EventHandlerCallRef next, EventRef ev, void *ud) 
         case 4: reel_post(@"shot area"); break;
         case 5: reel_post(@"shot window"); break;
         case 6: reel_post(@"shot previous"); break;
+        case 7: reel_post(@"rec-display-hotkey"); break;
+        case 8: reel_post(@"rec-area-hotkey"); break;
         default: reel_post(@"hotkey"); break;
     }
     return noErr;
@@ -1325,19 +1333,21 @@ static void ensure_hotkey_handler(void) {
 }
 
 // The global shortcuts: Option-Shift-2 (record a window: posts `rec-hotkey`), -3 (display),
-// -4 (area), -5 (front window), -6 (the previous area again): `shot display|area|window|previous`.
-// They stay on while Bloodshot runs.
-static EventHotKeyRef g_shot_keys[5];
+// -4 (area), -5 (front window), -6 (the previous area again): `shot display|area|window|previous`;
+// Control-Option-Shift-3 and -4 record the display under the pointer or an area
+// (`rec-display-hotkey`, `rec-area-hotkey`). They stay on while Bloodshot runs.
+static EventHotKeyRef g_shot_keys[7];
 
 void reel_shot_hotkeys(uint64_t on) {
     // Development only: BLOODSHOT_NO_HOTKEYS leaves the global shortcuts to another copy.
     if (on && getenv("BLOODSHOT_NO_HOTKEYS")) return;
-    UInt32 codes[5] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6};
-    for (int i = 0; i < 5; i++) {
+    UInt32 codes[7] = {kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_3, kVK_ANSI_4};
+    for (int i = 0; i < 7; i++) {
         if (on && !g_shot_keys[i]) {
             ensure_hotkey_handler();
             EventHotKeyID hid = {'REEL', (UInt32)(2 + i)};
-            OSStatus st = RegisterEventHotKey(codes[i], optionKey | shiftKey, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
+            UInt32 mods = optionKey | shiftKey | (i >= 5 ? controlKey : 0);
+            OSStatus st = RegisterEventHotKey(codes[i], mods, hid, GetApplicationEventTarget(), 0, &g_shot_keys[i]);
             if (st != noErr) {
                 g_shot_keys[i] = NULL;
                 reel_post([NSString stringWithFormat:@"hotkey-error %u", hid.id]);

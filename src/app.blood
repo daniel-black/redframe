@@ -518,6 +518,8 @@ pub struct State {
     pub hover_item: u64 = 18446744073709551615
     pub hover_at: f64 = 0.0
     pub hover_live: bool = false
+    /// ⌃⌥⇧3 started this recording: it records the display under the pointer.
+    pub rec_pointer: bool = false
     /// The inspector tab the main loop last reset the scroll for.
     pub tab_scrolled: u64 = 0
     pub style_key: str = ""
@@ -641,7 +643,7 @@ priv fn screen_frame(display_id: u64) -> Vec<f64> needs { reel.native.Native } {
 /// The screen being recorded: the chosen display, or the one under the pointer (where the
 /// window or area was just picked).
 priv fn capture_screen(s: State) -> Vec<f64> needs { reel.native.Native } {
-    if s.mode == 0 && s.picked_window == 0 {
+    if s.mode == 0 && s.picked_window == 0 && !s.rec_pointer {
         if s.sources.displays.get_view(s.display) is .Some(d) { return screen_frame(d.id) }
     }
     screen_frame(0)
@@ -709,6 +711,8 @@ pub fn hotkey_label(id: u64) -> str {
         4 => "⌥⇧4"
         5 => "⌥⇧5"
         6 => "⌥⇧6"
+        7 => "⌃⌥⇧3"
+        8 => "⌃⌥⇧4"
         _ => "a shortcut"
     }
 }
@@ -1426,7 +1430,9 @@ priv fn start_capture(mut s: State) needs { reel.native.Native } {
         2 => "area"
         _ => "display"
     } }
-    let display: u64 = if s.sources.displays.get_view(s.display) is .Some(d) { d.id } else { 0 }
+    // ⌃⌥⇧3 records the display under the pointer (0), not the one chosen on Home.
+    let display: u64 = if s.rec_pointer { 0 } else if s.sources.displays.get_view(s.display) is .Some(d) { d.id } else { 0 }
+    s.rec_pointer = false
     let window: u64 = if picked { s.picked_window } else if s.sources.windows.get_view(s.window) is .Some(w) { w.id } else { 0 }
     let source_name = if picked { if s.picked_name.len() > 0 { s.picked_name.clone() } else { "Window" } } else { s.source_name() }
     let cfg = RecConfig {
@@ -2284,6 +2290,24 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
         } else {
             stop_record(mut s, false)
         }
+    } else if name == "rec-display-hotkey" {
+        // ⌃⌥⇧3: record the display under the pointer; pressed again, it stops.
+        if s.phase == .Idle {
+            s.mode = 0
+            s.rec_pointer = true
+            begin_record(mut s)
+            if s.phase == .Idle { s.rec_pointer = false }
+        } else if s.phase != .PickingArea && s.phase != .PickingWindow && s.phase != .PickingShot {
+            stop_record(mut s, false)
+        }
+    } else if name == "rec-area-hotkey" {
+        // ⌃⌥⇧4: drag an area and record it; pressed again, it stops.
+        if s.phase == .Idle {
+            s.mode = 2
+            begin_record(mut s)
+        } else if s.phase != .PickingArea && s.phase != .PickingWindow && s.phase != .PickingShot {
+            stop_record(mut s, false)
+        }
     } else if name == "window-picked" && s.phase == .PickingWindow {
         let sp = arg.find(" ") ?? arg.len()
         s.picked_window = std.num.parse_u64(arg[0..sp]) ?? 0
@@ -2859,7 +2883,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .SaveFrame => save_frame(mut s)
         .Record => {
-            if s.phase == .Idle { begin_record(mut s) }
+            if s.phase == .Idle {
+                // The Record button records what Home shows chosen.
+                s.rec_pointer = false
+                begin_record(mut s)
+            }
         }
         .CopyItem { i } => {
             let .Some(it) = s.library.get_view(i) else { return }

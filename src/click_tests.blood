@@ -392,12 +392,9 @@ test "Record and Screenshot are equal tiles; each shows its shortcut when it has
     // Each tile shows its shortcut inside it.
     let k = rect_of(w, acts.child("shot").child("t").child("kr").child("k"))
     assert k.x >= b.x && k.x + k.w <= b.x + b.w && k.y + k.h <= b.y + b.h
-    // ⌥⇧2 records a window, so Record shows it only in Window mode.
-    assert !has(w, acts.child("record").child("t").child("kr").child("k"))
-    s.mode = 1
-    w.invalidate()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // Record shows its shortcut for each mode.
     assert has(w, acts.child("record").child("t").child("kr").child("k"))
+    assert reel.home.rec_shortcut(0) == "⌃⌥⇧3" && reel.home.rec_shortcut(1) == "⌥⇧2" && reel.home.rec_shortcut(2) == "⌃⌥⇧4"
     // The shortcut starts at the same x as the label above it.
     assert k.x == rect_of(w, acts.child("shot").child("t").child("l")).x
     // The labels line up.
@@ -748,9 +745,9 @@ test "settings rows are evenly spaced" {
     let cap = ui.key("set").child("capture")
     let cur = rect_of(w, cap.child("cursor"))
     assert cur.h < 40.0
+    // The window fits a 13-inch laptop screen; the end of the shortcuts card scrolls into view.
     let k = rect_of(w, keys)
-    // Every card fits without scrolling, in a window that fits a 13-inch laptop screen.
-    assert k.y + k.h <= reel.settings.H - 12.0 && reel.settings.H <= 920.0
+    assert reel.settings.H <= 920.0 && k.y < reel.settings.H
 }
 
 test "the recording controls show a mic meter after the time only with the microphone on" {

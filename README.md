@@ -35,8 +35,9 @@ thin Objective-C layer for the macOS media APIs.
 - A live mic level meter shows on Home and in the recording controls; the timeline clip shows the
   recording's waveform.
 - Export MP4 (H.264 + AAC) or GIF.
-- Press ⌥⇧2 in any app, click a window, and Bloodshot records it after the countdown. Press ⌥⇧2
-  again to stop. The menu bar has the same command.
+- Press ⌥⇧2 in any app, click a window, and Bloodshot records it after the countdown. ⌃⌥⇧3
+  records the screen under the pointer, and ⌃⌥⇧4 an area you drag (the screenshot keys plus ⌃).
+  Press the same keys again to stop. The menu bar has the window command too.
 - Pause and resume a recording; the movie has no gap.
 - Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
   anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).

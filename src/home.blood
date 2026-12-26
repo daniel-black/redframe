@@ -363,9 +363,8 @@ priv fn side(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
                 .Saving => "Saving…"
                 _ => "Record"
             }
-            // ⌥⇧2 records a window you click, from any app: shown only in Window mode, the
-            // only mode it matches (the tooltip says so).
-            let rec_keys = if s.settings.shot_shortcuts && s.mode == 1 { "⌥⇧2" } else { "" }
+            // Each mode's recording shortcut works from any app (the tooltip says more).
+            let rec_keys = if s.settings.shot_shortcuts { rec_shortcut(s.mode) } else { "" }
             action_tile(s, mut v, "record", "", reel.theme.RECORD, 0x2A1517, 0x351A1D, rec_label, rec_keys, .Record)
             let shot_label = if s.phase == .PickingShot { "Choose…" } else { "Screenshot" }
             let shot_keys = if s.settings.shot_shortcuts { shot_shortcut(s.mode) } else { "" }
@@ -416,6 +415,16 @@ priv fn action_tile(s: reel.app.State, mut v: ui.View<reel.app.Msg>, key: str, s
 pub const TILE_H: f32 = 68.0
 
 /// The shortcut that takes the same kind of screenshot as the selected mode, from any app.
+/// The recording shortcut for a capture mode: ⌃ plus the screenshot keys for a display or an
+/// area, ⌥⇧2 for a window (which you click).
+pub fn rec_shortcut(mode: u64) -> str {
+    match mode {
+        1 => "⌥⇧2"
+        2 => "⌃⌥⇧4"
+        _ => "⌃⌥⇧3"
+    }
+}
+
 pub fn shot_shortcut(mode: u64) -> str {
     match mode {
         1 => "⌥⇧5"

@@ -183,3 +183,105 @@ test "position interpolates between moves" {
     assert r.pos_at(-1.0, mut hint) == (0.0, 0.0)
     assert r.cursor_at(0.99, mut hint) == 1 && r.cursor_at(1.0, mut hint) == 2
 }
+
+// ---------------------------------------------------------------------------------------------
+// The end of a recording: the pointer moving to the Stop button
+// ---------------------------------------------------------------------------------------------
+
+/// How far back the move to Stop is looked for, in seconds.
+pub const TAIL_MAX: f64 = 6.0
+/// A rest: the pointer moves less than this many points ...
+const REST_PT: f64 = 3.0
+/// ... for this long, in seconds.
+const REST_SECS: f64 = 0.35
+/// A move to Stop crosses at least this many points.
+const TAIL_MIN_PT: f64 = 60.0
+/// The trimmed recording keeps at least this long, in seconds.
+const KEEP_MIN: f64 = 1.0
+
+/// Where to end a recording that was stopped with the pointer (the Stop button or the menu):
+/// the moment the pointer left its last rest, or its last click, to travel to Stop. Returns
+/// `duration` when there is nothing to cut: no such travel in the last `TAIL_MAX` seconds, a
+/// short one, or one that would leave too little.
+pub fn Recording.tail_trim(r: Recording, duration: f64) -> f64 {
+    if r.moves.len() < 2 || duration <= KEEP_MIN { return duration }
+    let scale = if r.meta.scale > 0.0 { r.meta.scale } else { 2.0 }
+    let pw = r.meta.width.to_f64() / scale
+    let ph = r.meta.height.to_f64() / scale
+    let step = 0.05
+    let hint: u64 = 0
+    // The last rest away from Stop: the latest time `t` with the pointer still over
+    // [t - REST_SECS, t], far from where it ended (a rest on the Stop button does not count).
+    let (ex, ey) = r.pos_at(duration, mut hint)
+    let start = -1.0
+    let t = duration
+    while t >= redframe.math.max(duration - TAIL_MAX, REST_SECS) {
+        let (x0, y0) = r.pos_at(t, mut hint)
+        let fx = (ex - x0) * pw
+        let fy = (ey - y0) * ph
+        let still = fx * fx + fy * fy >= TAIL_MIN_PT * TAIL_MIN_PT
+        let u = t - step
+        while u >= t - REST_SECS - 1e-9 {
+            let (x, y) = r.pos_at(u, mut hint)
+            let dx = (x - x0) * pw
+            let dy = (y - y0) * ph
+            if dx * dx + dy * dy > REST_PT * REST_PT { still = false; break }
+            u -= step
+        }
+        if still { start = t; break }
+        t -= step
+    }
+    // A click in that stretch (not the click on Stop itself) ends the rest later.
+    for c in r.clicks {
+        if c.up < duration - 0.4 && c.up > start && c.up >= duration - TAIL_MAX { start = c.up }
+    }
+    if start < 0.0 { return duration }
+    // Only a real trip to Stop counts.
+    let (sx, sy) = r.pos_at(start, mut hint)
+    let dx = (ex - sx) * pw
+    let dy = (ey - sy) * ph
+    if dx * dx + dy * dy < TAIL_MIN_PT * TAIL_MIN_PT { return duration }
+    // A moment of the rest stays, so the video does not end on a jump.
+    let end = start + 0.1
+    if end < KEEP_MIN || end >= duration - 0.2 { return duration }
+    end
+}
+
+priv fn tail_rec(moves: [Move], clicks: [Click]) -> Recording {
+    let r = Recording { meta: Meta { width: 2880, height: 1800, scale: 2.0 } }
+    for m in moves { r.moves.push(m) }
+    for c in clicks { r.clicks.push(c) }
+    r
+}
+
+test "the move to Stop at the end is cut: from the last rest" {
+    // Still at the middle until 8 s, then a quick trip to the top right corner.
+    let r = tail_rec([
+        Move { t: 0.0, x: 0.5, y: 0.5, cursor: 0 }, Move { t: 8.0, x: 0.5, y: 0.5, cursor: 0 },
+        Move { t: 8.3, x: 0.8, y: 0.2, cursor: 0 }, Move { t: 8.6, x: 0.98, y: 0.02, cursor: 0 },
+    ], [])
+    let end = r.tail_trim(9.0)
+    assert end > 8.0 && end < 8.2
+}
+
+test "the move to Stop starts after the last click" {
+    // Moving all the time; a click at 7 s, then the trip to Stop.
+    let r = tail_rec([
+        Move { t: 0.0, x: 0.1, y: 0.5, cursor: 0 }, Move { t: 7.0, x: 0.4, y: 0.5, cursor: 0 },
+        Move { t: 8.0, x: 0.98, y: 0.02, cursor: 0 },
+    ], [Click { t: 6.9, up: 7.0, x: 0.4, y: 0.5, button: 0 }])
+    let end = r.tail_trim(8.2)
+    assert end > 7.0 && end < 7.2
+}
+
+test "nothing is cut without a real trip to Stop, or when too little would stay" {
+    // A small move only.
+    let small = tail_rec([Move { t: 0.0, x: 0.5, y: 0.5, cursor: 0 }, Move { t: 5.0, x: 0.5, y: 0.5, cursor: 0 }, Move { t: 5.3, x: 0.51, y: 0.51, cursor: 0 }], [])
+    assert small.tail_trim(5.5) == 5.5
+    // Moving the whole time, no rest and no click in the last seconds.
+    let busy = tail_rec([Move { t: 0.0, x: 0.0, y: 0.0, cursor: 0 }, Move { t: 10.0, x: 1.0, y: 1.0, cursor: 0 }], [])
+    assert busy.tail_trim(10.0) == 10.0
+    // The trip starts in the first second.
+    let short = tail_rec([Move { t: 0.0, x: 0.5, y: 0.5, cursor: 0 }, Move { t: 0.5, x: 0.5, y: 0.5, cursor: 0 }, Move { t: 1.0, x: 0.98, y: 0.02, cursor: 0 }], [])
+    assert short.tail_trim(1.2) == 1.2
+}

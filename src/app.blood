@@ -139,6 +139,7 @@ pub enum Msg {
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
     SetHideNotifications { on: bool }
+    SetTrimTail { on: bool }
     SetShotSound { on: bool }
     /// The library shows everything, recordings or screenshots (`redframe.library.KIND_*`).
     LibraryKind { i: u64 }
@@ -536,6 +537,9 @@ pub struct State {
     pub hover_item: u64 = 18446744073709551615
     pub hover_at: f64 = 0.0
     pub hover_live: bool = false
+    /// The recording was stopped with the pointer (the Stop button or the menu), so its end
+    /// holds the trip to Stop.
+    pub stop_pointer: bool = false
     /// ⌃⌥⇧3 started this recording: it records the display under the pointer.
     pub rec_pointer: bool = false
     /// The inspector tab the main loop last reset the scroll for.
@@ -1411,6 +1415,7 @@ priv struct RecConfig {
 
 priv fn begin_record(mut s: State) needs { redframe.native.Native } {
     s.error = ""
+    s.stop_pointer = false
     if redframe.native.Native.screen_access(1) == 0 {
         s.screen_ok = false
         s.error = "Allow screen recording in System Settings, then reopen Redframe."
@@ -1516,6 +1521,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     if s.has_doc { close_doc(mut s) }
     if s.library_root.len() == 0 { s.library_root = redframe.native.library_dir() }
     let fresh = !file_exists(std.path.join(dir, "project.json"))
+    let tail_cut = 0.0
     let d = match open_still_doc(dir) {
         .Ok(v) => v
         .Err(e) => {
@@ -1547,6 +1553,15 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
         }
         // Trust the movie's own length over the recorder's estimate.
         if info[0] > 0.0 { d.rec.meta.duration = info[0] }
+        // Stopped with the pointer: the end where it moved to Stop is cut (the end handle
+        // brings it back).
+        if fresh && s.stop_pointer && s.settings.trim_tail {
+            let end = d.rec.tail_trim(d.rec.meta.duration)
+            if end < d.rec.meta.duration - 0.05 {
+                d.project.edits.trim_end = end
+                tail_cut = d.rec.meta.duration - end
+            }
+        }
         s.audio_tracks = info[3].to_u64()
         // The camera only counts when its movie opened (it may be missing or broken).
         if d.rec.meta.has_camera && info[4] < 0.5 { d.rec.meta.has_camera = false }
@@ -1558,6 +1573,13 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     s.doc = move d
     s.has_doc = true
     s.pic_colors = picture_colors(s)
+    s.stop_pointer = false
+    if tail_cut > 0.0 {
+        // Saved soon, as an edit is.
+        s.dirty = true
+        s.save_at = now() + 1.0
+        say_long(mut s, "Redframe cut the last ${std.f64.round(tail_cut * 10.0) / 10.0} s, where the pointer moved to Stop. Drag the end of the clip to bring it back.")
+    }
     // A preset from the extra ones keeps them in view.
     s.bg_more = s.doc.project.look.custom == .Off && s.doc.project.look.background >= redframe.project.MORE_BACKGROUNDS[0]
     open_captions(mut s)
@@ -2275,6 +2297,7 @@ priv fn handle_event(mut s: State, line: str, mut c: ui.Cmds<Msg>) needs { std.s
             redframe.native.Native.sources_refresh()
             redframe.native.Native.activate()
         } else if arg == "stop" {
+            s.stop_pointer = s.phase == .Recording || s.phase == .Starting
             stop_record(mut s, false)
         } else if arg == "settings" {
             open_settings(mut s)
@@ -3097,6 +3120,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .SetShotSound { on } => { s.settings.shot_sound = on; save_settings(mut s) }
         .SetHideNotifications { on } => { s.settings.hide_notifications = on; save_settings(mut s) }
+        .SetTrimTail { on } => { s.settings.trim_tail = on; save_settings(mut s) }
         .HoverThumb { i } => hover_to(mut s, i)
         .HoverTick => {
             let i = s.hover_item
@@ -3158,7 +3182,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             save_settings(mut s)
             if on { check_update(s) }
         }
-        .StopRecording => stop_record(mut s, false)
+        .StopRecording => {
+            // The Stop button: the pointer traveled to it.
+            s.stop_pointer = s.phase == .Recording || s.phase == .Starting
+            stop_record(mut s, false)
+        }
         .DiscardRecording => {
             // One click arms it; a second click within 3 seconds discards.
             let t = now()

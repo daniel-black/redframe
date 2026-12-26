@@ -21,6 +21,8 @@ APIs.
 **Edit**
 
 - Trim, cut and speed up parts of the video. Redframe can find the quiet parts for you.
+- If you stop a recording with the Stop button, Redframe cuts the end where your pointer moves
+  to it. Drag the end of the clip to bring it back.
 - Redframe adds zooms where you click and type. You can change each zoom on the timeline.
 - Redframe draws the cursor larger and smoother, with click ripples and motion blur.
 - Put the video on a background with padding, rounded corners and a shadow. Use a preset, your

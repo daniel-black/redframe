@@ -694,7 +694,7 @@ test "the Settings sidebar opens each page, and every page fits without scrollin
     let set = ui.key("root").child("set")
     let nav = ui.key("root").child("nav")
     // The last card of each page.
-    let last = [set.child("files"), set.child("capture"), set.child("capture"), set.child("shot")]
+    let last = [set.child("updates"), set.child("capture"), set.child("after"), set.child("shot")]
     for i in 0..4u64 {
         let p = rect_of(w, nav.child("p$i"))
         w.input_with(mut s, ui.Input.Down { x: p.x + 20.0, y: p.y + 10.0 }, draw_settings, set_on)

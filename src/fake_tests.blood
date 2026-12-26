@@ -2399,3 +2399,33 @@ test "Share opens the share menu: an export as it is, a screenshot rendered with
         assert called("share /tmp/share/Login page.png") && s.shot_dir == "/lib/s"
     }
 }
+
+test "a recording stopped with the Stop button opens with the move to Stop cut; a hotkey stop cuts nothing" {
+    provide { std.sys.MemFs, Native.Fake } {
+        for d in ["/lib/r", "/lib/k"] {
+            make_rec(d)
+            write(std.path.join(d, "events.tsv"), "m 0.0 0.5 0.5 0\nm 8.5 0.5 0.5 0\nm 8.8 0.8 0.2 0\nm 9.0 0.98 0.02 0\nm 10.0 0.98 0.02 0\n")
+        }
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        s.phase = .Recording
+        send(mut s, .StopRecording)
+        assert s.stop_pointer
+        event(mut s, "rec-done /lib/r")
+        let end = s.doc.project.edits.trim_end
+        assert s.has_doc && end > 8.5 && end < 8.7 && s.notice.contains("moved to Stop") && !s.stop_pointer
+        // Stopped with the shortcut: the pointer did not travel.
+        s.phase = .Recording
+        event(mut s, "hotkey")
+        event(mut s, "rec-done /lib/k")
+        assert s.doc.project.edits.trim_end < 0.0
+        // The setting turns it off.
+        send(mut s, .SetTrimTail { on: false })
+        make_rec("/lib/o")
+        write("/lib/o/events.tsv", "m 0.0 0.5 0.5 0\nm 8.5 0.5 0.5 0\nm 9.0 0.98 0.02 0\nm 10.0 0.98 0.02 0\n")
+        s.phase = .Recording
+        send(mut s, .StopRecording)
+        event(mut s, "rec-done /lib/o")
+        assert s.doc.project.edits.trim_end < 0.0
+    }
+}

@@ -16,6 +16,8 @@ pub struct Settings {
     pub hide_desktop: bool = false
     /// Leave notification banners out of display and area captures.
     pub hide_notifications: bool = true
+    /// Cut the end of a recording where the pointer moved to the Stop button.
+    pub trim_tail: bool = true
     /// Include the pointer in screenshots.
     pub shot_cursor: bool = false
     /// The library order on Home: redframe.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
@@ -240,6 +242,9 @@ priv fn recording_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) 
         }
         switch_row(mut v, "keys", "Record keyboard shortcuts", keys_note, s.settings.record_keys, .SetRecordKeys { on: !s.settings.record_keys })
     v.end(move g1)
+    let g2 = card(mut v, "after", "AFTER RECORDING")
+        switch_row(mut v, "tail", "Cut the move to Stop", "When you click Stop, the end where your pointer moves to it is cut. You can bring it back in the editor.", s.settings.trim_tail, .SetTrimTail { on: !s.settings.trim_tail })
+    v.end(move g2)
 }
 
 priv fn shortcuts_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {

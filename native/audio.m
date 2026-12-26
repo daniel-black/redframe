@@ -54,7 +54,7 @@ static double peak_to_level(float peak) {
     return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 
-void redframe_meter_feed_peak(float peak) {
+static void meter_feed_peak(float peak) {
     double v = peak_to_level(peak);
     double now = audio_now();
     os_unfair_lock_lock(&g_level_lock);
@@ -125,7 +125,7 @@ static float sample_buffer_peak(CMSampleBufferRef sb) {
 
 void redframe_meter_feed_sample(CMSampleBufferRef sb) {
     float peak = sample_buffer_peak(sb);
-    if (peak >= 0) redframe_meter_feed_peak(peak);
+    if (peak >= 0) meter_feed_peak(peak);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ static BOOL monitor_tap(AVAudioEngine *engine) {
             }
             peak = (float)m / 32768.0f;
         }
-        redframe_meter_feed_peak(peak);
+        meter_feed_peak(peak);
     }];
     [engine prepare];
     NSError *err = nil;
@@ -238,12 +238,8 @@ static NSData *wave_peaks(NSString *movie) {
     NSError *err = nil;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&err];
     if (!reader) return nil;
-    NSDictionary *pcm = @{
-        AVFormatIDKey: @(kAudioFormatLinearPCM), AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES,
-        AVLinearPCMIsBigEndianKey: @NO, AVLinearPCMIsNonInterleaved: @NO,
-        AVSampleRateKey: @(WAVE_SAMPLE_RATE), AVNumberOfChannelsKey: @1,
-    };
-    AVAssetReaderAudioMixOutput *out = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:tracks audioSettings:pcm];
+    AVAssetReaderAudioMixOutput *out = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:tracks
+        audioSettings:redframe_pcm_mono_float(WAVE_SAMPLE_RATE)];
     out.alwaysCopiesSampleData = NO;
     if (![reader canAddOutput:out]) return nil;
     [reader addOutput:out];
@@ -333,16 +329,6 @@ void redframe_waveform(const uint8_t *p, size_t n) {
 // starts. The engine renders offline and the track streams through it, so memory stays flat for
 // any length. The unit's latency is taken off the front, so the voice stays in sync.
 
-// The microphone track: the recorder writes it as the only mono audio track.
-static AVAssetTrack *mic_track(AVAsset *asset) {
-    for (AVAssetTrack *t in [asset tracksWithMediaType:AVMediaTypeAudio]) {
-        if (!t.formatDescriptions.count) continue;
-        const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0]);
-        if (d && d->mChannelsPerFrame == 1) return t;
-    }
-    return nil;
-}
-
 // Feeds the engine from the track: the reader's frames, silence for gaps in the track, then
 // silence for as long as the engine asks (it pushes the unit's latency out). The engine always
 // gets the frames it asks for: it drops a short last block. `real` counts the track's frames.
@@ -356,31 +342,24 @@ static AVAssetTrack *mic_track(AVAsset *asset) {
 @end
 
 @implementation RedframeVoiceFeed {
-    float *_pend;
-    int64_t _pendN, _pendAt, _pendCap;
+    RedframeFloatBuf _pend; // Frames read but not yet given to the engine start at _pendAt.
+    int64_t _pendAt;
     float *_chunk;
     AudioBufferList _abl;
 }
 
-- (void)dealloc { free(_pend); free(_chunk); }
+- (void)dealloc { free(_pend.s); free(_chunk); }
 
 - (void)push:(const float *)src count:(int64_t)n {
-    if (_pendAt > 0 && _pendAt == _pendN) { _pendN = 0; _pendAt = 0; }
-    if (_pendN + n > _pendCap) {
-        if (_pendAt > 0) {
-            memmove(_pend, _pend + _pendAt, (size_t)(_pendN - _pendAt) * sizeof(float));
-            _pendN -= _pendAt;
-            _pendAt = 0;
-        }
-        if (_pendN + n > _pendCap) {
-            _pendCap = MAX(_pendCap * 2, _pendN + n);
-            _pend = realloc(_pend, (size_t)_pendCap * sizeof(float));
-        }
+    if (_pendAt > 0 && _pendAt == _pend.n) { _pend.n = 0; _pendAt = 0; }
+    // Before the buffer grows, drop the frames the engine already has.
+    if (_pend.n + n > _pend.cap && _pendAt > 0) {
+        memmove(_pend.s, _pend.s + _pendAt, (size_t)(_pend.n - _pendAt) * sizeof(float));
+        _pend.n -= _pendAt;
+        _pendAt = 0;
     }
     self.real += n;
-    if (src) memcpy(_pend + _pendN, src, (size_t)n * sizeof(float));
-    else memset(_pend + _pendN, 0, (size_t)n * sizeof(float));
-    _pendN += n;
+    redframe_float_buf_push(&_pend, src, n);
 }
 
 // Reads the next sample buffer into the pending frames. NO at the end of the track.
@@ -392,7 +371,7 @@ static AVAssetTrack *mic_track(AVAsset *asset) {
     CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
     if (CMTIME_IS_NUMERIC(pts)) {
         int64_t want = (int64_t)llround(CMTimeGetSeconds(CMTimeSubtract(pts, self.start)) * self.rate);
-        int64_t have = self.fed + (_pendN - _pendAt);
+        int64_t have = self.fed + (_pend.n - _pendAt);
         if (want > have + 4 && want - have < (int64_t)(self.rate * 600)) [self push:NULL count:want - have];
     }
     CMBlockBufferRef bb = CMSampleBufferGetDataBuffer(sb);
@@ -410,11 +389,11 @@ static AVAssetTrack *mic_track(AVAsset *asset) {
 // `n` frames for the engine (at most 8192): the track's, then silence once it ends.
 - (const AudioBufferList *)frames:(AVAudioFrameCount)n {
     int64_t k = MIN((int64_t)n, (int64_t)8192);
-    while (_pendN - _pendAt < k && [self readMore]) {}
-    int64_t avail = _pendN - _pendAt;
+    while (_pend.n - _pendAt < k && [self readMore]) {}
+    int64_t avail = _pend.n - _pendAt;
     if (!_chunk) _chunk = malloc(8192 * sizeof(float));
     int64_t have = MIN(k, avail);
-    if (have > 0) memcpy(_chunk, _pend + _pendAt, (size_t)have * sizeof(float));
+    if (have > 0) memcpy(_chunk, _pend.s + _pendAt, (size_t)have * sizeof(float));
     if (have < k) memset(_chunk + have, 0, (size_t)(k - have) * sizeof(float));
     _pendAt += have;
     self.fed += k;
@@ -431,16 +410,13 @@ static NSString *voice_isolate_now(NSString *mov, NSString *out) API_AVAILABLE(m
     const double RATE = 48000;
     const AVAudioFrameCount MAXF = 4096;
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:mov] options:nil];
-    AVAssetTrack *track = mic_track(asset);
+    // The microphone track: the recorder writes it as the only mono audio track.
+    AVAssetTrack *track = redframe_mono_audio_track(asset);
     if (!track) return @"no microphone track";
     NSError *err = nil;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&err];
     if (!reader) return err.localizedDescription ?: @"cannot read the movie";
-    AVAssetReaderTrackOutput *ro = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
-        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
-        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO,
-        AVLinearPCMIsBigEndianKey: @NO,
-    }];
+    AVAssetReaderTrackOutput *ro = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:redframe_pcm_mono_float(RATE)];
     ro.alwaysCopiesSampleData = NO;
     if (![reader canAddOutput:ro]) return @"cannot read the microphone track";
     [reader addOutput:ro];

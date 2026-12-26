@@ -3,6 +3,8 @@
 // (src/native.blood). Slices arrive as (pointer, length) pairs.
 #pragma once
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <CoreMedia/CoreMedia.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -69,5 +71,62 @@ void redframe_still_close(void);
 void redframe_thumbs_forget_prefix(NSString *prefix);
 
 // Feeds one microphone sample buffer (PCM) to the level meter (audio.m). Thread safe.
-#import <CoreMedia/CoreMedia.h>
 void redframe_meter_feed_sample(CMSampleBufferRef sb);
+
+// ---------------------------------------------------------------------------------------------
+// The camera session shared by the live bubble and the recorder (facecam.m). The names have no
+// `redframe_` prefix, so they are clearly not for Blood.
+// ---------------------------------------------------------------------------------------------
+
+// Receives each camera frame on the camera's output queue, with its presentation time
+// converted to the host clock (the clock of ScreenCaptureKit's timestamps).
+typedef void (^RedframeCameraSink)(CMSampleBufferRef sb, CMTime hostPTS);
+// Main thread. Returns a token, or 0 with `*err` when the camera cannot be used.
+uint64_t facecam_attach(NSString *uid, RedframeCameraSink sink, NSString **name, NSString **err);
+// Returns when no frame is in the sink of `token`.
+void facecam_detach(uint64_t token);
+
+// ---------------------------------------------------------------------------------------------
+// Internal helpers (common.m). Main thread unless noted.
+// ---------------------------------------------------------------------------------------------
+
+@class NSScreen, NSWindow, AVAsset, AVAssetTrack;
+
+// The display id of a screen.
+CGDirectDisplayID redframe_screen_id(NSScreen *s);
+
+// The height of the main screen in points (0 without screens). AppKit's origin is its bottom
+// left; Redframe's global coordinates start at its top left.
+double redframe_primary_height(void);
+
+// The mouse pointer in global top-left points.
+CGPoint redframe_mouse_top_left(void);
+
+// The window of this app titled `title` (the last one if there are more), or nil.
+NSWindow *redframe_window_titled(NSString *title);
+
+// Calls `visit` for each on-screen normal window (layer 0) of another app, front to back, with
+// its window-server info and bounds (global top-left points). `visit` returns YES to stop.
+// Any thread.
+void redframe_each_other_window(BOOL (^visit)(NSDictionary *info, CGRect bounds));
+
+// Microphone or camera permission for `mediaType` (an AVMediaType): 0 not asked yet, 1 denied,
+// 2 allowed. With `request` and not asked yet, shows the prompt and posts `EVENT 0|1` when the
+// user answers.
+uint64_t redframe_av_access(NSString *mediaType, uint64_t request, NSString *event);
+
+// Reader output settings for interleaved mono 32-bit float PCM at `rate`. Any thread.
+NSDictionary *redframe_pcm_mono_float(double rate);
+
+// The first mono audio track of `asset` (the recorder writes the microphone that way), or nil.
+// Loads the track list synchronously: call it off the main thread.
+AVAssetTrack *redframe_mono_audio_track(AVAsset *asset);
+
+// A growable float buffer. Start it zeroed; free `s` when done.
+typedef struct {
+    float *s;
+    int64_t n, cap;
+} RedframeFloatBuf;
+
+// Appends `n` samples from `src` (silence when `src` is NULL). NO when memory runs out.
+BOOL redframe_float_buf_push(RedframeFloatBuf *b, const float *src, int64_t n);

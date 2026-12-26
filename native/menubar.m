@@ -182,21 +182,25 @@ void redframe_menubar_previous(uint64_t on) {
 #import <ServiceManagement/ServiceManagement.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+// Opens `p` in the folder `start` (if any) and posts "EVENT PATH" when the user picks an item.
+static void open_panel_run(NSOpenPanel *p, NSString *start, NSString *event) {
+    p.allowsMultipleSelection = NO;
+    if (start.length) p.directoryURL = [NSURL fileURLWithPath:start isDirectory:YES];
+    [NSApp activateIgnoringOtherApps:YES];
+    [p beginWithCompletionHandler:^(NSModalResponse r) {
+        if (r == NSModalResponseOK && p.URL.path) redframe_post([NSString stringWithFormat:@"%@ %@", event, p.URL.path]);
+    }];
+}
+
 // Asks for a folder with the standard panel. Posts "folder PATH", or nothing on Cancel.
 void redframe_choose_folder(const uint8_t *start, size_t start_len) {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.canChooseFiles = NO;
     p.canChooseDirectories = YES;
     p.canCreateDirectories = YES;
-    p.allowsMultipleSelection = NO;
     p.prompt = @"Choose";
     p.message = @"Choose where Redframe saves exports.";
-    NSString *dir = redframe_str(start, start_len);
-    if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
-    [NSApp activateIgnoringOtherApps:YES];
-    [p beginWithCompletionHandler:^(NSModalResponse r) {
-        if (r == NSModalResponseOK && p.URL.path) redframe_post([@"folder " stringByAppendingString:p.URL.path]);
-    }];
+    open_panel_run(p, redframe_str(start, start_len), @"folder");
 }
 
 // Opens a panel to choose a PNG or JPEG wallpaper. Posts "bg-image PATH" when one is chosen.
@@ -204,16 +208,10 @@ void redframe_choose_image(const uint8_t *start, size_t start_len) {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.canChooseFiles = YES;
     p.canChooseDirectories = NO;
-    p.allowsMultipleSelection = NO;
     p.allowedContentTypes = @[UTTypePNG, UTTypeJPEG];
     p.prompt = @"Use Image";
     p.message = @"Choose a background image. Redframe copies it into the project.";
-    NSString *dir = redframe_str(start, start_len);
-    if (dir.length) p.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
-    [NSApp activateIgnoringOtherApps:YES];
-    [p beginWithCompletionHandler:^(NSModalResponse r) {
-        if (r == NSModalResponseOK && p.URL.path) redframe_post([@"bg-image " stringByAppendingString:p.URL.path]);
-    }];
+    open_panel_run(p, redframe_str(start, start_len), @"bg-image");
 }
 
 // Launch at login. `set`: 0 turns it off, 1 on, anything else only reads it.
@@ -240,7 +238,7 @@ void redframe_screen_frame(uint64_t display_id, double *out, size_t n) {
     NSScreen *pick = nil;
     if (display_id) {
         for (NSScreen *s in [NSScreen screens]) {
-            if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == (uint32_t)display_id) { pick = s; break; }
+            if (redframe_screen_id(s) == (CGDirectDisplayID)display_id) { pick = s; break; }
         }
     } else {
         NSPoint m = [NSEvent mouseLocation];

@@ -277,13 +277,7 @@ static BOOL (*g_speech_can)(NSString *) = speech_can_default;
 
 // The track to transcribe: the mono microphone track if there is one, else the first audio track.
 static AVAssetTrack *speech_track(AVAsset *asset) {
-    NSArray<AVAssetTrack *> *tracks = [asset tracksWithMediaType:AVMediaTypeAudio];
-    for (AVAssetTrack *t in tracks) {
-        if (!t.formatDescriptions.count) continue;
-        const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0]);
-        if (d && d->mChannelsPerFrame == 1) return t;
-    }
-    return tracks.firstObject;
+    return redframe_mono_audio_track(asset) ?: [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
 }
 
 // The RMS of the loudest QUIET_WIN window in `s`.
@@ -325,26 +319,6 @@ static NSString *speech_json_str(NSString *s) {
     return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : @"\"\"";
 }
 
-// The pending samples: a growable float buffer whose first sample is at source time `t`.
-typedef struct {
-    float *s;
-    int64_t n, cap;
-} SpeechBuf;
-
-static BOOL speech_buf_push(SpeechBuf *b, const float *src, int64_t n) {
-    if (b->n + n > b->cap) {
-        int64_t cap = MAX(b->cap * 2, b->n + n);
-        float *s = realloc(b->s, (size_t)cap * sizeof(float));
-        if (!s) return NO;
-        b->s = s;
-        b->cap = cap;
-    }
-    if (src) memcpy(b->s + b->n, src, (size_t)n * sizeof(float));
-    else memset(b->s + b->n, 0, (size_t)n * sizeof(float));
-    b->n += n;
-    return YES;
-}
-
 // Transcribes job.src into job.out. Returns nil when done (or cancelled), else a message.
 static NSString *transcribe_now(RedframeSpeechJob *job) {
     NSString *const unreadable = @"Redframe cannot read the sound in this recording.";
@@ -354,11 +328,7 @@ static NSString *transcribe_now(RedframeSpeechJob *job) {
     NSError *err = nil;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&err];
     if (!reader) return unreadable;
-    AVAssetReaderTrackOutput *ro = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
-        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(SPEECH_RATE), AVNumberOfChannelsKey: @1,
-        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO,
-        AVLinearPCMIsBigEndianKey: @NO,
-    }];
+    AVAssetReaderTrackOutput *ro = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:redframe_pcm_mono_float(SPEECH_RATE)];
     ro.alwaysCopiesSampleData = NO;
     if (![reader canAddOutput:ro]) return unreadable;
     [reader addOutput:ro];
@@ -369,7 +339,7 @@ static NSString *transcribe_now(RedframeSpeechJob *job) {
     double total = CMTIME_IS_NUMERIC(range.duration) ? CMTimeGetSeconds(range.duration) : 0;
     const int64_t maxN = (int64_t)(CHUNK_MAX * SPEECH_RATE);
 
-    SpeechBuf buf = {0};
+    RedframeFloatBuf buf = {0};
     double bufT = first;   // Source time of buf.s[0].
     BOOL started = NO, eof = NO;
     NSMutableArray<NSDictionary *> *words = [NSMutableArray array];
@@ -391,7 +361,7 @@ static NSString *transcribe_now(RedframeSpeechJob *job) {
                     } else {
                         // A gap in the track becomes silence, so later words stay in place.
                         int64_t want = (int64_t)llround((t - bufT) * SPEECH_RATE);
-                        if (want > buf.n + 4 && want - buf.n < (int64_t)(SPEECH_RATE * 600)) speech_buf_push(&buf, NULL, want - buf.n);
+                        if (want > buf.n + 4 && want - buf.n < (int64_t)(SPEECH_RATE * 600)) redframe_float_buf_push(&buf, NULL, want - buf.n);
                     }
                 }
                 started = YES;
@@ -399,7 +369,7 @@ static NSString *transcribe_now(RedframeSpeechJob *job) {
                 size_t len = bb ? CMBlockBufferGetDataLength(bb) : 0;
                 int64_t k = (int64_t)(len / sizeof(float));
                 if (k > 0) {
-                    if (!speech_buf_push(&buf, NULL, k) ||
+                    if (!redframe_float_buf_push(&buf, NULL, k) ||
                         CMBlockBufferCopyDataBytes(bb, 0, (size_t)k * sizeof(float), buf.s + buf.n - k) != kCMBlockBufferNoErr) {
                         fail = unreadable;
                     }

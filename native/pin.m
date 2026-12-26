@@ -7,6 +7,19 @@
 // Dragging out of the panel
 // ---------------------------------------------------------------------------------------------
 
+// YES once the pointer has moved far enough from `down` (window points) to start a drag.
+static BOOL drag_moved(NSPoint down, NSEvent *e) {
+    NSPoint p = e.locationInWindow;
+    return hypot(p.x - down.x, p.y - down.y) >= 4;
+}
+
+// Starts dragging the file at `path` out of `view`, shown as `img` in `frame` (view points).
+static void drag_file(NSView<NSDraggingSource> *view, NSEvent *e, NSString *path, NSRect frame, NSImage *img) {
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:path]];
+    [item setDraggingFrame:frame contents:img];
+    [view beginDraggingSessionWithItems:@[item] event:e source:view];
+}
+
 // A transparent view over the panel's thumbnail. A drag carries the PNG file to any app; a plain
 // click posts "shot-click" (Blood opens the editor).
 @interface RedframeDragView : NSView <NSDraggingSource>
@@ -22,12 +35,9 @@
 - (void)mouseDown:(NSEvent *)e { _down = e.locationInWindow; _dragging = NO; }
 - (void)mouseDragged:(NSEvent *)e {
     if (_dragging || !self.path.length) return;
-    NSPoint p = e.locationInWindow;
-    if (hypot(p.x - _down.x, p.y - _down.y) < 4) return;
+    if (!drag_moved(_down, e)) return;
     _dragging = YES;
-    NSURL *url = [NSURL fileURLWithPath:self.path];
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
-    NSImage *img = [[NSImage alloc] initWithContentsOfURL:url];
+    NSImage *img = [[NSImage alloc] initWithContentsOfURL:[NSURL fileURLWithPath:self.path]];
     NSRect frame = self.bounds;
     if (img.size.width > 0 && img.size.height > 0) {
         // Drag a copy the size of the thumbnail, keeping the image's shape.
@@ -35,8 +45,7 @@
         NSSize sz = NSMakeSize(img.size.width * k, img.size.height * k);
         frame = NSMakeRect(NSMidX(self.bounds) - sz.width / 2, NSMidY(self.bounds) - sz.height / 2, sz.width, sz.height);
     }
-    [item setDraggingFrame:frame contents:img];
-    [self beginDraggingSessionWithItems:@[item] event:e source:self];
+    drag_file(self, e, self.path, frame, img);
 }
 - (void)mouseUp:(NSEvent *)e {
     if (!_dragging) redframe_post(@"shot-click");
@@ -62,8 +71,7 @@ void redframe_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double
         g_drag_view = nil;
         return;
     }
-    NSWindow *win = nil;
-    for (NSWindow *candidate in NSApp.windows) if ([candidate.title isEqualToString:title]) win = candidate;
+    NSWindow *win = redframe_window_titled(title);
     NSView *host = win.contentView;
     if (!host) return;
     NSRect r = host.isFlipped ? NSMakeRect(x, y, w, h) : NSMakeRect(x, host.bounds.size.height - y - h, w, h);
@@ -97,17 +105,13 @@ void redframe_shot_drag(const uint8_t *tp, size_t tn, double x, double y, double
 - (void)mouseDown:(NSEvent *)e { _down = e.locationInWindow; _dragged = NO; }
 - (void)mouseDragged:(NSEvent *)e {
     if (_dragged) return;
-    NSPoint p = e.locationInWindow;
-    if (hypot(p.x - _down.x, p.y - _down.y) < 4) return;
+    if (!drag_moved(_down, e)) return;
     _dragged = YES;
     if (e.modifierFlags & NSEventModifierFlagOption) {
         [self.window performWindowDragWithEvent:e];
         return;
     }
-    NSURL *url = [NSURL fileURLWithPath:self.path];
-    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
-    [item setDraggingFrame:self.bounds contents:self.image];
-    [self beginDraggingSessionWithItems:@[item] event:e source:self];
+    drag_file(self, e, self.path, self.bounds, self.image);
 }
 - (void)mouseUp:(NSEvent *)e {
     if (!_dragged && e.clickCount == 2) [self.window close];

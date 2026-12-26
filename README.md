@@ -25,7 +25,7 @@ APIs.
 - Redframe draws the cursor larger and smoother, with click ripples and motion blur.
 - Put the video on a background with padding, rounded corners and a shadow. Use a preset, your
   own color or image, or a blur of the video. Add a texture: grain, dots, grid or lines.
-- Set the canvas shape: 16:9, 4:3, 1:1 or 9:16.
+- Set the canvas shape: 16:9, 4:3, 1:1, 9:16, or Card (always 1200 × 630).
 - Set the camera's shape, corner, size, border and shadow. Blur or remove your background.
   Hide the camera, or fill the frame with it, for part of the video. The camera moves aside
   when the video zooms in on the cursor.

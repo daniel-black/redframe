@@ -4,9 +4,13 @@ namespace redframe.project
 
 /// The shape of the output canvas.
 @derive(Copy, Eq, Show, std.Json)
-pub enum Aspect { Auto, Wide, Classic, Square, Tall }
+pub enum Aspect { Auto, Wide, Classic, Square, Tall, Card }
 
-pub const ASPECT_LABELS: [str; 5] = ["Auto", "16:9", "4:3", "1:1", "9:16"]
+pub const ASPECT_LABELS: [str; 6] = ["Auto", "16:9", "4:3", "1:1", "9:16", "Card"]
+
+/// The card size: link previews on social sites and chat apps. A card canvas is always this size.
+pub const CARD_W: u64 = 1200
+pub const CARD_H: u64 = 630
 
 pub fn Aspect.index(a: Aspect) -> u64 {
     match a {
@@ -15,6 +19,7 @@ pub fn Aspect.index(a: Aspect) -> u64 {
         .Classic => 2
         .Square => 3
         .Tall => 4
+        .Card => 5
     }
 }
 
@@ -24,6 +29,7 @@ pub fn Aspect.from_index(i: u64) -> Aspect {
         2 => .Classic
         3 => .Square
         4 => .Tall
+        5 => .Card
         _ => .Auto
     }
 }
@@ -36,6 +42,7 @@ pub fn Aspect.ratio(a: Aspect, source: f64) -> f64 {
         .Classic => 4.0 / 3.0
         .Square => 1.0
         .Tall => 9.0 / 16.0
+        .Card => CARD_W.to_f64() / CARD_H.to_f64()
     }
 }
 
@@ -84,6 +91,10 @@ pub fn texture_spacing(size: f64) -> f64 { 14.0 + 50.0 * redframe.math.clamp01(s
 /// projects made when custom gradients existed: loading turns it into `Off`.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Custom { Off, Solid, Gradient, Image, Matched }
+
+/// True when the canvas is the fixed card size (1200 × 630). With no background, the canvas is
+/// the recording, so there is no card.
+pub fn Look.is_card(l: Look) -> bool { l.aspect == .Card && !l.none }
 
 /// The canvas's width over height.
 pub fn Look.ratio(l: Look, source: f64) -> f64 {
@@ -358,6 +369,8 @@ pub fn Look.framed(l: Look) -> Look {
 
 /// Canvas size in pixels for an output height (0 = the recording's height).
 pub fn canvas_size(look: Look, src_w: u64, src_h: u64, height: u64) -> (u64, u64) {
+    // A card is always the card size, whatever the height.
+    if look.is_card() { return (CARD_W, CARD_H) }
     let src_aspect = if src_h == 0 { 16.0 / 9.0 } else { src_w.to_f64() / src_h.to_f64() }
     let ratio = look.ratio(src_aspect)
     let h = if height == 0 { redframe.math.max(src_h.to_f64(), 2.0) } else { height.to_f64() }
@@ -645,4 +658,15 @@ test "export quality: bitrates, sizes and upscaled heights" {
     // A 1080-pixel-tall recording with no padding: 1440p and 4K are upscaled.
     let none = Look { none: true }
     assert !upscaled(none, 1920, 1080, 0) && !upscaled(none, 1920, 1080, 2) && upscaled(none, 1920, 1080, 3) && upscaled(none, 1920, 1080, 4)
+}
+
+test "the card canvas is always 1200 x 630" {
+    let l = Look { aspect: .Card }
+    assert canvas_size(l, 3024, 1964, 2160) == (1200, 630) && canvas_size(l, 800, 1200, 0) == (1200, 630)
+    assert Aspect.from_index(5) == .Card && Aspect.Card.index() == 5 && ASPECT_LABELS[5] == "Card"
+    // The content keeps its shape inside the padding.
+    let c = content(Look { aspect: .Card, padding: 0.1 }, 16.0 / 9.0)
+    assert redframe.math.abs(c.w * (1200.0 / 630.0) / c.h - 16.0 / 9.0) < 1e-6
+    // No background: the canvas is the recording, so no card.
+    assert canvas_size(Look { aspect: .Card, none: true }, 1600, 1000, 0) == (1600, 1000)
 }

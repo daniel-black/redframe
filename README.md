@@ -1,8 +1,60 @@
 # Redframe
 
-Redframe is a free, open-source screen recorder, editor and screenshot tool for macOS. It is
-written in [Blood](https://github.com/anomalyco/blood), with a thin Objective-C layer for the
-macOS media APIs. Your recordings and screenshots stay on your Mac.
+Redframe is a free, open-source screen recorder, video editor and screenshot tool for macOS.
+Your recordings and screenshots stay on your Mac. Redframe is written in
+[Blood](https://github.com/anomalyco/blood), with a thin Objective-C layer for the macOS media
+APIs.
+
+## Features
+
+**Record**
+
+- Record a display, a window or an area. Add system audio, the microphone and your camera.
+- Pause and resume a recording. The movie has no gap.
+- A live bubble shows your camera before and during the recording. Drag it to a corner.
+- A level meter shows the microphone on Home and in the recording controls.
+- Redframe can show the keyboard shortcuts you press, such as ⌘C, in the video. It never shows
+  plain typing.
+
+**Edit**
+
+- Trim, cut and speed up parts of the video. Redframe can find the quiet parts for you.
+- Redframe adds zooms where you click and type. You can change each zoom on the timeline.
+- Redframe draws the cursor larger and smoother, with click ripples and motion blur.
+- Put the video on a background with padding, rounded corners and a shadow. Use a preset, your
+  own color or image, or a blur of the video. Add a texture: grain, dots, grid or lines.
+- Set the canvas shape: 16:9, 4:3, 1:1 or 9:16.
+- Set the camera's shape, corner, size, border and shadow. Blur or remove your background.
+  Hide the camera, or fill the frame with it, for part of the video. The camera moves aside
+  when the video zooms in on the cursor.
+- Make captions from your speech. Speech recognition runs on your Mac. Fix the words in the
+  transcript. Exports include an `.srt` subtitle file.
+- Redframe removes background noise from the microphone. To hear the original sound, turn off
+  **Isolate voice** in the Audio tab.
+- Export MP4 (H.264 and AAC) or GIF.
+
+**Screenshots**
+
+- Capture a display, a window or an area. Use Home, the menu bar or a shortcut.
+- After a capture, a panel shows Copy, Edit, Pin, Show in Finder and Trash. You can drag the
+  thumbnail into any app.
+- Crop, and add a background. Mark up with arrows, boxes, text, highlights, redactions and
+  numbered steps.
+- **Copy Text** (⇧⌘C) copies the text in the screenshot.
+- Pin a screenshot to keep it on top of other windows.
+- **Save Frame** in the video editor saves the current frame as a screenshot.
+
+**Library**
+
+- Home shows all recordings and screenshots, with search, tabs and day groups.
+- Show items as cards or as a list. Set the card size and the order with the **View** button.
+- Rest the pointer on a recording's card to play it without sound.
+- Deleted items go to the Trash. Home shows Undo for a few seconds.
+
+**App**
+
+- Redframe stays in the menu bar, so the shortcuts work when Home is closed.
+- Redframe tells you when a new version is available. Turn this off in Settings > General.
 
 ## Install
 
@@ -12,193 +64,125 @@ Redframe needs macOS 15 or later on a Mac with Apple Silicon.
 
 1. Download `Redframe-<version>.zip` from the
    [latest release](https://github.com/daniel-black/redframe/releases/latest).
-2. Unzip it, and move **Redframe** to your **Applications** folder.
-3. Open Redframe. macOS blocks it the first time, because Apple did not check it (that needs a
-   paid Apple developer account). Click **Done**.
-4. Open **System Settings > Privacy & Security**, scroll down, and click **Open Anyway** next
-   to Redframe. Enter your password.
+2. Unzip it. Move **Redframe** to the **Applications** folder.
+3. Open Redframe. macOS blocks the app, because Apple did not check it. Click **Done**.
+4. Open **System Settings > Privacy & Security**. Click **Open Anyway** next to Redframe, and
+   enter your password.
 
-If you use Terminal, this command does steps 3 and 4:
+This Terminal command does steps 3 and 4:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Redframe.app
 ```
 
-On the first recording or screenshot, macOS asks for Screen Recording permission. Turn on
-Redframe in **System Settings > Privacy & Security > Screen & System Audio Recording**, then
-quit and reopen Redframe.
+When macOS asks for Screen Recording permission, allow Redframe. Then quit and reopen Redframe.
 
-**Updates:** Home shows a banner when a new version is out. Download it and replace the old app.
-macOS asks you to do step 4 again for each new download, but your permissions stay.
+To update, download the new version and replace the old app. You must do step 4 again, but
+your permissions stay.
 
 ### Build from source
 
 You need the Xcode Command Line Tools (`xcode-select --install`) and
-[Blood](https://github.com/anomalyco/blood) 0.0.23. An app you build yourself opens with no
+[Blood](https://github.com/anomalyco/blood) 0.0.23. An app that you build yourself opens with no
 warning.
 
 ```sh
 git clone https://github.com/daniel-black/redframe.git
 cd redframe
+./scripts/make-dev-cert.sh   # once: keeps your permissions across rebuilds
 ./scripts/bundle.sh
 mv build/Redframe.app /Applications/
 ```
 
-With no signing certificate, macOS asks for permissions again after each rebuild. To keep them,
-run `./scripts/make-dev-cert.sh` once before you build. It makes a certificate that works only on
-your Mac.
+The certificate works only on your Mac. Without it, macOS asks for permissions again after
+each rebuild.
 
-- Record a display, one window, or an area you drag out. Add system audio and the microphone if
-  you want them.
-- Facecam: turn on Camera on Home to record your camera with the screen. A live bubble shows
-  you while you get ready and while you record; drag it to another corner. In the editor, the
-  Camera tab sets the shape (circle, square, wide), corner, size, framing, mirror, border and
-  shadow, and can blur or remove your background. Drag on the Camera track to hide the camera
-  or fill the frame with it for a stretch. While the screen is zoomed in, the bubble moves
-  aside so it does not cover the cursor.
-- Captions: the Captions tab makes captions from what you say. Speech recognition runs on this
-  Mac, from the isolated voice when there is one. Captions show over the video (box or text
-  style, bottom or top, with the spoken word colored), and exports save an .srt subtitle file
-  beside the video, timed for your cuts and speed-ups. Click a line in the transcript to fix
-  its words or remove it, choose the spoken language, or copy the whole transcript.
-- Voice isolation: after a recording, Redframe takes the background noise out of the
-  microphone with Apple's voice isolation model and saves it as `voice.m4a` next to the movie.
-  The preview and exports use it; turn off Isolate voice in the Audio tab to hear the
-  microphone as recorded.
-- Redframe draws the cursor itself: larger, smoothed, gliding between stops, with click ripples and
-  motion blur.
-- Zooms are made for you where you click and type. Every zoom stays editable on the timeline.
-- Trim, cut, and speed up slow stretches (or let Redframe find the quiet parts).
-- Frame the video on a background with padding, rounded corners and a shadow: a preset (more
-  behind Show more), colors from a screenshot, a blur of the content itself, or your own
-  color or image. Add a texture (grain, dots, grid or lines). Pick a canvas shape (16:9, 4:3,
-  1:1, 9:16).
-- A live mic level meter shows on Home and in the recording controls; the timeline clip shows the
-  recording's waveform.
-- Export MP4 (H.264 + AAC) or GIF.
-- Press ⌥⇧2 in any app, click a window, and Redframe records it after the countdown. ⌃⌥⇧3
-  records the screen under the pointer, and ⌃⌥⇧4 an area you drag (the screenshot keys plus ⌃).
-  Press the same keys again to stop. The menu bar has the window command too.
-- Pause and resume a recording; the movie has no gap.
-- Take screenshots of a display, a window or an area, from Home, from the menu bar, or from
-  anywhere with ⌥⇧3 (screen under the pointer), ⌥⇧4 (area) and ⌥⇧5 (front window).
-  ⌥⇧6 (Capture Previous Area) captures the same area as the last area screenshot, with no
-  picker; Redframe remembers it after a restart.
-  A small panel offers Copy, Edit, Pin, Show in Finder and Trash. Screenshot thumbnails on
-  Home have a Copy button too. Drag its thumbnail into any
-  app, or click it to edit. A new screenshot has no background, so Copy gives exactly what was
-  on screen; add framing in the editor if you want it. Crop in the editor (drag the box's
-  corners or edges, or drag a new box). Export as PNG or copy to the clipboard. The Copy
-  button's menu has **Copy Text** (⇧⌘C), which copies the text in the screenshot (inside the
-  crop). "Save Frame" in
-  the video editor saves the frame under the playhead the same way.
-- Mark up a screenshot: arrows, boxes, text, highlights, redactions (a mosaic that hides what
-  is under it) and numbered steps. Pick a tool in the toolbar (or press V, A, R, T, H, B or N)
-  and drag on the picture. Click a placed mark (with any tool) to select it, drag it or its
-  handles, and press Delete to remove it. A new text mark takes your typing at once; double-click
-  a text mark to change its words. The Markup section in the inspector sets the color, the size
-  and the words. Marks stay on the same pixels when you crop or reframe.
-- Zoom the editor preview: ⌘+ and ⌘− (screenshots), ⌘-scroll at the pointer, or the control in
-  the corner. Scroll to pan; ⌘0 or "Fit" shows it all.
-- Home shows app icons and a live preview of the chosen display or window, and keeps the list
-  current by itself. The library has search, All / Recordings / Screenshots tabs, day groups and
-  friendly dates. Rest the pointer on a recording's card for a second to play it, muted. The View
-  button next to the search shows items as cards or a list, sets the card size (also ⌘+, ⌘−, ⌘0)
-  and the order; double-click a card's title (or use the pencil button) to rename an item.
-- Pin a screenshot: it floats above other windows. Drag it into any app; Esc or a double-click
-  closes it.
-- Redframe lives in the menu bar. Closing Home keeps it running so the shortcuts work; with no
-  Redframe window open it has no Dock icon. The menu records, captures, opens Redframe and Settings.
-- Settings (⌘,): open at login, the screenshot panel, auto-copy, hide desktop icons, the
-  pointer in screenshots, the shortcuts, where exports go, and the update check.
-- The update check asks GitHub for the newest release a few times a day. It sends nothing else.
-  Turn it off in Settings > General.
-- Deleting moves items to the Trash, with Undo on Home for a few seconds.
+## Use
+
+1. On Home, pick **Display**, **Window** or **Area**. Set the audio, the camera and the
+   countdown.
+2. Click **Record**. For an area, drag over the part of the screen that you want.
+3. Click **Stop** in the recording controls, or press the shortcut again. The editor opens.
+4. Edit the video. To export it, press ⌘E.
+
+### Shortcuts
+
+These shortcuts work in all apps. Press a recording shortcut again to stop.
+
+| Source | Record | Screenshot |
+| --- | --- | --- |
+| Screen under the pointer | ⌃⌥⇧3 | ⌥⇧3 |
+| Window | ⌥⇧2 (click a window) | ⌥⇧5 (front window) |
+| Area | ⌃⌥⇧4 | ⌥⇧4 |
+| Previous area | | ⌥⇧6 |
+
+⇧⌘2 also stops a recording or cancels the countdown.
+
+### Editor keys
+
+- Space: play or pause.
+- ← and →: step one frame. Add ⇧ to step one second.
+- Delete: remove the selection.
+- ⌘Z and ⇧⌘Z: undo and redo.
+- ⌘+, ⌘− and ⌘0: zoom the timeline, or the preview of a screenshot.
+- Screenshot tools: V, A, R, T, H, B and N.
+
+### Files
+
+Redframe keeps each recording in `~/Movies/Redframe/<date and time>/`. Your edits go in
+`project.json` in the same folder and never change the recording. Exports go to
+`~/Movies/Redframe/Exports`, or to the folder that you set in Settings.
 
 ## Develop
 
 ```sh
-blood test src/                                          # run the tests
+blood test src/                                                 # run the tests
 blood build --dev -o build/redframe-dev && ./build/redframe-dev   # run without a bundle
 ```
 
-A development build has no version, so it never checks for updates. Its permissions belong to
-the terminal app that starts it.
-
-To publish a release:
-
-1. Raise `version` in `package.blood`, and commit.
-2. Run `./scripts/release.sh --publish`. It builds and signs `build/Redframe-<version>.zip`, tags
-   the commit and creates the GitHub release.
-
-Sign every release with the same certificate: macOS then keeps people's permissions when they
-update. Keep a backup of it (Keychain Access > File > Export Items).
-
-## Use
-
-1. Pick **Display**, **Window** or **Area**, set the audio and the countdown, and press
-   **Record**. For an area, drag over the part of the screen you want.
-2. Press **Stop** in the floating controls to stop (or press the recording shortcut again). The editor opens. The floating controls can pause and resume; discarding takes a
-   second click.
-3. In the editor:
-   - **Timeline:** drag the white handles to trim. Drag on the clip to cut a stretch. Drag on the
-     zoom or speed track to add a region. Drag a region to move it, or its edges to resize it.
-     Click a region to select it. ⌘+ and ⌘− zoom the timeline (or ⌘-scroll on it), ⌘0 shows
-     all of it, and a sideways scroll pans.
-   - **Keys:** Space plays and pauses. ← and → step one frame (with ⇧, one second). Delete
-     removes the selection. ⌘Z and ⇧⌘Z undo and redo. ⌘E exports. In the export sheet,
-     Return opens the file and Esc closes the sheet.
-   - **Inspector:** Look (background, padding, corners, shadow, canvas shape), Cursor, Zoom
-     (zoom scale and pace, automatic zoom), Camera (the facecam, for recordings with one),
-     Audio, Captions, Export.
-4. Exports go to `~/Movies/Redframe/Exports`, or the folder chosen in Settings. The finished sheet
-   can open, show or copy the file.
-
-Recordings live in `~/Movies/Redframe/<date and time>/`. Edits are saved beside each recording in
-`project.json` and never change the recording. If `project.json` cannot be read, Redframe keeps it
-as `project.json.bak` and starts fresh. Settings are in `~/Movies/Redframe/.settings.json`.
-
-### Command-line flags
+A development build uses the permissions of the terminal app. It never checks for updates.
 
 | Flag | Effect |
 | --- | --- |
-| `--record SECONDS` | Records the main display at once, with no countdown, then opens the editor. |
+| `--record SECONDS` | Records the main display with no countdown, then opens the editor. |
 | `--open DIR` | Opens the recording in `DIR`. |
-| `--export` | Exports the opened recording with its saved settings. |
+| `--export` | Exports the open recording with its saved settings. |
 | `--play` | Starts playback when the editor opens. |
 
-Set `REDFRAME_LOG=1` to print export progress to stderr.
+Set `REDFRAME_LOG=1` to print the export progress.
 
-## How it works
+### Release
 
-Blood owns the logic: the project model, the source-to-output time mapping, cursor smoothing
-and glide, automatic zooms and the camera path, idle detection, the per-frame render plan, and
-all of the UI. The native layer (`native/`) captures with ScreenCaptureKit, samples the pointer,
-draws frames with Core Image, plays the preview through AVFoundation, and writes the exports.
+1. Increase `version` in `package.blood`, and commit.
+2. Run `./scripts/release.sh --publish`. The script builds and signs
+   `build/Redframe-<version>.zip`, tags the commit and makes the GitHub release.
+
+Sign each release with the same certificate. If the certificate changes, users lose their
+permissions when they update. Keep a backup of the certificate (Keychain Access > File > Export
+Items).
+
+### How it works
+
+Blood code does the logic and all of the UI. The native code captures the screen
+(ScreenCaptureKit), draws the frames (Core Image), plays the preview and writes the exports
+(AVFoundation).
 
 | Path | Contents |
 | --- | --- |
-| `main.blood` | The runner loop: windows, timers, the preview and thumbnail bindings. |
-| `src/app.blood` | State, messages and the update function. |
-| `src/home.blood`, `src/editor.blood`, `src/inspector.blood`, `src/tracks.blood`, `src/hud.blood` | Views. |
-| `src/audio.blood` | Microphone meters, the Home monitor rules, waveform loading and bucketing, voice isolation state. |
-| `src/rec.blood`, `src/timeline.blood`, `src/cursor.blood`, `src/camera.blood`, `src/project.blood`, `src/plan.blood` | Core algorithms (unit tested). |
-| `src/store.blood` | Library, recording and project files. |
-| `src/settings.blood` | Settings and the Settings window. |
-| `src/native.blood` | The native calls: `Native` (a service; `Native.Live` forwards to the extern `NativeSys`). |
-| `src/fake_tests.blood` | A fake `Native` and state-flow tests that drive `redframe.app.on` end to end. |
-| `native/capture.m` | Permissions, sources, recording (pause, failure handling), input sampling, area picker, hotkeys. |
+| `main.blood` | The main loop: windows, timers, preview and thumbnails. |
+| `src/app.blood` | The app state, the messages and the update function. |
+| `src/home.blood`, `editor.blood`, `inspector.blood`, `tracks.blood`, `hud.blood`, `settings.blood` | The windows and views. |
+| `src/rec.blood`, `timeline.blood`, `cursor.blood`, `camera.blood`, `project.blood`, `plan.blood` | The core algorithms. |
+| `src/store.blood` | The library, recording and project files. |
+| `src/native.blood` | The interface to the native code. |
+| `src/*_tests.blood` | UI tests, and flow tests with a fake native layer. |
+| `native/capture.m` | Permissions, recording, the pickers and the shortcuts. |
 | `native/still.m` | Screenshots. |
-| `native/render.m` | Compositor, preview player, export, thumbnails. |
-| `native/menubar.m` | Menu bar item, Settings helpers (folder picker, login item), Trash with undo, screen frames. |
-| `native/pin.m` | Dragging out of the screenshot panel, pinned screenshots, copying files. |
-| `native/audio.m` | The microphone level meter, the Home microphone monitor, waveform peaks, voice isolation (AUSoundIsolation, offline). |
+| `native/render.m` | The compositor, the preview player, exports and thumbnails. |
 
-A recording folder holds `screen.mov` (HEVC, captured without the cursor), `events.tsv` (pointer,
-click and key events), `cursors/` (the cursor shapes seen), `meta.json`, `project.json`,
-`thumb.jpg` and `waveform.bin` (cached audio peaks for the timeline, made on first open).
-
-Run the tests with `blood test src/`.
+A recording folder holds `screen.mov` (HEVC, without the cursor), `events.tsv` (pointer, click
+and key events), the cursor shapes, `meta.json`, `project.json` and `thumb.jpg`. It can also hold
+`camera.mov`, `voice.m4a` and `captions.json`.
 
 ## License
 

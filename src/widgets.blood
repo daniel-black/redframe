@@ -86,6 +86,7 @@ pub fn spoken_name(symbol: str) -> str {
         "pencil" => "Rename"
         "xmark.circle.fill" => "Clear"
         "pin" => "Pin"
+        "square.and.arrow.up" => "Share"
         "pause.fill" => "Pause"
         "play.fill" => "Resume"
         "trash" => "Move to the Trash"

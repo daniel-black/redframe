@@ -183,6 +183,39 @@ uint64_t redframe_copy_file(const uint8_t *p, size_t n) {
     return [pb writeObjects:@[url]] ? 1 : 0;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Share: the macOS share menu (Messages, Mail, AirDrop, Notes, ...) for a file
+// ---------------------------------------------------------------------------------------------
+
+// The picker stays alive while its menu is open.
+static NSSharingServicePicker *g_share_picker;
+
+// A fresh, empty folder for files made to be shared (a rendered screenshot). The files from the
+// last share go: a share service reads its file soon after the pick.
+uint64_t redframe_share_dir(uint8_t *buf, size_t cap) {
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Redframe Share"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:dir error:nil];
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return redframe_copy_out(dir, buf, cap);
+}
+
+// Shows the share menu for the file at `path`, at the pointer (the button just clicked), in
+// the Redframe window under it. Returns 1 when the menu opened.
+uint64_t redframe_share(const uint8_t *p, size_t n) {
+    NSString *path = redframe_str(p, n);
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return 0;
+    NSPoint m = [NSEvent mouseLocation];
+    NSWindow *w = [NSApp windowWithWindowNumber:[NSWindow windowNumberAtPoint:m belowWindowWithWindowNumber:0]];
+    if (!w) w = NSApp.keyWindow;
+    NSView *v = w.contentView;
+    if (!v) return 0;
+    NSPoint at = [v convertPoint:[w convertPointFromScreen:m] fromView:nil];
+    g_share_picker = [[NSSharingServicePicker alloc] initWithItems:@[[NSURL fileURLWithPath:path]]];
+    [g_share_picker showRelativeToRect:NSMakeRect(at.x - 2, at.y - 2, 4, 4) ofView:v preferredEdge:NSRectEdgeMinY];
+    return 1;
+}
+
 // Puts plain text on the clipboard (the captions' transcript). Returns 1 on success.
 uint64_t redframe_copy_string(const uint8_t *p, size_t n) {
     NSString *text = redframe_str(p, n);

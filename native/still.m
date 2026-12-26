@@ -15,16 +15,6 @@
 static BOOL g_shooting;
 static uint64_t g_shot_token;
 
-// Finder's desktop icon windows sit below normal windows. The wallpaper window (desktop level)
-// and normal Finder windows stay in the capture.
-static BOOL is_desktop_icon_window(SCWindow *w) {
-    SCRunningApplication *app = w.owningApplication;
-    if (![app.bundleIdentifier isEqualToString:@"com.apple.finder"]) return NO;
-    NSInteger layer = w.windowLayer;
-    if (layer == kCGDesktopWindowLevel) return NO;
-    return layer < kCGNormalWindowLevel || layer == kCGDesktopIconWindowLevel;
-}
-
 static void still_fail(NSString *dir, NSString *msg) {
     if (dir.length) [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
     g_shooting = NO;
@@ -136,7 +126,7 @@ static void play_shutter(void) {
 // Takes a screenshot. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"front"|"area", "display": ID (0 = under the
 //    mouse), "window": ID, "rect": [x, y, w, h] (area, global top-left points),
-//    "cursor": bool, "hide_desktop": bool, "source_name": "..." (empty = name it after the source),
+//    "cursor": bool, "hide_desktop": bool, "hide_notifications": bool, "source_name": "..." (empty = name it after the source),
 //    "sound": bool (the camera sound)}
 // Posts `still-done DIR` or `still-error MESSAGE`. Returns 0 if a shot is already running.
 uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
@@ -169,6 +159,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     NSString *created = [df stringFromDate:[NSDate date]];
     BOOL cursor = [cfg[@"cursor"] boolValue];
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
+    BOOL hideNotes = [cfg[@"hide_notifications"] boolValue];
     BOOL sound = [cfg[@"sound"] boolValue];
     CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
     CGWindowID wantWindow = [mode isEqualToString:@"front"] ? front_window() : (CGWindowID)[cfg[@"window"] unsignedIntValue];
@@ -217,15 +208,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 if (!disp) for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, probe)) disp = d;
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { still_fail(dir, @"No display to capture."); return; }
-                if (hideDesktop) {
-                    NSMutableArray<SCWindow *> *excluded = [NSMutableArray array];
-                    for (SCWindow *w in content.windows) {
-                        if (w.owningApplication.processID == me || is_desktop_icon_window(w)) [excluded addObject:w];
-                    }
-                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingWindows:excluded];
-                } else {
-                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
-                }
+                filter = redframe_display_filter(content, disp, hideDesktop, hideNotes);
                 region = disp.frame;
                 if (name.length == 0) {
                     for (NSScreen *s in NSScreen.screens) {

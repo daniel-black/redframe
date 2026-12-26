@@ -54,6 +54,12 @@ enum {
 // there is none, such as over the desktop.
 BOOL redframe_window_at(CGPoint p, NSString **name, NSString **bundle);
 
+// The capture filter for a display (or an area of it), shared by recordings and screenshots
+// (capture.m). It always leaves out Redframe's own windows. `hideDesktop` leaves out Finder's
+// desktop icons; `hideNotifications` leaves out notification banners (desktop widgets stay).
+@class SCShareableContent, SCDisplay, SCContentFilter;
+SCContentFilter *redframe_display_filter(SCShareableContent *content, SCDisplay *disp, BOOL hideDesktop, BOOL hideNotifications);
+
 // Drops the still shown in the preview (render.m). Opening a movie calls it.
 void redframe_still_close(void);
 

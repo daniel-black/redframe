@@ -374,6 +374,7 @@ priv fn export_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
                         redframe.widgets.tool_button(mut v, "reveal", "folder", "Show in Finder", false, .RevealExport)
                         v.spacer("s", .Fill, .Fixed(1.0))
+                        redframe.widgets.button(mut v, "share", "Share…", .Plain, .ShareExport)
                         redframe.widgets.button(mut v, "copy", "Copy", .Plain, .CopyExport)
                         redframe.widgets.button(mut v, "open", "Open", .Primary, .OpenExport)
                     }

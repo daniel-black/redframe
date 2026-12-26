@@ -75,15 +75,16 @@ pub fn draw_countdown(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
-pub const SHOT_W: f32 = 296.0
-pub const SHOT_H: f32 = 226.0
+pub const SHOT_W: f32 = 328.0
+pub const SHOT_H: f32 = 244.0
 pub const SHOT_RADIUS: f32 = 14.0
-pub const SHOT_THUMB_W: f32 = 276.0
-pub const SHOT_THUMB_H: f32 = 156.0
+pub const SHOT_THUMB_W: f32 = 308.0
+pub const SHOT_THUMB_H: f32 = 174.0
 /// The external image slot for the panel's thumbnail (in the panel's own window).
 pub const SHOT_SLOT: u32 = 2u32
 
-/// The quick-actions panel after a screenshot: a thumbnail, Copy, Edit, Show in Finder, close.
+/// The quick-actions panel after a screenshot: a thumbnail, Copy, Edit, Share, Pin, Show in
+/// Finder, Trash, close.
 pub fn draw_shot(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let root = v.style(ui.Style {
         bg: .Some(redframe.theme.ca(0x181314, 0.97)), radius: SHOT_RADIUS, border_w: 1.0
@@ -105,6 +106,7 @@ pub fn draw_shot(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             redframe.widgets.button_sized(mut v, "copy", "Copy", .Primary, .Fixed(64.0), 30.0, 12.5, .ShotCopy)
             redframe.widgets.button_sized(mut v, "edit", "Edit", .Plain, .Fixed(56.0), 30.0, 12.5, .ShotEdit)
             v.spacer("s", .Fill, .Fixed(1.0))
+            redframe.widgets.icon_button(mut v, "sh", "square.and.arrow.up", 28.0, false, false, .ShareShot)
             redframe.widgets.icon_button(mut v, "pin", "pin", 28.0, false, false, .ShotPin)
             redframe.widgets.icon_button(mut v, "rv", "folder", 28.0, false, false, .ShotReveal)
             redframe.widgets.icon_button(mut v, "tr", "trash", 28.0, false, false, .ShotTrash)

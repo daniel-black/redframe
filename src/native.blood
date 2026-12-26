@@ -102,6 +102,8 @@ pub extern service NativeSys {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) = "redframe_shot_drag"
     fn pin(path: [u8]) -> u64 = "redframe_pin"
     fn copy_file(path: [u8]) -> u64 = "redframe_copy_file"
+    fn share(path: [u8]) -> u64 = "redframe_share"
+    fn share_dir(mut buf: [u8]) -> u64 = "redframe_share_dir"
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) = "redframe_copy_text"
 
     // Audio feedback (native/audio.m)
@@ -231,6 +233,10 @@ pub service Native {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8])
     fn pin(path: [u8]) -> u64
     fn copy_file(path: [u8]) -> u64
+    /// The share menu (Messages, Mail, AirDrop, ...) for a file, at the pointer; 1 when it
+    /// opened. A fresh, empty folder for files made to be shared.
+    fn share(path: [u8]) -> u64
+    fn share_dir(mut buf: [u8]) -> u64
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64)
     /// The microphone level for the meter, 0..1 (about -60..0 dBFS).
     fn mic_level() -> f64
@@ -334,6 +340,8 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn shot_drag(title: [u8], x: f64, y: f64, w: f64, h: f64, path: [u8]) { NativeSys.shot_drag(title, x, y, w, h, path) }
     fn pin(path: [u8]) -> u64 { NativeSys.pin(path) }
     fn copy_file(path: [u8]) -> u64 { NativeSys.copy_file(path) }
+    fn share(path: [u8]) -> u64 { NativeSys.share(path) }
+    fn share_dir(mut buf: [u8]) -> u64 { NativeSys.share_dir(mut buf) }
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) { NativeSys.copy_text(path, x, y, w, h) }
     fn mic_level() -> f64 { NativeSys.mic_level() }
     fn mic_monitor(on: u64) -> u64 { NativeSys.mic_monitor(on) }
@@ -363,6 +371,13 @@ pub fn screens() -> Vec<f64> needs { Native } {
 }
 
 /// The library folder (~/Movies/Redframe).
+/// A fresh, empty folder for files made to be shared.
+pub fn share_dir() -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Native.share_dir(mut buf)
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
 /// The app's version ("" in a development build, which never checks for updates).
 pub fn app_version() -> str needs { Native } {
     let buf: Vec<u8> = Vec.filled(256, 0u8)

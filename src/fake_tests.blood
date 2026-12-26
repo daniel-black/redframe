@@ -402,6 +402,11 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
     fn copy_text(path: [u8], x: f64, y: f64, w: f64, h: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_text ${std.text.from_utf8_lossy(path)} $w") })
     }
+    fn share(path: [u8]) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("share ${std.text.from_utf8_lossy(path)}") })
+        1
+    }
+    fn share_dir(mut buf: [u8]) -> u64 { put("/tmp/share", mut buf) }
     fn copy_file(path: [u8]) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("copy_file ${std.text.from_utf8_lossy(path)}") })
         1
@@ -2343,5 +2348,54 @@ test "changing a volume while playing changes the sound at once and does not sto
         s.model.update(s.doc.project, s.doc.rec)
         s.sync_preview()
         assert called("preview_timeline") && called("player_play")
+    }
+}
+
+priv fn call_with(part: str) -> bool needs { FakeCtrl } {
+    for c in FakeCtrl.calls() { if c.contains(part) { return true } }
+    false
+}
+
+test "recordings and screenshots leave out notification banners unless the setting is off" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        let s = home_with_sources()
+        s.library_root = "/lib"
+        assert s.settings.hide_notifications
+        s.mode = 0
+        FakeCtrl.clear_calls()
+        send(mut s, .TakeShot)
+        assert call_with("\"hide_notifications\":true")
+        s.phase = .Idle
+        send(mut s, .SetHideNotifications { on: false })
+        assert !s.settings.hide_notifications && !redframe.settings.load("/lib").hide_notifications
+        FakeCtrl.clear_calls()
+        s.countdown = 0
+        send(mut s, .Record)
+        assert call_with("record_start") && call_with("\"hide_notifications\":false")
+    }
+}
+
+test "Share opens the share menu: an export as it is, a screenshot rendered with its edits and named after it" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        s.library.push(redframe.store.Item { dir: "/lib/s", name: "s", title: "Login page", still: true })
+        s.library.push(redframe.store.Item { dir: "/lib/r", name: "r" })
+        send(mut s, .ShareItem { i: 0 })
+        assert called("still_export /lib/s/still.png") && called("share /tmp/share/Login page.png")
+        // A recording's card has no Share: its edits are not in the movie until it is exported.
+        FakeCtrl.clear_calls()
+        send(mut s, .ShareItem { i: 1 })
+        assert !call_with("share ")
+        s.export_path = "/out/Demo.mp4"
+        send(mut s, .ShareExport)
+        assert called("share /out/Demo.mp4")
+        // The panel's screenshot.
+        FakeCtrl.clear_calls()
+        s.shot_dir = "/lib/s"
+        send(mut s, .ShareShot)
+        assert called("share /tmp/share/Login page.png") && s.shot_dir == "/lib/s"
     }
 }

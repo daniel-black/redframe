@@ -138,6 +138,7 @@ pub enum Msg {
     SetAutoCopy { on: bool }
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
+    SetHideNotifications { on: bool }
     SetShotSound { on: bool }
     /// The library shows everything, recordings or screenshots (`redframe.library.KIND_*`).
     LibraryKind { i: u64 }
@@ -304,6 +305,10 @@ pub enum Msg {
     Export
     ExportCancel
     RevealExport
+    /// The share menu for the export, the screenshot in the panel, or a library screenshot.
+    ShareExport
+    ShareShot
+    ShareItem { i: u64 }
     CopyExport
     /// Recognizes the text in the screenshot (inside its crop) and copies it.
     CopyText
@@ -1032,6 +1037,19 @@ priv fn full_render_style(d: redframe.store.Doc) -> redframe.project.RenderStyle
 }
 
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
+/// Shares a screenshot as it looks with its edits: a PNG named after it, then the share menu.
+priv fn share_still(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
+    let d = match open_still_doc(dir) {
+        .Ok(v) => v
+        .Err(_) => { say(mut s, "Redframe could not share the screenshot."); return }
+    }
+    let label: str = if library_index(s, dir) is .Some(i) { redframe.library.label(s.library[i]) } else { "" }
+    let stem = clean_file_name(label)
+    let out = std.path.join(redframe.native.share_dir(), "${if stem.len() > 0 { stem } else { "Screenshot" }}.png")
+    let ok = redframe.native.Native.still_export(bytes(still_png(dir)), bytes(full_style(d)), bytes(out), 0, d.rec.meta.scale) == 1
+    if !ok || redframe.native.Native.share(bytes(out)) == 0 { say(mut s, "Redframe could not share the screenshot.") }
+}
+
 priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, redframe.native.Native } {
     let d = match open_still_doc(dir) {
         .Ok(v) => v
@@ -1116,6 +1134,7 @@ priv struct ShotConfig {
     rect: Vec<f64>
     cursor: bool
     hide_desktop: bool
+    hide_notifications: bool
     source_name: str
     sound: bool
 }
@@ -1123,7 +1142,8 @@ priv struct ShotConfig {
 priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { redframe.native.Native } {
     let cfg = ShotConfig {
         dir: redframe.native.new_recording_dir(), mode: mode.clone(), display, window, rect
-        cursor: s.settings.shot_cursor, hide_desktop: s.settings.hide_desktop, source_name: ""
+        cursor: s.settings.shot_cursor, hide_desktop: s.settings.hide_desktop
+        hide_notifications: s.settings.hide_notifications, source_name: ""
         sound: s.settings.shot_sound
     }
     if redframe.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
@@ -1381,6 +1401,7 @@ priv struct RecConfig {
     mic: bool
     system_audio: bool
     hide_desktop: bool
+    hide_notifications: bool
     source_name: str
     /// The camera to record ("" for none).
     camera: str
@@ -1453,6 +1474,7 @@ priv fn start_capture(mut s: State) needs { redframe.native.Native } {
     let cfg = RecConfig {
         dir, mode, display, window, rect: s.area.clone(), fps: 60, mic: s.mic, system_audio: s.system_audio
         hide_desktop: s.settings.hide_desktop
+        hide_notifications: s.settings.hide_notifications
         source_name
         camera: redframe.webcam.record_id(s)
         keys: s.settings.record_keys && redframe.native.Native.keys_access(0) == 2
@@ -3074,6 +3096,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             save_settings(mut s)
         }
         .SetShotSound { on } => { s.settings.shot_sound = on; save_settings(mut s) }
+        .SetHideNotifications { on } => { s.settings.hide_notifications = on; save_settings(mut s) }
         .HoverThumb { i } => hover_to(mut s, i)
         .HoverTick => {
             let i = s.hover_item
@@ -3519,6 +3542,23 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             start_export(mut s)
         }
         .ExportCancel => redframe.native.Native.export_cancel()
+        .ShareExport => {
+            if s.export_path.len() > 0 && redframe.native.Native.share(bytes(s.export_path)) == 0 {
+                say(mut s, "Redframe could not share the file.")
+            }
+        }
+        .ShareShot => {
+            let dir = s.shot_dir.clone()
+            share_still(mut s, dir)
+            // The panel stays while the share menu is open.
+            s.shot_until = now() + SHOT_SECS
+        }
+        .ShareItem { i } => {
+            let .Some(it) = s.library.get_view(i) else { return }
+            if !it.still { return }
+            let dir = it.dir.clone()
+            share_still(mut s, dir)
+        }
         .RevealExport => {
             if s.export_path.len() > 0 { redframe.native.Native.reveal(bytes(s.export_path)) }
         }

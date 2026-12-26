@@ -84,6 +84,32 @@ static NSSet<NSString *> *ignored_apps(void) {
     return set;
 }
 
+// Notification banners: the Notification Center app's windows above the desktop. Its desktop
+// widgets sit at desktop level and stay in the capture.
+static NSString *const NOTIFICATION_APP = @"com.apple.notificationcenterui";
+
+static BOOL is_desktop_icon_window(SCWindow *w);
+
+SCContentFilter *redframe_display_filter(SCShareableContent *content, SCDisplay *disp, BOOL hideDesktop, BOOL hideNotifications) {
+    pid_t me = getpid();
+    // Whole apps are left out, so windows they open later stay out too (a banner that shows
+    // up mid-recording). The windows of those apps that must show are listed as exceptions.
+    NSMutableArray<SCRunningApplication *> *apps = [NSMutableArray array];
+    for (SCRunningApplication *a in content.applications) {
+        BOOL out = a.processID == me
+            || (hideNotifications && [a.bundleIdentifier isEqualToString:NOTIFICATION_APP])
+            || (hideDesktop && [a.bundleIdentifier isEqualToString:@"com.apple.finder"]);
+        if (out) [apps addObject:a];
+    }
+    NSMutableArray<SCWindow *> *keep = [NSMutableArray array];
+    for (SCWindow *w in content.windows) {
+        NSString *bundle = w.owningApplication.bundleIdentifier;
+        if (hideNotifications && [bundle isEqualToString:NOTIFICATION_APP] && w.windowLayer < kCGNormalWindowLevel) [keep addObject:w];
+        if (hideDesktop && [bundle isEqualToString:@"com.apple.finder"] && !is_desktop_icon_window(w)) [keep addObject:w];
+    }
+    return [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:apps exceptingWindows:keep];
+}
+
 // Finder's desktop icon windows sit below normal windows. The wallpaper window (desktop level)
 // and normal Finder windows stay in the capture.
 static BOOL is_desktop_icon_window(SCWindow *w) {
@@ -365,6 +391,11 @@ static CMSampleBufferRef copy_retimed_sample(CMSampleBufferRef sb, double offset
 @property(nonatomic) double scale;
 @property(nonatomic) size_t pixelW, pixelH;
 @property(nonatomic, strong) SCStream *stream;
+// Hiding desktop icons: the display, and a timer that brings the filter's list of Finder
+// windows up to date while recording.
+@property(nonatomic, strong) SCDisplay *filterDisplay;
+@property(nonatomic) BOOL hideNotes;
+@property(nonatomic, strong) dispatch_source_t filterTimer;
 @property(nonatomic, strong) AVAssetWriter *writer;
 @property(nonatomic, strong) AVAssetWriterInput *videoIn, *systemIn, *micIn;
 @property(nonatomic, strong) dispatch_queue_t videoQ, audioQ, sampleQ;
@@ -529,6 +560,28 @@ static const double CAMERA_GRACE = 5.0;
             [self fail:error.localizedDescription ?: @"capture did not start"];
         }
     }];
+    if (self.filterDisplay) {
+        self.filterTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(self.filterTimer, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
+        __weak RedframeRecorder *weak = self;
+        dispatch_source_set_event_handler(self.filterTimer, ^{ [weak refreshFilter]; });
+        dispatch_resume(self.filterTimer);
+    }
+}
+
+// Makes the filter again from the windows on screen now (hiding desktop icons only).
+- (void)refreshFilter {
+    SCDisplay *disp = self.filterDisplay;
+    if (!disp || !self.stream) return;
+    BOOL notes = self.hideNotes;
+    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+        completionHandler:^(SCShareableContent *content, NSError *error) {
+        if (error || !content) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.stream || !self.filterTimer) return;
+            [self.stream updateContentFilter:redframe_display_filter(content, disp, YES, notes) completionHandler:^(NSError *e) {}];
+        });
+    }];
 }
 
 // MARK: Input sampling
@@ -635,6 +688,7 @@ static CGEventRef key_tap(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
     [self stopKeys];
     if (self.sampler) { dispatch_source_cancel(self.sampler); self.sampler = nil; }
     if (self.cursorTimer) { dispatch_source_cancel(self.cursorTimer); self.cursorTimer = nil; }
+    if (self.filterTimer) { dispatch_source_cancel(self.filterTimer); self.filterTimer = nil; }
     // Let a running sample finish before the file closes.
     if (self.sampleQ) dispatch_sync(self.sampleQ, ^{});
 }
@@ -1129,7 +1183,7 @@ static uint64_t g_start_token;
 // Starts recording. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"area", "display": ID, "window": ID,
 //    "rect": [x, y, w, h] (area, global points from the top-left), "fps": 60,
-//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "source_name": "...",
+//    "mic": bool, "system_audio": bool, "hide_desktop": bool, "hide_notifications": bool, "source_name": "...",
 //    "camera": "ID"}
 // "camera" (an id from `redframe_cameras_json`, or "default") also records that camera into
 // camera.mov, on screen.mov's timeline; absent or "" records no camera. A camera that cannot
@@ -1151,6 +1205,7 @@ uint64_t redframe_record_start(const uint8_t *cfg_p, size_t cfg_n) {
     rec.wantSystem = [cfg[@"system_audio"] boolValue];
     rec.wantKeys = [cfg[@"keys"] boolValue];
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
+    BOOL hideNotes = [cfg[@"hide_notifications"] boolValue];
     id camera = cfg[@"camera"];
     if ([camera isKindOfClass:[NSString class]] && [camera length]) rec.cameraID = camera;
     [[NSFileManager defaultManager] createDirectoryAtPath:rec.dir withIntermediateDirectories:YES attributes:nil error:nil];
@@ -1214,15 +1269,11 @@ uint64_t redframe_record_start(const uint8_t *cfg_p, size_t cfg_n) {
                 }
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { g_rec = nil; [rec fail:@"No display to record."]; return; }
-                if (hideDesktop) {
-                    NSMutableArray<SCWindow *> *excluded = [NSMutableArray array];
-                    for (SCWindow *w in content.windows) {
-                        if (w.owningApplication.processID == me || is_desktop_icon_window(w)) [excluded addObject:w];
-                    }
-                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingWindows:excluded];
-                } else {
-                    filter = [[SCContentFilter alloc] initWithDisplay:disp excludingApplications:mine exceptingWindows:@[]];
-                }
+                filter = redframe_display_filter(content, disp, hideDesktop, hideNotes);
+                // With Finder left out, its windows show by a list made now: the list follows
+                // the windows opened and closed while recording.
+                if (hideDesktop) rec.filterDisplay = disp;
+                rec.hideNotes = hideNotes;
                 region = disp.frame;
                 if ([rec.mode isEqualToString:@"area"] && rect.count == 4) {
                     CGRect a = CGRectMake([rect[0] doubleValue], [rect[1] doubleValue], [rect[2] doubleValue], [rect[3] doubleValue]);

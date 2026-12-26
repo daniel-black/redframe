@@ -17,6 +17,7 @@ priv fn tip(id: ui.Id, text: str) -> Tip { Tip { id, text: text.clone() } }
 pub fn shot() -> Vec<Tip> {
     let out: Vec<Tip> = []
     let b = ui.key("shot").child("b")
+    out.push(tip(b.child("sh"), "Share: Messages, Mail, AirDrop and more"))
     out.push(tip(b.child("pin"), "Pin on top of other windows"))
     out.push(tip(b.child("rv"), "Show in Finder"))
     out.push(tip(b.child("tr"), "Move to the Trash"))
@@ -46,7 +47,10 @@ pub fn home(s: redframe.app.State) -> Vec<Tip> {
     let n = std.num.min<u64>(s.library.len(), 200)
     for i in 0..n {
         let meta = redframe.home.actions_id(s, i)
-        if s.library[i].still { out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid }) }
+        if s.library[i].still {
+            out.push(Tip { id: meta.child("cp"), text: "Copy to the clipboard", clip: grid })
+            out.push(Tip { id: meta.child("sh"), text: "Share: Messages, Mail, AirDrop and more", clip: grid })
+        }
         out.push(Tip { id: meta.child("rn"), text: if s.settings.library_list { "Rename" } else { "Rename (or double-click the name)" }, clip: grid })
         out.push(Tip { id: meta.child("rv"), text: "Show in Finder", clip: grid })
         out.push(Tip { id: meta.child("tr"), text: "Move to Trash", clip: grid })

@@ -15,6 +15,8 @@ APIs.
 - A level meter shows the microphone on Home and in the recording controls.
 - Redframe can show the keyboard shortcuts you press, such as ⌘C, in the video. It never shows
   plain typing.
+- Notification banners do not show in recordings and screenshots. You still see them on your
+  screen. Turn this off in Settings > General.
 
 **Edit**
 
@@ -31,13 +33,13 @@ APIs.
   transcript. Exports include an `.srt` subtitle file.
 - Redframe removes background noise from the microphone. To hear the original sound, turn off
   **Isolate voice** in the Audio tab.
-- Export MP4 (H.264 and AAC) or GIF.
+- Export MP4 (H.264 and AAC) or GIF. Share an export to Messages, Mail, AirDrop and more.
 
 **Screenshots**
 
 - Capture a display, a window or an area. Use Home, the menu bar or a shortcut.
-- After a capture, a panel shows Copy, Edit, Pin, Show in Finder and Trash. You can drag the
-  thumbnail into any app.
+- After a capture, a panel shows Copy, Edit, Share, Pin, Show in Finder and Trash. You can drag
+  the thumbnail into any app.
 - Crop, and add a background. Mark up with arrows, boxes, text, highlights, redactions and
   numbered steps.
 - **Copy Text** (⇧⌘C) copies the text in the screenshot.

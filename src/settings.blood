@@ -14,6 +14,8 @@ pub struct Settings {
     pub export_dir: str = ""
     /// Leave the desktop icons out of display and area captures.
     pub hide_desktop: bool = false
+    /// Leave notification banners out of display and area captures.
+    pub hide_notifications: bool = true
     /// Include the pointer in screenshots.
     pub shot_cursor: bool = false
     /// The library order on Home: redframe.library.SORT_NEWEST, SORT_OLDEST or SORT_NAME.
@@ -196,6 +198,8 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.end(move g1)
     let g2 = card(mut v, "capture", "CAPTURE")
         switch_row(mut v, "icons", "Hide desktop icons", "Recordings and screenshots of a display or area show the wallpaper without icons.", s.settings.hide_desktop, .SetHideDesktop { on: !s.settings.hide_desktop })
+        rule(mut v, "d")
+        switch_row(mut v, "notes", "Hide notifications", "Notification banners do not show in recordings and screenshots. You still see them.", s.settings.hide_notifications, .SetHideNotifications { on: !s.settings.hide_notifications })
     v.end(move g2)
     let g3 = card(mut v, "files", "EXPORTS")
         v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>

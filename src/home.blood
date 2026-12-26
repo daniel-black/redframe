@@ -657,12 +657,13 @@ priv fn thumb(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: u64, t
     }
 }
 
-/// An item's buttons: copy (screenshots), rename, show in Finder, trash.
+/// An item's buttons: copy and share (screenshots), rename, show in Finder, trash.
 priv fn item_actions(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: u64) {
     let it = s.library[i]
     if it.still {
         let copied = s.copied_until > 0.0 && s.copied_dir == it.dir
         redframe.widgets.icon_button(mut v, "cp", if copied { "checkmark" } else { "doc.on.doc" }, 24.0, copied, false, .CopyItem { i })
+        redframe.widgets.icon_button(mut v, "sh", "square.and.arrow.up", 24.0, false, false, .ShareItem { i })
     }
     redframe.widgets.icon_button(mut v, "rn", "pencil", 24.0, false, false, .RenameItem { i })
     redframe.widgets.icon_button(mut v, "rv", "folder", 24.0, false, false, .RevealItem { i })

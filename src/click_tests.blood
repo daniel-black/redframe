@@ -318,7 +318,7 @@ test "the quick-actions panel fits and its buttons take clicks" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_shot)
     let b = ui.key("shot").child("b")
-    for k in ["copy", "edit", "pin", "rv", "tr", "x"] {
+    for k in ["copy", "edit", "sh", "pin", "rv", "tr", "x"] {
         let r = rect_of(w, b.child(k))
         assert r.x >= 0.0 && r.x + r.w <= redframe.hud.SHOT_W && r.y + r.h <= redframe.hud.SHOT_H
     }
@@ -1388,7 +1388,7 @@ test "a click anywhere on a list row opens it, even on the title" {
         let row = rect_of(w, redframe.home.card_id(s, i))
         let t = rect_of(w, redframe.home.card_id(s, i).child("meta").child("txt").child("a"))
         // The title, the date line, and the empty space at the row's right.
-        let (x, y) = if k == 0 { (t.x + 10.0, t.y + t.h * 0.5) } else if k == 1 { (t.x + 10.0, t.y + t.h + 8.0) } else { (row.x + row.w - 140.0, row.y + row.h * 0.5) }
+        let (x, y) = if k == 0 { (t.x + 10.0, t.y + t.h * 0.5) } else if k == 1 { (t.x + 10.0, t.y + t.h + 8.0) } else { (row.x + row.w - 170.0, row.y + row.h * 0.5) }
         s.notice = ""
         w.input_with(mut s, ui.Input.Move { x, y }, draw, search_on)
         w.input_with(mut s, ui.Input.Down { x, y }, draw, search_on)

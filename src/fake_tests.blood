@@ -761,6 +761,17 @@ test "screenshots and recordings carry the capture settings" {
             if c.starts_with("still_capture ") && c.contains("\"hide_desktop\":true") && c.contains("\"cursor\":true") { sent = true }
         }
         assert sent
+        // The camera sound and the flash are on by default, and each can be turned off.
+        let both = false
+        for c in FakeCtrl.calls() { if c.contains("\"sound\":true") && c.contains("\"flash\":true") { both = true } }
+        assert both
+        send(mut s, .SetShotSound { on: false })
+        send(mut s, .SetShotFlash { on: false })
+        FakeCtrl.clear_calls()
+        event(mut s, "shot display")
+        let quiet = false
+        for c in FakeCtrl.calls() { if c.contains("\"sound\":false") && c.contains("\"flash\":false") { quiet = true } }
+        assert quiet
     }
 }
 

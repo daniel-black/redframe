@@ -32,6 +32,9 @@ pub struct Settings {
     pub face_shape: u64 = 0
     /// Log keyboard shortcuts while recording, to show them over the video.
     pub record_keys: bool = false
+    /// When a screenshot is taken: play the camera sound, and flash what was captured.
+    pub shot_sound: bool = true
+    pub shot_flash: bool = true
 }
 
 /// True when there is a previous area to capture again.
@@ -65,7 +68,7 @@ pub fn short_path(p: str, home: str) -> str {
 }
 
 pub const W: f32 = 520.0
-pub const H: f32 = 880.0
+pub const H: f32 = 900.0
 
 priv fn text(mut v: ui.View<reel.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
     let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(reel.theme.c(ink)) })
@@ -127,6 +130,10 @@ pub fn draw(s: reel.app.State, mut v: ui.View<reel.app.Msg>) {
             switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Pin, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
             rule(mut v, "d")
             switch_row(mut v, "copy", "Copy to the clipboard", "Each new screenshot goes to the clipboard right away.", s.settings.auto_copy, .SetAutoCopy { on: !s.settings.auto_copy })
+            rule(mut v, "d2")
+            switch_row(mut v, "sound", "Play the camera sound", "", s.settings.shot_sound, .SetShotSound { on: !s.settings.shot_sound })
+            rule(mut v, "d3")
+            switch_row(mut v, "flash", "Flash the screen", "A quick red glow shows what was captured.", s.settings.shot_flash, .SetShotFlash { on: !s.settings.shot_flash })
         v.end(move g2)
         let g5 = card(mut v, "capture", "CAPTURE")
             switch_row(mut v, "icons", "Hide desktop icons", "Recordings and screenshots of a display or area show the wallpaper without icons.", s.settings.hide_desktop, .SetHideDesktop { on: !s.settings.hide_desktop })

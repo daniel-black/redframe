@@ -137,6 +137,8 @@ pub enum Msg {
     SetAutoCopy { on: bool }
     SetShotShortcuts { on: bool }
     SetHideDesktop { on: bool }
+    SetShotSound { on: bool }
+    SetShotFlash { on: bool }
     SetRecordKeys { on: bool }
     /// The editor's keyboard shortcuts.
     KeysShow { on: bool }
@@ -1085,12 +1087,15 @@ priv struct ShotConfig {
     cursor: bool
     hide_desktop: bool
     source_name: str
+    sound: bool
+    flash: bool
 }
 
 priv fn shoot(mut s: State, mode: str, display: u64, window: u64, move rect: Vec<f64>) needs { reel.native.Native } {
     let cfg = ShotConfig {
         dir: reel.native.new_recording_dir(), mode: mode.clone(), display, window, rect
         cursor: s.settings.shot_cursor, hide_desktop: s.settings.hide_desktop, source_name: ""
+        sound: s.settings.shot_sound, flash: s.settings.shot_flash
     }
     if reel.native.Native.still_capture(bytes(std.json.encode(cfg))) == 0 {
         say(mut s, "A screenshot is already in progress.")
@@ -2947,6 +2952,8 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             s.settings.hide_desktop = on
             save_settings(mut s)
         }
+        .SetShotSound { on } => { s.settings.shot_sound = on; save_settings(mut s) }
+        .SetShotFlash { on } => { s.settings.shot_flash = on; save_settings(mut s) }
         .SetRecordKeys { on } => {
             s.settings.record_keys = on
             // Turning it on asks for Input Monitoring (the system prompt shows the first time).

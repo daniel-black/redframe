@@ -337,26 +337,70 @@ priv fn transport(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
-pub const KEYS_W: f32 = 600.0
+pub const KEYS_W: f32 = 580.0
 
-/// One shortcut: what it does, and its keys.
+/// One key on a keyboard: a small raised cap. One-character keys are square.
+priv fn key_cap(mut v: ui.View<redframe.app.Msg>, key: str, label: str) {
+    let st = v.style(ui.Style {
+        bg: .Some(redframe.theme.ca(0xFFFFFF, 0.09)), radius: 5.0, border_w: 1.0
+        border: .Some(redframe.theme.ca(0xFFFFFF, 0.10))
+        // A darker bottom edge, like a real key.
+        shadow_blur: 0.0, shadow_dy: 1.5, shadow_alpha: 0.7
+    })
+    // Characters, not bytes: "⌘" is one character in three bytes, "Esc" three in three.
+    let chars: u64 = 0
+    for i in 0..label.len() { if label.byte(i) & 0xC0u8 != 0x80u8 { chars += 1 } }
+    let w: ui.Sizing = if chars <= 1 { .Fixed(22.0) } else { .Hug }
+    // Symbol keys draw as SF Symbols: the font's arrows and ⇧ sit low and thin in a key.
+    let sym = match label {
+        "⌘" => "command"
+        "⇧" => "shift"
+        "←" => "arrow.left"
+        "→" => "arrow.right"
+        "⌫" => "delete.left"
+        _ => ""
+    }
+    v.col(key, ui.Box { w, h: .Fixed(22.0), style: st, align: .Center, justify: .Center, pad: ui.Insets.xy(if chars <= 1 { 0.0 } else { 7.0 }, 0.0) }) { mut v =>
+        if sym.len() > 0 {
+            v.system_symbol("i", sym, 12.0, 11.0, 1, .Color { color: redframe.theme.c(redframe.theme.TEXT) })
+        } else {
+            let t = v.style(ui.Style { font: redframe.theme.centered(11.5, ui.FACE_MEDIUM), color: .Some(redframe.theme.c(redframe.theme.TEXT)) })
+            v.text("t", label, t)
+        }
+    }
+}
+
+/// One shortcut: what it does, then its keys. `keys` lists the keys with spaces between them;
+/// "/" separates two choices, for example "← / →".
 priv fn key_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str) {
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
-        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+        text(mut v, "a", what, 13.0, ui.FACE_REGULAR, redframe.theme.TEXT)
         v.spacer("s", .Fill, .Fixed(1.0))
-        redframe.widgets.keycap(mut v, "k", keys, false)
+        v.row("k", ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+            let i: u64 = 0
+            for part in keys.split(" ") {
+                if part == "/" {
+                    text(mut v, "o$i", "/", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                } else if part.len() > 0 {
+                    key_cap(mut v, "c$i", part)
+                }
+                i += 1
+            }
+        }
     }
 }
 
-/// Opens a group of shortcuts: a quiet panel with its heading. Close it with `v.end(g)`.
-priv fn key_group(mut v: ui.View<redframe.app.Msg>, key: str, title: str) -> ui.Group {
-    let st = v.style(ui.Style { bg: .Some(redframe.theme.ca(0xFFFFFF, 0.04)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.06)) })
-    let g = v.open_col(key, ui.Box { w: .Fill, style: st, gap: 2.0, pad: ui.Insets { left: 14.0, top: 10.0, right: 12.0, bottom: 10.0 } })
-    v.col("h", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
-        text(mut v, "t", title, 11.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
+/// A group's heading: small, quiet capitals over a thin line.
+priv fn key_heading(mut v: ui.View<redframe.app.Msg>, key: str, title: str) {
+    v.col(key, ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+        text(mut v, "t", title, 10.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
+        let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
+        v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
     }
-    g
 }
+
+/// The space between two groups.
+priv fn key_spacer(mut v: ui.View<redframe.app.Msg>, key: str) { v.spacer(key, .Fixed(1.0), .Fixed(18.0)) }
 
 /// The keyboard shortcut sheet (the ? key): the keys for what is open, a video or a screenshot.
 priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
@@ -366,7 +410,7 @@ priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.on_click(.KeysSheet { open: false })
     v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
-        v.col("card", ui.Box { w: .Fixed(KEYS_W), style: card, gap: 16.0, pad: ui.Insets.all(22.0) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(KEYS_W), style: card, gap: 18.0, pad: ui.Insets { left: 26.0, top: 20.0, right: 26.0, bottom: 24.0 } }) { mut v =>
             // A click on the card keeps it open (it does not reach the backdrop).
             v.on_click(.KeysSheet { open: true })
             v.row("h", ui.Box { w: .Fill, align: .Center }) { mut v =>
@@ -374,58 +418,54 @@ priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 v.spacer("s", .Fill, .Fixed(1.0))
                 redframe.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .KeysSheet { open: false })
             }
-            v.row("cols", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            v.row("cols", ui.Box { w: .Fill, gap: 36.0 }) { mut v =>
                 if s.is_still() {
-                    v.col("l", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-                        let g1 = key_group(mut v, "tools", "TOOLS")
-                            for t in redframe.markup.TOOLS { key_row(mut v, "t$t", redframe.markup.tool_name(t), redframe.markup.tool_key(t)) }
-                        v.end(move g1)
-                        let g2 = key_group(mut v, "mark", "MARKUP")
-                            key_row(mut v, "del", "Delete the selected mark", "⌫")
-                            key_row(mut v, "esc", "Select nothing", "Esc")
-                        v.end(move g2)
+                    v.col("l", ui.Box { w: .Fill }) { mut v =>
+                        key_heading(mut v, "tools", "TOOLS")
+                        for t in redframe.markup.TOOLS { key_row(mut v, "t$t", redframe.markup.tool_name(t), redframe.markup.tool_key(t)) }
+                        key_spacer(mut v, "g1")
+                        key_heading(mut v, "mark", "MARKUP")
+                        key_row(mut v, "del", "Delete mark", "⌫")
+                        key_row(mut v, "esc", "Deselect", "Esc")
                     }
-                    v.col("r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-                        let g3 = key_group(mut v, "view", "VIEW")
-                            key_row(mut v, "zi", "Zoom in", "⌘+")
-                            key_row(mut v, "zo", "Zoom out", "⌘−")
-                            key_row(mut v, "zf", "Fit in the window", "⌘0")
-                        v.end(move g3)
-                        let g4 = key_group(mut v, "edit", "EDIT")
-                            key_row(mut v, "cp", "Copy the image", "⌘C")
-                            key_row(mut v, "ct", "Copy the text in it", "⇧⌘C")
-                            key_row(mut v, "un", "Undo", "⌘Z")
-                            key_row(mut v, "re", "Redo", "⇧⌘Z")
-                            key_row(mut v, "ex", "Export", "⌘E")
-                        v.end(move g4)
+                    v.col("r", ui.Box { w: .Fill }) { mut v =>
+                        key_heading(mut v, "view", "VIEW")
+                        key_row(mut v, "zi", "Zoom in", "⌘ +")
+                        key_row(mut v, "zo", "Zoom out", "⌘ −")
+                        key_row(mut v, "zf", "Fit", "⌘ 0")
+                        key_spacer(mut v, "g2")
+                        key_heading(mut v, "edit", "EDIT")
+                        key_row(mut v, "cp", "Copy image", "⌘ C")
+                        key_row(mut v, "ct", "Copy text", "⇧ ⌘ C")
+                        key_row(mut v, "un", "Undo", "⌘ Z")
+                        key_row(mut v, "re", "Redo", "⇧ ⌘ Z")
+                        key_row(mut v, "ex", "Export", "⌘ E")
                     }
                 } else {
-                    v.col("l", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-                        let g1 = key_group(mut v, "play", "PLAYBACK")
-                            key_row(mut v, "pl", "Play or pause", "Space")
-                            key_row(mut v, "fr", "Back or forward one frame", "← →")
-                            key_row(mut v, "sec", "Back or forward one second", "⇧← ⇧→")
-                            key_row(mut v, "st", "Go to the start", "⌘←")
-                            key_row(mut v, "en", "Go to the end", "⌘→")
-                        v.end(move g1)
-                        let g2 = key_group(mut v, "trim", "TRIM")
-                            key_row(mut v, "in", "Start the video here", "I")
-                            key_row(mut v, "out", "End the video here", "O")
-                        v.end(move g2)
+                    v.col("l", ui.Box { w: .Fill }) { mut v =>
+                        key_heading(mut v, "play", "PLAYBACK")
+                        key_row(mut v, "pl", "Play or pause", "Space")
+                        key_row(mut v, "fr", "Step one frame", "← / →")
+                        key_row(mut v, "sec", "Step one second", "⇧ ← / →")
+                        key_row(mut v, "st", "Go to start", "⌘ ←")
+                        key_row(mut v, "en", "Go to end", "⌘ →")
+                        key_spacer(mut v, "g1")
+                        key_heading(mut v, "trim", "TRIM")
+                        key_row(mut v, "in", "Start here", "I")
+                        key_row(mut v, "out", "End here", "O")
                     }
-                    v.col("r", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-                        let g3 = key_group(mut v, "tl", "TIMELINE")
-                            key_row(mut v, "zi", "Zoom in", "⌘+")
-                            key_row(mut v, "zo", "Zoom out", "⌘−")
-                            key_row(mut v, "zf", "Fit the whole video", "⌘0")
-                            key_row(mut v, "del", "Delete the selection", "⌫")
-                            key_row(mut v, "esc", "Select nothing", "Esc")
-                        v.end(move g3)
-                        let g4 = key_group(mut v, "edit", "EDIT")
-                            key_row(mut v, "un", "Undo", "⌘Z")
-                            key_row(mut v, "re", "Redo", "⇧⌘Z")
-                            key_row(mut v, "ex", "Export", "⌘E")
-                        v.end(move g4)
+                    v.col("r", ui.Box { w: .Fill }) { mut v =>
+                        key_heading(mut v, "tl", "TIMELINE")
+                        key_row(mut v, "zi", "Zoom in", "⌘ +")
+                        key_row(mut v, "zo", "Zoom out", "⌘ −")
+                        key_row(mut v, "zf", "Fit", "⌘ 0")
+                        key_row(mut v, "del", "Delete selection", "⌫")
+                        key_row(mut v, "esc", "Deselect", "Esc")
+                        key_spacer(mut v, "g2")
+                        key_heading(mut v, "edit", "EDIT")
+                        key_row(mut v, "un", "Undo", "⌘ Z")
+                        key_row(mut v, "re", "Redo", "⇧ ⌘ Z")
+                        key_row(mut v, "ex", "Export", "⌘ E")
                     }
                 }
             }

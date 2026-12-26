@@ -5,11 +5,6 @@ namespace redframe.inspector
 const INNER_W: f32 = redframe.app.INSPECTOR_W - 32.0
 const SLIDER_W: f32 = 150.0
 
-priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, s: str, size: f32, face: u8, color: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(color)) })
-    v.text(key, s, st)
-}
-
 /// A labelled slider with its value on the right.
 priv fn slider_row(mut v: ui.View<redframe.app.Msg>, key: str, label: str, value: f64, lo: f64, hi: f64, shown: str, send: f64 -> redframe.app.Msg) {
     let lab = v.style(ui.Style { font: redframe.theme.font(12.5), color: .Some(redframe.theme.c(redframe.theme.TEXT2)) })
@@ -27,13 +22,6 @@ priv fn toggle_row(mut v: ui.View<redframe.app.Msg>, key: str, label: str, on: b
     v.end(move g)
 }
 
-priv fn pct(x: f64) -> str {
-    let out: str = ""
-    std.text.push_u64(mut out, std.f64.round(redframe.math.max(x, 0.0) * 100.0).to_u64())
-    out.push("%")
-    out
-}
-
 priv fn whole(x: f64) -> str {
     let out: str = ""
     std.text.push_u64(mut out, std.f64.round(redframe.math.max(x, 0.0)).to_u64())
@@ -48,6 +36,15 @@ priv fn span_text(a: f64, b: f64) -> str {
     "${redframe.theme.clock(a, true)} – ${redframe.theme.clock(b, true)}  ·  ${redframe.theme.one_decimal(b - a)} s"
 }
 
+/// The selected item's title, with a trash button that deletes it.
+priv fn sel_header(mut v: ui.View<redframe.app.Msg>, title: str) {
+    v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        redframe.widgets.text(mut v, "t", title, 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+        v.spacer("s", .Fill, .Fixed(1.0))
+        redframe.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
+    }
+}
+
 priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
     match s.sel {
@@ -56,12 +53,8 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             if i >= p.edits.zooms.len() { return }
             let z = p.edits.zooms[i]
             let g1 = redframe.widgets.card_open(mut v, "sel")
-                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    text(mut v, "t", "Zoom", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-                    v.spacer("s", .Fill, .Fixed(1.0))
-                    redframe.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
-                }
-                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                sel_header(mut v, "Zoom")
+                redframe.widgets.text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
                 slider_row(mut v, "scale", "Scale", z.scale, 1.1, 4.0, redframe.theme.factor(z.scale), { x => .ZoomScale { v: x } })
                 let g2 = redframe.widgets.row_open(mut v, "focus", "Focus")
                     let labels: Vec<str> = ["Cursor", "Fixed"]
@@ -95,7 +88,7 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                             .Some(.ZoomPoint { x: ev.ratio_x().to_f64(), y: ev.ratio_y().to_f64() })
                         }
                     }
-                    text(mut v, "mh", "Drag to choose where the zoom looks.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                    redframe.widgets.text(mut v, "mh", "Drag to choose where the zoom looks.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
                 }
             v.end(move g1)
         }
@@ -103,13 +96,9 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             if i >= p.edits.speeds.len() { return }
             let z = p.edits.speeds[i]
             let g3 = redframe.widgets.card_open(mut v, "sel")
-                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    text(mut v, "t", "Speed-up", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-                    v.spacer("s", .Fill, .Fixed(1.0))
-                    redframe.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
-                }
+                sel_header(mut v, "Speed-up")
                 let out_len = (z.end - z.start) / z.speed
-                text(mut v, "r", "${span_text(z.start, z.end)} → ${redframe.theme.one_decimal(out_len)} s", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "r", "${span_text(z.start, z.end)} → ${redframe.theme.one_decimal(out_len)} s", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
                 let labels: Vec<str> = ["1.5×", "2×", "3×", "4×", "8×"]
                 let pick: u64 = 99
                 for k in 0..redframe.app.SPEED_CHOICES.len() {
@@ -117,20 +106,16 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 }
                 redframe.widgets.segments(mut v, "seg", labels, pick, INNER_W - 24.0, { k => .SpeedValue { v: redframe.app.SPEED_CHOICES[std.num.min<u64>(k, 4)] } })
                 slider_row(mut v, "sp", "Speed", z.speed, 1.1, 12.0, redframe.theme.factor(z.speed), { x => .SpeedValue { v: x } })
-                if z.speed >= 2.5 { text(mut v, "m", "Audio is muted while sped up this much.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+                if z.speed >= 2.5 { redframe.widgets.text(mut v, "m", "Audio is muted while sped up this much.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
             v.end(move g3)
         }
         .Cut { i } => {
             if i >= p.edits.cuts.len() { return }
             let c = p.edits.cuts[i]
             let g4 = redframe.widgets.card_open(mut v, "sel")
-                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    text(mut v, "t", "Cut", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-                    v.spacer("s", .Fill, .Fixed(1.0))
-                    redframe.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
-                }
-                text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
-                text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+                sel_header(mut v, "Cut")
+                redframe.widgets.text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
                 redframe.widgets.button(mut v, "restore", "Restore This Stretch", .Plain, .DeleteSel)
             v.end(move g4)
         }
@@ -138,17 +123,13 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             if i >= p.edits.faces.len() { return }
             let z = p.edits.faces[i]
             let g5 = redframe.widgets.card_open(mut v, "sel")
-                v.row("hd", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                    text(mut v, "t", "Camera Segment", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-                    v.spacer("s", .Fill, .Fixed(1.0))
-                    redframe.widgets.icon_button(mut v, "del", "trash", 26.0, false, false, .DeleteSel)
-                }
-                text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                sel_header(mut v, "Camera Segment")
+                redframe.widgets.text(mut v, "r", span_text(z.start, z.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
                 let labels: Vec<str> = ["Hidden", "Full Frame"]
                 let pick: u64 = if z.mode == .Full { 1 } else { 0 }
                 redframe.widgets.segments(mut v, "seg", labels, pick, INNER_W - 24.0, { k => .FaceMode { full: k == 1 } })
                 let note = if z.mode == .Full { "The camera fills the frame here, for an intro or a talking part." } else { "The camera is hidden here." }
-                text(mut v, "m", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "m", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             v.end(move g5)
         }
     }
@@ -159,18 +140,18 @@ priv fn captions(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let p = s.doc.project
     if s.captions == redframe.captions.NONE {
         let g0 = redframe.widgets.section_open(mut v, "cap", "CAPTIONS")
-            text(mut v, "t", "This recording has no sound to make captions from.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
+            redframe.widgets.text(mut v, "t", "This recording has no sound to make captions from.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
         v.end(move g0)
         return
     }
     if s.captions == redframe.captions.BUSY || s.caption_wait {
         let g1 = redframe.widgets.card_open(mut v, "busy")
-            text(mut v, "t", if s.caption_wait { "Waiting for permission…" } else { "Making captions…" }, 13.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+            redframe.widgets.text(mut v, "t", if s.caption_wait { "Waiting for permission…" } else { "Making captions…" }, 13.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
             v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
                 redframe.widgets.progress(mut v, "p", s.caption_progress, INNER_W - 24.0 - 48.0)
-                text(mut v, "pc", "${std.f64.round(s.caption_progress * 100.0).to_u64()}%", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "pc", redframe.theme.percent(s.caption_progress), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
             }
-            text(mut v, "n", "Redframe is listening to the recording on this Mac. You can keep editing.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "n", "Redframe is listening to the recording on this Mac. You can keep editing.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             redframe.widgets.button(mut v, "cancel", "Cancel", .Plain, .CancelCaptions)
         v.end(move g1)
         return
@@ -184,9 +165,9 @@ priv fn captions(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 v.col("i", ui.Box { w: .Fixed(20.0), style: ic, align: .Center }) { mut v =>
                     v.system_symbol("s", "captions.bubble.fill", 20.0, 16.0, 1, .StyleInk)
                 }
-                text(mut v, "t", "Captions from your voice", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                redframe.widgets.text(mut v, "t", "Captions from your voice", 14.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
             }
-            text(mut v, "b", "Redframe listens to the recording and writes captions. It all happens on this Mac.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
+            redframe.widgets.text(mut v, "b", "Redframe listens to the recording and writes captions. It all happens on this Mac.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
             lang_row(s, mut v)
             redframe.widgets.button_sized(mut v, "make", "Make Captions", .Primary, .Fill, 32.0, 13.0, .MakeCaptions)
             if s.captions == redframe.captions.FAILED && s.caption_note.len() > 0 {
@@ -195,7 +176,7 @@ priv fn captions(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                     v.col("i", ui.Box { w: .Fixed(14.0), style: warn }) { mut v =>
                         v.system_symbol("s", "exclamationmark.triangle", 14.0, 11.0, 1, .StyleInk)
                     }
-                    text(mut v, "t", s.caption_note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
+                    redframe.widgets.text(mut v, "t", s.caption_note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
                 }
             }
         v.end(move g2)
@@ -226,10 +207,10 @@ priv fn captions(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             redframe.widgets.tool_button(mut v, "redo", "arrow.clockwise", "Redo", false, .MakeCaptions)
         }
         if s.captions == redframe.captions.FAILED && s.caption_note.len() > 0 {
-            text(mut v, "err", s.caption_note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
+            redframe.widgets.text(mut v, "err", s.caption_note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
         }
         if s.model.cues.len() == 0 {
-            text(mut v, "none", "No speech was found in this recording.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
+            redframe.widgets.text(mut v, "none", "No speech was found in this recording.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT2)
         }
         let now = redframe.captions.at(s.model.cues, s.t_src)
         for i in 0..s.model.cues.len() {
@@ -264,14 +245,14 @@ priv fn cue_row(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, i: u64,
         if !picked { v.on_click(.CaptionPick { start: q.start }) }
         v.row("r", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
             v.col("tm", ui.Box { w: .Fixed(36.0) }) { mut v =>
-                text(mut v, "t", redframe.theme.clock(q.start, false), 11.0, ui.FACE_TABULAR_MONO, if playing { redframe.theme.ACCENT_HOVER } else { redframe.theme.TEXT3 })
+                redframe.widgets.text(mut v, "t", redframe.theme.clock(q.start, false), 11.0, ui.FACE_TABULAR_MONO, if playing { redframe.theme.ACCENT_HOVER } else { redframe.theme.TEXT3 })
             }
             if picked {
                 let fst = v.style(ui.Style { color: .Some(redframe.theme.c(redframe.theme.TEXT)), bg: .Some(redframe.theme.c(redframe.theme.CONTROL)), radius: 5.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.ACCENT)) })
                 v.field("f", "Caption", s.cap_text, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(redframe.theme.font(12.5)), style: fst }, { move value => .CaptionText { value } })
                 redframe.widgets.icon_button(mut v, "del", "trash", 24.0, false, false, .CaptionDelete)
             } else {
-                text(mut v, "w", q.text(), 12.5, ui.FACE_REGULAR, if playing { redframe.theme.TEXT } else { redframe.theme.TEXT2 })
+                redframe.widgets.text(mut v, "w", q.text(), 12.5, ui.FACE_REGULAR, if playing { redframe.theme.TEXT } else { redframe.theme.TEXT2 })
             }
         }
     v.end(move g)
@@ -317,7 +298,7 @@ priv fn face(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             let g3 = redframe.widgets.row_open(mut v, "pos", "Position")
                 corner_picker(s, mut v)
             v.end(move g3)
-            slider_row(mut v, "size", "Size", f.size, 0.12, 0.5, "${std.f64.round(f.size * 100.0).to_u64()}%", { x => .FaceSize { v: x } })
+            slider_row(mut v, "size", "Size", f.size, 0.12, 0.5, redframe.theme.percent(f.size), { x => .FaceSize { v: x } })
             slider_row(mut v, "frame", "Zoom in", f.frame_zoom, 1.0, 2.5, redframe.theme.factor(f.frame_zoom), { x => .FaceFrame { v: x } })
             toggle_row(mut v, "mirror", "Mirror", f.mirror, .FaceMirror { on: !f.mirror })
             toggle_row(mut v, "avoid", "Move aside when zoomed in", f.avoid, .FaceAvoid { on: !f.avoid })
@@ -328,10 +309,10 @@ priv fn face(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let labels: Vec<str> = ["Keep", "Blur", "Remove"]
         redframe.widgets.segments(mut v, "seg", labels, f.bg, INNER_W, { k => .FaceBg { i: k } })
         if f.bg == redframe.face.BG_BLUR {
-            slider_row(mut v, "blur", "Strength", f.blur, 0.0, 1.0, "${std.f64.round(f.blur * 100.0).to_u64()}%", { x => .FaceBlur { v: x } })
+            slider_row(mut v, "blur", "Strength", f.blur, 0.0, 1.0, redframe.theme.percent(f.blur), { x => .FaceBlur { v: x } })
         }
         if f.bg == redframe.face.BG_REMOVE {
-            text(mut v, "rm", "Only you show, over the recording.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "rm", "Only you show, over the recording.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         }
     v.end(move g4)
     let g5 = redframe.widgets.section_open(mut v, "style", "STYLE")
@@ -339,7 +320,7 @@ priv fn face(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         toggle_row(mut v, "shadow", "Shadow", f.shadow, .FaceShadow { on: !f.shadow })
     v.end(move g5)
     let g6 = redframe.widgets.section_open(mut v, "layout", "LAYOUT")
-        text(mut v, "t", "Drag on the Camera track below the timeline to hide the camera or fill the frame with it for a stretch.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+        redframe.widgets.text(mut v, "t", "Drag on the Camera track below the timeline to hide the camera or fill the frame with it for a stretch.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
     v.end(move g6)
 }
 
@@ -350,6 +331,19 @@ priv fn face(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
 /// The background grid: "none", the presets, then Custom… — two full rows of seven.
 pub const SWATCH_COLS: u64 = 7
 pub const SWATCH_GAP: f32 = 5.0
+
+/// A grid of background swatches, SWATCH_COLS across.
+priv fn swatch_grid(mut v: ui.View<redframe.app.Msg>, key: str, body: |mut ui.View<redframe.app.Msg>| -> ()) {
+    let cols: Vec<ui.GridTrack> = []
+    for _ in 0..SWATCH_COLS { cols.push(.Fixed(redframe.widgets.SWATCH)) }
+    v.grid(key, ui.Box { w: .Fill, gap: SWATCH_GAP }, cols) { mut v => body(mut v) }
+}
+
+/// The two colors a background's swatch fades between. A mesh shows its second color and the
+/// one at `mesh_last`.
+priv fn swatch_ends(b: redframe.project.Background, mesh_last: u64) -> (u32, u32) {
+    if b.kind == redframe.project.BG_MESH { (b.colors[1], b.colors[mesh_last]) } else if b.kind == redframe.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+}
 
 /// A row of the custom colors; `pick(i)` makes the message for color `i`.
 priv fn color_row(mut v: ui.View<redframe.app.Msg>, key: str, current: u32, pick: u32 -> redframe.app.Msg) {
@@ -387,7 +381,7 @@ priv fn custom_panel(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         } else {
             redframe.widgets.button(mut v, "pick", "Choose Image…", .Plain, .ChooseBgImage)
             let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Redframe copies it into this project's folder." }
-            text(mut v, "n", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "n", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         }
     v.end(move g)
 }
@@ -397,7 +391,7 @@ priv fn canvas_section(l: redframe.project.Look, mut v: ui.View<redframe.app.Msg
         let labels: Vec<str> = []
         for a in redframe.project.ASPECT_LABELS { labels.push(a.clone()) }
         redframe.widgets.segments(mut v, "seg", labels, l.aspect.index(), INNER_W, { i => .Aspect { i } })
-        if l.is_card() { text(mut v, "card", "1200 × 630, the size of a link preview.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+        if l.is_card() { redframe.widgets.text(mut v, "card", "1200 × 630, the size of a link preview.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
     v.end(move g7)
 }
 
@@ -452,9 +446,7 @@ priv fn look(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let l = s.doc.project.look
     if s.is_still() && !s.cropping { markup(s, mut v) }
     let g5 = redframe.widgets.section_open(mut v, "bg", "BACKGROUND")
-        let cols: Vec<ui.GridTrack> = []
-        for _ in 0..SWATCH_COLS { cols.push(.Fixed(redframe.widgets.SWATCH)) }
-        v.grid("sw", ui.Box { w: .Fill, gap: SWATCH_GAP }, cols) { mut v =>
+        swatch_grid(mut v, "sw") { mut v =>
             redframe.widgets.none_swatch(mut v, "none", l.none, .NoBackground)
             for i in redframe.project.SHOWN_BACKGROUNDS {
                 let b = redframe.project.BACKGROUNDS[i]
@@ -462,7 +454,7 @@ priv fn look(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 if b.kind == redframe.project.BG_BLUR {
                     redframe.widgets.icon_swatch(mut v, "b$i", "drop.fill", b.colors[0], b.colors[1], on, .Background { i })
                 } else {
-                    let (from, to) = if b.kind == redframe.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == redframe.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    let (from, to) = swatch_ends(b, 2)
                     redframe.widgets.swatch(mut v, "b$i", from, to, on, .Background { i })
                 }
             }
@@ -479,13 +471,11 @@ priv fn look(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         // Backgrounds made from the picture's own colors.
         if s.pic_colors.len() > 0 {
             v.text_box("mtl", "From your screenshot", .Fill, .Hug, cap)
-            let mcols: Vec<ui.GridTrack> = []
-            for _ in 0..SWATCH_COLS { mcols.push(.Fixed(redframe.widgets.SWATCH)) }
-            v.grid("mt", ui.Box { w: .Fill, gap: SWATCH_GAP }, mcols) { mut v =>
+            swatch_grid(mut v, "mt") { mut v =>
                 for i in redframe.palette.SHOWN {
                     let b = redframe.palette.background(s.pic_colors, i)
                     let on = !l.none && l.custom == .Matched && l.matched == i
-                    let (from, to) = if b.kind == redframe.project.BG_MESH { (b.colors[1], b.colors[3]) } else if b.kind == redframe.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    let (from, to) = swatch_ends(b, 3)
                     // 0 means "plain tile" to the swatch.
                     redframe.widgets.swatch(mut v, "m$i", std.num.max<u32>(from, 1u32), std.num.max<u32>(to, 1u32), on, .Matched { i })
                 }
@@ -501,13 +491,11 @@ priv fn look(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             v.system_symbol("c", if s.bg_more { "chevron.up" } else { "chevron.down" }, 10.0, 8.0, 1, .StyleInk)
         v.end(move gm)
         if s.bg_more {
-            let ocols: Vec<ui.GridTrack> = []
-            for _ in 0..SWATCH_COLS { ocols.push(.Fixed(redframe.widgets.SWATCH)) }
-            v.grid("extra", ui.Box { w: .Fill, gap: SWATCH_GAP }, ocols) { mut v =>
+            swatch_grid(mut v, "extra") { mut v =>
                 for i in redframe.project.MORE_BACKGROUNDS {
                     let b = redframe.project.BACKGROUNDS[i]
                     let on = !l.none && l.custom == .Off && i == l.background
-                    let (from, to) = if b.kind == redframe.project.BG_MESH { (b.colors[1], b.colors[2]) } else if b.kind == redframe.project.BG_SOLID { (b.colors[0], b.colors[0]) } else { (b.colors[0], b.colors[1]) }
+                    let (from, to) = swatch_ends(b, 2)
                     redframe.widgets.swatch(mut v, "b$i", from, to, on, .Background { i })
                 }
             }
@@ -520,16 +508,16 @@ priv fn look(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         for t in redframe.project.TEXTURE_LABELS { tl.push(t.clone()) }
         redframe.widgets.segments(mut v, "seg", tl, l.texture, INNER_W, { i => .Texture { i } })
         if l.texture != redframe.project.TEX_NONE {
-            slider_row(mut v, "amt", "Strength", l.texture_amount, 0.0, 1.0, pct(l.texture_amount), { x => .TextureAmount { v: x } })
+            slider_row(mut v, "amt", "Strength", l.texture_amount, 0.0, 1.0, redframe.theme.percent(l.texture_amount), { x => .TextureAmount { v: x } })
             if l.texture != redframe.project.TEX_GRAIN {
-                slider_row(mut v, "size", "Size", l.texture_size, 0.0, 1.0, pct(l.texture_size), { x => .TextureSize { v: x } })
+                slider_row(mut v, "size", "Size", l.texture_size, 0.0, 1.0, redframe.theme.percent(l.texture_size), { x => .TextureSize { v: x } })
             }
         }
     v.end(move gt)
     let g6 = redframe.widgets.section_open(mut v, "frame", "FRAME")
-        slider_row(mut v, "pad", "Padding", l.padding, 0.0, 0.25, pct(l.padding / 0.25), { x => .Padding { v: x } })
+        slider_row(mut v, "pad", "Padding", l.padding, 0.0, 0.25, redframe.theme.percent(l.padding / 0.25), { x => .Padding { v: x } })
         slider_row(mut v, "rad", "Corners", l.radius, 0.0, 40.0, whole(l.radius), { x => .Radius { v: x } })
-        slider_row(mut v, "sh", "Shadow", l.shadow, 0.0, 1.0, pct(l.shadow), { x => .Shadow { v: x } })
+        slider_row(mut v, "sh", "Shadow", l.shadow, 0.0, 1.0, redframe.theme.percent(l.shadow), { x => .Shadow { v: x } })
     v.end(move g6)
     canvas_section(l, mut v)
 }
@@ -539,9 +527,9 @@ priv fn cursor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g8 = redframe.widgets.section_open(mut v, "cur", "CURSOR")
         toggle_row(mut v, "show", "Show cursor", c.show, .CursorShow)
         slider_row(mut v, "size", "Size", c.size, 1.0, 4.0, redframe.theme.factor(c.size), { x => .CursorSize { v: x } })
-        slider_row(mut v, "smooth", "Smoothing", c.smoothing, 0.0, 1.0, pct(c.smoothing), { x => .Smoothing { v: x } })
+        slider_row(mut v, "smooth", "Smoothing", c.smoothing, 0.0, 1.0, redframe.theme.percent(c.smoothing), { x => .Smoothing { v: x } })
         toggle_row(mut v, "glide", "Glide between stops", c.glide, .Glide)
-        slider_row(mut v, "blur", "Motion blur", c.blur, 0.0, 1.0, pct(c.blur), { x => .Blur { v: x } })
+        slider_row(mut v, "blur", "Motion blur", c.blur, 0.0, 1.0, redframe.theme.percent(c.blur), { x => .Blur { v: x } })
         toggle_row(mut v, "idle", "Hide when still", c.hide_idle, .HideIdle)
     v.end(move g8)
     let g9 = redframe.widgets.section_open(mut v, "clicks", "CLICKS")
@@ -549,17 +537,7 @@ priv fn cursor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let g10 = redframe.widgets.row_open(mut v, "col", "Ripple color")
             v.row("dots", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
                 for i in 0..redframe.project.RIPPLE_COLORS.len() {
-                    let on = i == c.ripple_color
-                    let ring = v.style(ui.Style {
-                        radius: 11.0, border_w: 2.0, pad: ui.Insets.all(3.0)
-                        border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.RAISED }))
-                        hover_border: .Some(redframe.theme.c(if on { redframe.theme.TEXT } else { redframe.theme.TEXT3 }))
-                    })
-                    let dot = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(redframe.project.RIPPLE_COLORS[i])) })
-                    let cg1 = v.open_col("d$i", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), style: ring })
-                        v.on_click(.RippleColor { i })
-                        v.rect("f", ui.Box { w: .Fill, h: .Fill, style: dot })
-                    v.end(move cg1)
+                    redframe.widgets.plain_dot(mut v, "d$i", redframe.project.RIPPLE_COLORS[i], i == c.ripple_color, .RippleColor { i })
                 }
             }
         v.end(move g10)
@@ -568,7 +546,7 @@ priv fn cursor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let k = s.doc.project.keys
     let g11 = redframe.widgets.section_open(mut v, "keys", "KEYBOARD")
         if s.doc.rec.shortcuts.len() == 0 {
-            text(mut v, "none", "This recording has no keyboard shortcuts. Turn on Record keyboard shortcuts in Settings to show them in new recordings.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "none", "This recording has no keyboard shortcuts. Turn on Record keyboard shortcuts in Settings to show them in new recordings.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
         } else {
             toggle_row(mut v, "show", "Show shortcuts", k.show, .KeysShow { on: !k.show })
             if k.show {
@@ -597,7 +575,7 @@ priv fn camera(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         v.end(move g12)
     v.end(move g11)
     let g13 = redframe.widgets.section_open(mut v, "auto", "AUTOMATIC")
-        text(mut v, "t", "Redframe zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+        redframe.widgets.text(mut v, "t", "Redframe zooms in where you click and type. Zooms you add or change stay as they are.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
         // Stacked, each the full width: side by side, the longer label did not fit the inspector.
         v.col("b", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             redframe.widgets.button_sized(mut v, "az", "Redo Auto Zoom", .Plain, .Fill, 30.0, 13.0, .AutoZoom)
@@ -611,7 +589,7 @@ priv fn camera(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 let zz = s.doc.project.edits.zooms[i]
                 let on = s.sel == .Zoom { i }
                 let st = v.style(ui.Style {
-                    radius: 6.0, bg: if on { .Some(redframe.theme.c(0x2E2349)) } else { .None }
+                    radius: 6.0, bg: if on { .Some(redframe.theme.c(redframe.theme.SELECTED)) } else { .None }
                     hover_bg: .Some(redframe.theme.c(redframe.theme.CONTROL)), font: redframe.theme.digits(12.0), color: .Some(redframe.theme.c(redframe.theme.TEXT2))
                 })
                 let kind = if zz.manual { "" } else { "  · auto" }
@@ -629,15 +607,15 @@ priv fn audio(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let m = s.doc.rec.meta
     let g15 = redframe.widgets.section_open(mut v, "vol", "VOLUME")
         if !m.has_system_audio && !m.has_mic {
-            text(mut v, "none", "This recording has no audio.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "none", "This recording has no audio.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         }
         if m.has_system_audio {
-            slider_row(mut v, "sys", "System audio", p.system_volume, 0.0, 2.0, pct(p.system_volume), { x => .SystemVolume { v: x } })
+            slider_row(mut v, "sys", "System audio", p.system_volume, 0.0, 2.0, redframe.theme.percent(p.system_volume), { x => .SystemVolume { v: x } })
         }
         if m.has_mic {
-            slider_row(mut v, "mic", "Microphone", p.mic_volume, 0.0, 2.0, pct(p.mic_volume), { x => .MicVolume { v: x } })
+            slider_row(mut v, "mic", "Microphone", p.mic_volume, 0.0, 2.0, redframe.theme.percent(p.mic_volume), { x => .MicVolume { v: x } })
         }
-        text(mut v, "note", "Stretches sped up 2.5× or more play silent.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "note", "Stretches sped up 2.5× or more play silent.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
     v.end(move g15)
     if m.has_mic && s.voice != redframe.audio.VOICE_NONE {
         let g16 = redframe.widgets.section_open(mut v, "voice", "MICROPHONE")
@@ -651,7 +629,7 @@ priv fn audio(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             } else {
                 "Isolating your voice…"
             }
-            text(mut v, "vn", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "vn", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         v.end(move g16)
     }
 }
@@ -664,7 +642,7 @@ priv fn still_export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>
         let labels: Vec<str> = ["PNG", "JPEG"]
         redframe.widgets.segments(mut v, "seg", labels, if jpeg { 1 } else { 0 }, INNER_W, { i => .ImageFormat { i } })
         let hint = if jpeg { "Smaller files. Text edges get a little soft, and see-through parts turn white." } else { "Sharp text and see-through parts. Best for UI and documents." }
-        text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
     v.end(move gf)
     if jpeg { quality_section(o, mut v) }
     file_name_section(s, mut v, if jpeg { "jpg" } else { "png" })
@@ -672,8 +650,8 @@ priv fn still_export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>
     let (sw, sh) = s.doc.project.src_size(m)
     let (w, h) = redframe.project.canvas_size(s.doc.project.look, sw, sh, 0)
     let g = redframe.widgets.card_open(mut v, "sum")
-        text(mut v, "a", "$w × $h  ·  ${if jpeg { "JPEG" } else { "PNG" }}", 13.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT)
-        text(mut v, "b", "Full resolution  ·  saved in ${redframe.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "a", "$w × $h  ·  ${if jpeg { "JPEG" } else { "PNG" }}", 13.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT)
+        redframe.widgets.text(mut v, "b", "Full resolution  ·  saved in ${redframe.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
     v.end(move g)
     redframe.widgets.button_sized(mut v, "go", if jpeg { "Export JPEG" } else { "Export PNG" }, .Primary, .Fill, 38.0, 13.5, .Export)
 }
@@ -701,7 +679,7 @@ priv fn file_name_section(s: redframe.app.State, mut v: ui.View<redframe.app.Msg
         // The field hugs its text, so equal top and bottom padding center the text and caret.
         v.field("f", "File name", s.export_name, ui.FieldSpec { w: .Fill, h: .Hug, font: .Some(redframe.theme.font(13.0)), style: fst }, { move value => .ExportName { value } })
         let hint = if redframe.app.clean_file_name(s.export_name).len() > 0 { "Saves as ${s.export_file_stem()}.$ext" } else { "Leave empty to use ${s.default_export_stem()}.$ext" }
-        text(mut v, "h2", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "h2", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
     v.end(move g22)
 }
 
@@ -735,7 +713,7 @@ priv fn export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let rm = s.doc.rec.meta
         if s.doc.project.look.is_card() {
             let gc0 = redframe.widgets.section_open(mut v, "res", "RESOLUTION")
-                text(mut v, "h", "Card is always 1200 × 630.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "h", "Card is always 1200 × 630.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             v.end(move gc0)
         } else {
             let (_, own) = redframe.project.canvas_size(s.doc.project.look, rm.width, rm.height, 0)
@@ -758,7 +736,7 @@ priv fn export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             let labels: Vec<str> = ["H.264", "HEVC"]
             redframe.widgets.segments(mut v, "seg", labels, std.num.min<u64>(o.codec, 1), INNER_W, { i => .Codec { i } })
             let hint = if o.codec == 1 { "About half the size. Plays on Macs, iPhones and modern browsers, but not on some older Windows PCs." } else { "Plays everywhere." }
-            text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            redframe.widgets.text(mut v, "h", hint, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         v.end(move gc)
         quality_section(o, mut v)
     }
@@ -773,13 +751,13 @@ priv fn export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     file_name_section(s, mut v, if gif { "gif" } else { "mp4" })
     let g21 = redframe.widgets.card_open(mut v, "sum")
         let codec = if gif { "" } else if o.codec == 1 { "  ·  HEVC" } else { "  ·  H.264" }
-        text(mut v, "a", "$w × $h  ·  $fps fps$codec", 13.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT)
+        redframe.widgets.text(mut v, "a", "$w × $h  ·  $fps fps$codec", 13.0, ui.FACE_TABULAR_MONO, redframe.theme.TEXT)
         if !gif {
             let audio = m.has_system_audio || m.has_mic
             let est = redframe.project.mp4_bytes(o, w, h, fps, s.out_duration(), audio)
-            text(mut v, "est", "Up to ${redframe.project.size_label(est)}  ·  often less for still screens", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT2)
+            redframe.widgets.text(mut v, "est", "Up to ${redframe.project.size_label(est)}  ·  often less for still screens", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT2)
         }
-        text(mut v, "b", "Length ${redframe.theme.clock(s.out_duration(), true)}  ·  saved in ${redframe.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "b", "Length ${redframe.theme.clock(s.out_duration(), true)}  ·  saved in ${redframe.settings.short_path(s.exports_dir(), s.home_dir())}", 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
     v.end(move g21)
     redframe.widgets.button_sized(mut v, "go", if gif { "Export GIF" } else { "Export MP4" }, .Primary, .Fill, 38.0, 13.5, .Export)
 }

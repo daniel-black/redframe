@@ -79,18 +79,13 @@ pub fn short_path(p: str, home: str) -> str {
 pub const W: f32 = 720.0
 pub const H: f32 = 600.0
 
-priv fn text(mut v: ui.View<redframe.app.Msg>, key: str, value: str, size: f32, face: u8, ink: u32) {
-    let st = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(redframe.theme.c(ink)) })
-    v.text(key, value, st)
-}
-
 /// One switch with a title and an optional line of explanation. Every row has the same
 /// padding, so the spacing in a card is even with or without the note.
 priv fn switch_row(mut v: ui.View<redframe.app.Msg>, key: str, title: str, note: str, on: bool, move msg: redframe.app.Msg) {
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
         v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            text(mut v, "a", title, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
-            if note.len() > 0 { text(mut v, "b", note, 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+            redframe.widgets.text(mut v, "a", title, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+            if note.len() > 0 { redframe.widgets.text(mut v, "b", note, 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         }
         redframe.widgets.toggle(mut v, "sw", on, move msg)
     }
@@ -100,16 +95,10 @@ priv fn switch_row(mut v: ui.View<redframe.app.Msg>, key: str, title: str, note:
 priv fn shortcut_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str) {
     // A little tighter than switch rows: one line each, in a long list.
     v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(0.0, ROW_PAD - 3.0) }) { mut v =>
-        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+        redframe.widgets.text(mut v, "a", what, 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
         v.spacer("s", .Fill, .Fixed(1.0))
         redframe.widgets.keycap(mut v, "k", keys, false)
     }
-}
-
-/// A line between rows in a card.
-priv fn rule(mut v: ui.View<redframe.app.Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE)) })
-    v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: st })
 }
 
 /// The vertical padding of every row in a card.
@@ -117,7 +106,7 @@ const ROW_PAD: f32 = 9.0
 
 /// Opens a card: a heading, then rows with no gap between them (rows and rules set the rhythm).
 priv fn card(mut v: ui.View<redframe.app.Msg>, key: str, title: str) -> ui.Group {
-    let st = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
+    let st = v.style(redframe.widgets.card_style())
     let g = v.open_col(key, ui.Box { w: .Fill, style: st, gap: 0.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 4.0 } })
     redframe.widgets.heading(mut v, "h", title)
     v.spacer("hs", .Fixed(1.0), .Fixed(4.0))
@@ -153,15 +142,15 @@ pub const SIDE_W: f32 = 184.0
 priv fn nav_item(mut v: ui.View<redframe.app.Msg>, i: u64, on: bool) {
     let st = v.style(ui.Style {
         radius: 7.0
-        bg: if on { .Some(redframe.theme.c(0x2E2349)) } else { .None }
-        hover_bg: .Some(redframe.theme.c(if on { 0x332752 } else { redframe.theme.CONTROL }))
+        bg: if on { .Some(redframe.theme.c(redframe.theme.SELECTED)) } else { .None }
+        hover_bg: .Some(redframe.theme.c(if on { redframe.theme.SELECTED_HOVER } else { redframe.theme.CONTROL }))
         color: .Some(redframe.theme.c(if on { redframe.theme.ACCENT_HOVER } else { redframe.theme.TEXT2 }))
     })
     let g = v.open_row("p$i", ui.Box { w: .Fill, h: .Fixed(32.0), style: st, align: .Center, gap: 9.0, pad: ui.Insets.xy(10.0, 0.0) })
         v.on_click(.SettingsPage { i })
         v.describe(if on { ui.SELECTED } else { 0u8 }, page_name(i))
         v.system_symbol("i", page_symbol(i), 16.0, 13.0, 1, .StyleInk)
-        text(mut v, "l", page_name(i), 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { redframe.theme.TEXT } else { redframe.theme.TEXT2 })
+        redframe.widgets.text(mut v, "l", page_name(i), 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { redframe.theme.TEXT } else { redframe.theme.TEXT2 })
     v.end(move g)
 }
 
@@ -177,7 +166,7 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
         v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
         v.scroll("set", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets { left: 28.0, top: 40.0, right: 28.0, bottom: 24.0 } }) { mut v =>
-            text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+            redframe.widgets.text(mut v, "title", page_name(page), 20.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
             v.spacer("ts", .Fixed(1.0), .Fixed(2.0))
             match page {
                 1 => shots_page(s, mut v)
@@ -194,20 +183,20 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let login_note = if s.login == 2 { "Waiting for approval in System Settings > General > Login Items." } else { "Redframe starts in the menu bar when you log in." }
         switch_row(mut v, "login", "Open at login", login_note, s.login != 0, .SetLogin { on: s.login == 0 })
         if s.settings_note.len() > 0 {
-            text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, redframe.theme.WARN)
+            redframe.widgets.text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, redframe.theme.WARN)
             v.spacer("ns", .Fixed(1.0), .Fixed(8.0))
         }
     v.end(move g1)
     let g2 = card(mut v, "capture", "CAPTURE")
         switch_row(mut v, "icons", "Hide desktop icons", "Recordings and screenshots of a display or area show the wallpaper without icons.", s.settings.hide_desktop, .SetHideDesktop { on: !s.settings.hide_desktop })
-        rule(mut v, "d")
+        redframe.widgets.rule(mut v, "d")
         switch_row(mut v, "notes", "Hide notifications", "Notification banners do not show in recordings and screenshots.", s.settings.hide_notifications, .SetHideNotifications { on: !s.settings.hide_notifications })
     v.end(move g2)
     let g3 = card(mut v, "files", "EXPORTS")
         v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
             v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
-                text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                redframe.widgets.text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+                redframe.widgets.text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
             }
             if s.settings.export_dir.len() > 0 {
                 redframe.widgets.button_sized(mut v, "reset", "Default", .Plain, .Fixed(76.0), 28.0, 12.5, .ResetExportDir)
@@ -218,11 +207,11 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g4 = card(mut v, "updates", "UPDATES")
         v.row("ver", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
             v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                text(mut v, "a", if s.version.len() > 0 { "Redframe ${s.version}" } else { "Development build (no updates)" }, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+                redframe.widgets.text(mut v, "a", if s.version.len() > 0 { "Redframe ${s.version}" } else { "Development build (no updates)" }, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
             }
             if s.sparkle { redframe.widgets.button_sized(mut v, "now", "Check Now", .Plain, .Fixed(100.0), 28.0, 12.5, .CheckNow) }
         }
-        rule(mut v, "d")
+        redframe.widgets.rule(mut v, "d")
         switch_row(mut v, "check", "Check for new versions", "Redframe tells you when a new version is ready to install.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
     v.end(move g4)
 }
@@ -230,9 +219,9 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
 priv fn shots_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g1 = card(mut v, "shots", "AFTER A SCREENSHOT")
         switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Share, Pin, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
-        rule(mut v, "d")
+        redframe.widgets.rule(mut v, "d")
         switch_row(mut v, "copy", "Copy to the clipboard", "Each new screenshot goes to the clipboard right away.", s.settings.auto_copy, .SetAutoCopy { on: !s.settings.auto_copy })
-        rule(mut v, "d2")
+        redframe.widgets.rule(mut v, "d2")
         switch_row(mut v, "sound", "Play the camera sound", "", s.settings.shot_sound, .SetShotSound { on: !s.settings.shot_sound })
     v.end(move g1)
     let g2 = card(mut v, "capture", "CAPTURE")
@@ -260,20 +249,20 @@ priv fn shortcuts_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) 
     v.end(move g0)
     let g1 = card(mut v, "rec", "RECORD")
         shortcut_row(mut v, "rd", "The screen under the pointer", "⌃⌥⇧3")
-        rule(mut v, "e1")
+        redframe.widgets.rule(mut v, "e1")
         shortcut_row(mut v, "kr", "A window you click", "⌥⇧2")
-        rule(mut v, "e2")
+        redframe.widgets.rule(mut v, "e2")
         shortcut_row(mut v, "ra", "An area you drag", "⌃⌥⇧4")
-        rule(mut v, "e3")
+        redframe.widgets.rule(mut v, "e3")
         shortcut_row(mut v, "k2", "Stop, or cancel the countdown", "⇧⌘2")
     v.end(move g1)
     let g2 = card(mut v, "shot", "SCREENSHOT")
         shortcut_row(mut v, "k3", "The screen under the pointer", "⌥⇧3")
-        rule(mut v, "d2")
+        redframe.widgets.rule(mut v, "d2")
         shortcut_row(mut v, "k4", "An area you drag", "⌥⇧4")
-        rule(mut v, "d3")
+        redframe.widgets.rule(mut v, "d3")
         shortcut_row(mut v, "k5", "The front window", "⌥⇧5")
-        rule(mut v, "d5")
+        redframe.widgets.rule(mut v, "d5")
         shortcut_row(mut v, "k6", "The previous area again", "⌥⇧6")
     v.end(move g2)
 }

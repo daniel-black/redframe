@@ -91,7 +91,7 @@ pub fn draw_shot(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         border: .Some(redframe.theme.ca(0xFFFFFF, 0.10))
     })
     v.col("shot", ui.Box { w: .Fill, h: .Fill, style: root, gap: 10.0, pad: ui.Insets.all(10.0) }) { mut v =>
-        let frame = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(0x0C0A0A)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
+        let frame = v.style(ui.Style { radius: 8.0, bg: .Some(redframe.theme.c(redframe.theme.WELL)), clip_children: true, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
         v.stack("th", ui.Box { w: .Fixed(SHOT_THUMB_W), h: .Fixed(SHOT_THUMB_H), style: frame }) { mut v =>
             if s.shot_thumb {
                 let slot = ui.ExternalSlot.new(SHOT_SLOT) ?? ui.ExternalSlot { raw: SHOT_SLOT }

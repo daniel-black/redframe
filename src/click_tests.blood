@@ -164,6 +164,7 @@ priv fn editor_on(mut s: redframe.app.State, move msg: redframe.app.Msg, move c:
         .CaptionText { value } => s.cap_text = value
         .TogglePlay => s.playing = !s.playing
         .DeleteSel => s.notice = "deleted"
+        .KeysSheet { open } => s.keys_open = open
         _ => {}
     }
     c
@@ -1486,4 +1487,37 @@ test "the update banner shows the new version with Download and close buttons" {
     assert has(w, b.child("get")) && has(w, b.child("x"))
     let r = rect_of(w, b.child("get"))
     assert r.x + r.w <= redframe.home.W
+}
+
+test "? opens the shortcut sheet; a click on it keeps it, a click outside or Esc closes it; it fits" {
+    for still in [false, true] {
+        let s = redframe.app.State {}
+        if still { s.doc.rec.meta.kind = "still" }
+        let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1200.0, 760.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        w.input_with(mut s, ui.Input.Key { key: .Char { ch: 63u32 }, mods: ui.Mods { shift: true } }, draw_editor, editor_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        assert s.keys_open
+        let card = rect_of(w, ui.key("root").child("keys").child("card"))
+        assert card.y >= 0.0 && card.y + card.h <= 760.0 && card.w == redframe.editor.KEYS_W
+        // A click on the card: still open.
+        w.input_with(mut s, ui.Input.Down { x: card.x + 30.0, y: card.y + card.h - 20.0 }, draw_editor, editor_on)
+        w.input_with(mut s, ui.Input.Up { x: card.x + 30.0, y: card.y + card.h - 20.0 }, draw_editor, editor_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        assert s.keys_open
+        // Outside: closed.
+        w.input_with(mut s, ui.Input.Down { x: 20.0, y: 400.0 }, draw_editor, editor_on)
+        w.input_with(mut s, ui.Input.Up { x: 20.0, y: 400.0 }, draw_editor, editor_on)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        assert !s.keys_open
+        // Esc closes it too, and Space does not play while it is open.
+        s.keys_open = true
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        w.input_with(mut s, ui.Input.Key { key: .Space, mods: ui.Mods {} }, draw_editor, editor_on)
+        assert !s.playing
+        w.input_with(mut s, ui.Input.Key { key: .Escape, mods: ui.Mods {} }, draw_editor, editor_on)
+        assert !s.keys_open
+    }
 }

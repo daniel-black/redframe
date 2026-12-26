@@ -143,6 +143,8 @@ pub enum Msg {
     /// I and O: the video starts (or ends) at the playhead.
     TrimIn
     TrimOut
+    /// The keyboard shortcut sheet: ? opens it; ?, Esc or a click outside closes it.
+    KeysSheet { open: bool }
     /// Settings' Check Now: Sparkle looks for a new version and shows what it found.
     CheckNow
     /// The next playback speed: 1× → 0.5× → 0.25× → 1×.
@@ -509,6 +511,8 @@ pub struct State {
     pub mark_click_at: f64 = 0.0
     pub focus_mark_text: bool = false
     pub copy_menu: bool = false
+    /// The editor's keyboard shortcut sheet (the ? key).
+    pub keys_open: bool = false
     /// The preview's zoom (1: the whole canvas) and the top-left of the part it shows (fractions).
     pub pv_zoom: f64 = 1.0
     pub pv_x: f64 = 0.0
@@ -2704,7 +2708,8 @@ pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
 
 /// Development and scripting flags: `--record SECONDS` records the main display without a
 /// countdown, `--open DIR` opens a recording, `--export` exports it right away, `--tab N` shows
-/// inspector tab N, `--settings N` opens Settings on page N.
+/// inspector tab N, `--settings N` opens Settings on page N, `--keys` shows the editor's
+/// shortcut sheet.
 pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, redframe.native.Native } {
     let i: u64 = 0
     while i < args.len() {
@@ -2723,6 +2728,8 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, redframe.native
         } else if a == "--open" && i + 1 < args.len() {
             s.open_doc(args[i + 1])
             i += 1
+        } else if a == "--keys" {
+            s.keys_open = s.has_doc
         } else if a == "--export" {
             s.auto_export = true
         } else if a == "--home" {
@@ -2942,6 +2949,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             }
         }
         .CopyMenu { open } => s.copy_menu = open && s.is_still()
+        .KeysSheet { open } => {
+            s.keys_open = open && s.has_doc && s.export == .Idle
+            if s.keys_open { s.copy_menu = false }
+        }
         .PreviewZoom { factor, at_x, at_y } => zoom_preview(mut s, factor, at_x, at_y)
         .PreviewZoomTo { z } => zoom_preview(mut s, redframe.math.clamp(z, 1.0, PV_MAX_ZOOM) / s.pv_zoom, -1.0, -1.0)
         .PreviewFit => {

@@ -337,6 +337,90 @@ priv fn transport(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     }
 }
 
+pub const KEYS_W: f32 = 560.0
+
+/// One shortcut: what it does, and its keys.
+priv fn key_row(mut v: ui.View<redframe.app.Msg>, key: str, what: str, keys: str) {
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+        text(mut v, "a", what, 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+        v.spacer("s", .Fill, .Fixed(1.0))
+        redframe.widgets.keycap(mut v, "k", keys, false)
+    }
+}
+
+priv fn key_title(mut v: ui.View<redframe.app.Msg>, key: str, title: str) {
+    v.col(key, ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 2.0 } }) { mut v =>
+        text(mut v, "t", title, 11.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT3)
+    }
+}
+
+/// The keyboard shortcut sheet (the ? key): the keys for what is open, a video or a screenshot.
+priv fn keys_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    if !s.keys_open { return }
+    let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)) })
+    v.rect("keyscatch", ui.Box { w: .Fill, h: .Fill, style: dim })
+    v.on_click(.KeysSheet { open: false })
+    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let card = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 14.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+        v.col("card", ui.Box { w: .Fixed(KEYS_W), style: card, gap: 10.0, pad: ui.Insets.all(22.0) }) { mut v =>
+            // A click on the card keeps it open (it does not reach the backdrop).
+            v.on_click(.KeysSheet { open: true })
+            v.row("h", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                text(mut v, "t", "Keyboard Shortcuts", 15.0, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+                v.spacer("s", .Fill, .Fixed(1.0))
+                redframe.widgets.icon_button(mut v, "x", "xmark", 26.0, false, false, .KeysSheet { open: false })
+            }
+            v.row("cols", ui.Box { w: .Fill, gap: 28.0 }) { mut v =>
+                if s.is_still() {
+                    v.col("l", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                        key_title(mut v, "tt", "TOOLS")
+                        for t in redframe.markup.TOOLS { key_row(mut v, "t$t", redframe.markup.tool_name(t), redframe.markup.tool_key(t)) }
+                    }
+                    v.col("r", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                        key_title(mut v, "mt", "MARKUP")
+                        key_row(mut v, "del", "Delete the selected mark", "⌫")
+                        key_row(mut v, "esc", "Select nothing", "Esc")
+                        key_title(mut v, "vt", "VIEW")
+                        key_row(mut v, "zi", "Zoom in", "⌘+")
+                        key_row(mut v, "zo", "Zoom out", "⌘−")
+                        key_row(mut v, "zf", "Fit in the window", "⌘0")
+                        key_title(mut v, "et", "EDIT")
+                        key_row(mut v, "cp", "Copy the image", "⌘C")
+                        key_row(mut v, "ct", "Copy the text in it", "⇧⌘C")
+                        key_row(mut v, "un", "Undo", "⌘Z")
+                        key_row(mut v, "re", "Redo", "⇧⌘Z")
+                        key_row(mut v, "ex", "Export", "⌘E")
+                    }
+                } else {
+                    v.col("l", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                        key_title(mut v, "pt", "PLAYBACK")
+                        key_row(mut v, "pl", "Play or pause", "Space")
+                        key_row(mut v, "fr", "Back or forward one frame", "← →")
+                        key_row(mut v, "sec", "Back or forward one second", "⇧← ⇧→")
+                        key_row(mut v, "st", "Go to the start", "⌘←")
+                        key_row(mut v, "en", "Go to the end", "⌘→")
+                        key_title(mut v, "tr", "TRIM")
+                        key_row(mut v, "in", "Start the video here", "I")
+                        key_row(mut v, "out", "End the video here", "O")
+                    }
+                    v.col("r", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                        key_title(mut v, "tt", "TIMELINE")
+                        key_row(mut v, "zi", "Zoom in", "⌘+")
+                        key_row(mut v, "zo", "Zoom out", "⌘−")
+                        key_row(mut v, "zf", "Fit the whole video", "⌘0")
+                        key_row(mut v, "del", "Delete the selection", "⌫")
+                        key_row(mut v, "esc", "Select nothing", "Esc")
+                        key_title(mut v, "et", "EDIT")
+                        key_row(mut v, "un", "Undo", "⌘Z")
+                        key_row(mut v, "re", "Redo", "⇧⌘Z")
+                        key_row(mut v, "ex", "Export", "⌘E")
+                    }
+                }
+            }
+        }
+    }
+}
+
 priv fn export_sheet(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if s.export == .Idle { return }
     let dim = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)) })
@@ -416,6 +500,18 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
         copy_menu(s, mut v)
         export_sheet(s, mut v)
+        keys_sheet(s, mut v)
+    }
+    // The shortcut sheet takes the keys while it is open.
+    if s.keys_open {
+        v.key(.Escape, ui.Mods {}, .KeysSheet { open: false })
+        v.key(.Char { ch: 63u32 }, ui.Mods { shift: true }, .KeysSheet { open: false })
+        v.key(.Char { ch: 63u32 }, ui.Mods {}, .KeysSheet { open: false })
+        return
+    }
+    if s.export == .Idle && !s.typing && !s.cropping {
+        v.key(.Char { ch: 63u32 }, ui.Mods { shift: true }, .KeysSheet { open: true })
+        v.key(.Char { ch: 63u32 }, ui.Mods {}, .KeysSheet { open: true })
     }
     // While a text field has focus, its keys are for typing: no editor shortcuts on plain keys.
     if s.cropping && !s.typing {

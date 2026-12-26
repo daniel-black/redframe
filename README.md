@@ -156,6 +156,7 @@ refuses the symbolic links in `Sparkle.framework`.
 | `--open DIR` | Opens the recording in `DIR`. |
 | `--export` | Exports the open recording with its saved settings. |
 | `--play` | Starts playback when the editor opens. |
+| `--keys` | Shows the keyboard shortcut sheet when the editor opens. |
 
 Set `REDFRAME_LOG=1` to print the export progress.
 

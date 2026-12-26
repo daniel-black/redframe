@@ -201,7 +201,7 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g2 = card(mut v, "capture", "CAPTURE")
         switch_row(mut v, "icons", "Hide desktop icons", "Recordings and screenshots of a display or area show the wallpaper without icons.", s.settings.hide_desktop, .SetHideDesktop { on: !s.settings.hide_desktop })
         rule(mut v, "d")
-        switch_row(mut v, "notes", "Hide notifications", "Notification banners do not show in recordings and screenshots. You still see them.", s.settings.hide_notifications, .SetHideNotifications { on: !s.settings.hide_notifications })
+        switch_row(mut v, "notes", "Hide notifications", "Notification banners do not show in recordings and screenshots.", s.settings.hide_notifications, .SetHideNotifications { on: !s.settings.hide_notifications })
     v.end(move g2)
     let g3 = card(mut v, "files", "EXPORTS")
         v.row("dir", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
@@ -216,13 +216,13 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
     v.end(move g3)
     let g4 = card(mut v, "updates", "UPDATES")
-        switch_row(mut v, "check", "Check for new versions", "Redframe asks GitHub a few times a day. Nothing else is sent.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
+        switch_row(mut v, "check", "Check for new versions", "Home shows a note when a new version is ready to download.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
     v.end(move g4)
 }
 
 priv fn shots_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let g1 = card(mut v, "shots", "AFTER A SCREENSHOT")
-        switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Pin, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
+        switch_row(mut v, "panel", "Show the quick-actions panel", "Copy, Edit, Share, Pin, Show in Finder or Trash, in the corner of the screen.", s.settings.show_panel, .SetShowPanel { on: !s.settings.show_panel })
         rule(mut v, "d")
         switch_row(mut v, "copy", "Copy to the clipboard", "Each new screenshot goes to the clipboard right away.", s.settings.auto_copy, .SetAutoCopy { on: !s.settings.auto_copy })
         rule(mut v, "d2")

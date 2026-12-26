@@ -808,7 +808,7 @@ priv fn search_bar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
         let kinds: Vec<str> = []
         for k in redframe.library.KIND_LABELS { kinds.push(k.clone()) }
-        redframe.widgets.segments(mut v, "kind", kinds, s.settings.library_kind, 270.0, { i => .LibraryKind { i } })
+        redframe.widgets.segments_fit(mut v, "kind", kinds, s.settings.library_kind, { i => .LibraryKind { i } })
         // One quiet button holds the view options: cards or list, the size, and the order.
         let st = v.style(ui.Style {
             radius: 7.0, border_w: 1.0

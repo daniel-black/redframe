@@ -252,7 +252,7 @@ pub fn inside_any(spans: [Span], t: f64) -> bool {
 }
 
 pub fn sort(mut spans: Vec<Span>) {
-    spans.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    spans.sort_by { a, b => redframe.math.order(a.start, b.start) }
 }
 
 // ---------------------------------------------------------------------------------------------

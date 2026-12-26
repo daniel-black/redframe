@@ -67,7 +67,7 @@ pub fn Model.update(mut m: Model, p: redframe.project.Project, r: redframe.rec.R
     m.content = redframe.project.content(p.look, r.aspect())
     // The camera depends on the zooms, their pace, the layout and the cursor path.
     let key = std.json.encode(p.edits.zooms)
-    key.push("|${p.zoom.pace.ramp_in()}|${m.content.x}|${m.content.y}|${m.content.w}|${m.content.h}")
+    key.push("|${p.zoom.pace}|${m.content.x}|${m.content.y}|${m.content.w}|${m.content.h}")
     let camera_changed = cursor_changed || !(key == m.camera_key)
     if camera_changed {
         m.camera = redframe.camera.build(p.edits.zooms, m.cursor, m.content, m.duration, p.zoom.pace)

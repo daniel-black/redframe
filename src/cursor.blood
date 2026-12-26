@@ -95,7 +95,7 @@ pub fn rests(r: redframe.rec.Recording) -> Vec<Rest> {
         }
         if !hit { out.push(Rest { start: c.t - 0.04, end: redframe.math.max(c.up, c.t + 0.04), x: c.x, y: c.y }) }
     }
-    out.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    out.sort_by { a, b => redframe.math.order(a.start, b.start) }
     // Merge overlaps (keep the later position, which is where the pointer ended up).
     let merged: Vec<Rest> = []
     for rs in out {

@@ -36,8 +36,8 @@ pub fn newer(tag: str, current: str) -> bool {
     if a.len() == 0 || b.len() == 0 { return false }
     let n = if a.len() > b.len() { a.len() } else { b.len() }
     for i in 0..n {
-        let x = a.get_cloned(i) ?? 0
-        let y = b.get_cloned(i) ?? 0
+        let x = if i < a.len() { a[i] } else { 0 }
+        let y = if i < b.len() { b[i] } else { 0 }
         if x != y { return x > y }
     }
     false

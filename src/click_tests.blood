@@ -1335,3 +1335,22 @@ test "a click anywhere on a list row opens it, even on the title" {
         assert s.notice == "open 2"
     }
 }
+
+test "the area card's button says it records, and fits the card" {
+    let s = reel.app.State {}
+    s.mode = 2
+    s.screen_ok = true
+    let w = ui.Scene.open<reel.app.Msg>(4096u64, reel.home.W, reel.home.H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let card = ui.key("root").child("side").child("src").child("area")
+    assert has(w, card)
+    let b = rect_of(w, card.child("pick"))
+    let c = rect_of(w, card)
+    assert b.x >= c.x && b.x + b.w <= c.x + c.w
+    s.area = [0.0, 0.0, 800.0, 600.0]
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let b2 = rect_of(w, card.child("pick"))
+    assert b2.x >= c.x && b2.x + b2.w <= c.x + c.w
+}

@@ -451,6 +451,9 @@ pub struct State {
     /// A newer release on GitHub (its version and page), shown as a banner on Home.
     pub update_version: str = ""
     pub update_url: str = ""
+    /// Sparkle runs (an app built by bundle.sh): it checks for updates and shows its own window,
+    /// so the app's own check and the Home banner stay off.
+    pub sparkle: bool = false
     /// Launch at login: 0 off, 1 on, 2 waiting for approval.
     pub login: u64 = 0
     /// A problem to show in the Settings window.
@@ -2660,7 +2663,7 @@ pub fn State.render_preview(mut s: State, mut spec: Vec<f64>) -> u64 needs { red
 /// Asks GitHub for the newest release, when the setting is on and this is a real app (a
 /// development build has no version). The answer comes back as an `update` event.
 priv fn check_update(s: State) needs { redframe.native.Native } {
-    if !s.settings.check_updates || redframe.native.app_version().len() == 0 { return }
+    if s.sparkle || !s.settings.check_updates || redframe.native.app_version().len() == 0 { return }
     redframe.native.Native.check_update(bytes(redframe.update.REPO))
 }
 
@@ -2686,6 +2689,7 @@ pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     s.settings = redframe.settings.load(s.library_root)
     redframe.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
     redframe.native.Native.menubar(1)
+    s.sparkle = redframe.native.Native.sparkle(if s.settings.check_updates { 1 } else { 0 }) == 1
     check_update(s)
     redframe.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
     let scr: Vec<f64> = [0.0, 0.0, 0.0, 0.0]
@@ -3198,6 +3202,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 s.update_url = ""
             }
             save_settings(mut s)
+            if s.sparkle { let _ = redframe.native.Native.sparkle(if on { 1 } else { 0 }) }
             if on { check_update(s) }
         }
         .StopRecording => {

@@ -24,6 +24,7 @@ pub extern service NativeSys {
     // Updates (native/update.m)
     fn app_version(mut buf: [u8]) -> u64 = "redframe_app_version"
     fn check_update(repo: [u8]) = "redframe_check_update"
+    fn sparkle(automatic: u64) -> u64 = "redframe_sparkle"
     fn open_url(url: [u8]) = "redframe_open_url"
     fn keys_access(request: u64) -> u64 = "redframe_keys_access"
     fn sources_refresh() = "redframe_sources_refresh"
@@ -152,6 +153,9 @@ pub service Native {
     /// release of `repo` (posts `update TAG URL`); open an https page in the browser.
     fn app_version(mut buf: [u8]) -> u64
     fn check_update(repo: [u8])
+    /// Starts Sparkle (the update window) in an app that has it, and turns its scheduled checks
+    /// on or off. 1 when Sparkle runs.
+    fn sparkle(automatic: u64) -> u64
     fn open_url(url: [u8])
     /// Input Monitoring, for recording keyboard shortcuts: 2 allowed, 0 not. `request` 1 asks.
     fn keys_access(request: u64) -> u64
@@ -274,6 +278,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn open_privacy(which: u64) { NativeSys.open_privacy(which) }
     fn app_version(mut buf: [u8]) -> u64 { NativeSys.app_version(mut buf) }
     fn check_update(repo: [u8]) { NativeSys.check_update(repo) }
+    fn sparkle(automatic: u64) -> u64 { NativeSys.sparkle(automatic) }
     fn open_url(url: [u8]) { NativeSys.open_url(url) }
     fn keys_access(request: u64) -> u64 { NativeSys.keys_access(request) }
     fn sources_refresh() { NativeSys.sources_refresh() }

@@ -45,3 +45,47 @@ void redframe_open_url(const uint8_t *p, size_t n) {
     NSURL *u = [NSURL URLWithString:redframe_str(p, n)];
     if (u && [u.scheme isEqualToString:@"https"]) [[NSWorkspace sharedWorkspace] openURL:u];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sparkle: the update window (release notes, Install Update) for an app built by bundle.sh
+// ---------------------------------------------------------------------------------------------
+
+// Sparkle's classes, declared here: the framework loads at run time from the app's Frameworks
+// folder, so development builds and tests run without it.
+@protocol RedframeSparkleController
+- (instancetype)initWithStartingUpdater:(BOOL)start updaterDelegate:(id)updaterDelegate userDriverDelegate:(id)userDriverDelegate;
+- (id)updater;
+- (void)checkForUpdates:(id)sender;
+@end
+
+@protocol RedframeSparkleUpdater
+- (void)setAutomaticallyChecksForUpdates:(BOOL)on;
+- (void)checkForUpdatesInBackground;
+@end
+
+static id g_sparkle;
+
+// Starts Sparkle the first time (when the app has it and a feed), and turns its scheduled checks
+// on or off. Returns 1 when Sparkle runs: the app's own update check then stays quiet.
+uint64_t redframe_sparkle(uint64_t automatic) {
+    static BOOL tried;
+    if (!g_sparkle) {
+        if (tried) return 0;
+        tried = YES;
+        NSBundle *app = [NSBundle mainBundle];
+        if (![app.infoDictionary[@"SUFeedURL"] isKindOfClass:[NSString class]]) return 0;
+        NSBundle *fw = [NSBundle bundleWithPath:[app.privateFrameworksPath stringByAppendingPathComponent:@"Sparkle.framework"]];
+        NSError *err = nil;
+        if (!fw || ![fw loadAndReturnError:&err]) {
+            NSLog(@"Redframe: Sparkle did not load: %@", err);
+            return 0;
+        }
+        Class c = NSClassFromString(@"SPUStandardUpdaterController");
+        if (!c) return 0;
+        g_sparkle = [[c alloc] initWithStartingUpdater:YES updaterDelegate:nil userDriverDelegate:nil];
+        if (!g_sparkle) return 0;
+        redframe_menubar_updates(g_sparkle);
+    }
+    [[g_sparkle updater] setAutomaticallyChecksForUpdates:automatic != 0];
+    return 1;
+}

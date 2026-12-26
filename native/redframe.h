@@ -14,6 +14,8 @@ NSString *redframe_str(const uint8_t *p, size_t n);
 
 // Copies `s` (UTF-8) into `buf`. Returns the full length, which can exceed `cap`.
 uint64_t redframe_copy_out(NSString *s, uint8_t *buf, size_t cap);
+// Adds "Check for Updates…" to the menus, sent to `target` (Sparkle's updater controller).
+void redframe_menubar_updates(id target);
 
 // Field indexes of one frame spec (must match src/plan.blood).
 enum {

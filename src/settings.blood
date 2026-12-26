@@ -216,7 +216,7 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
     v.end(move g3)
     let g4 = card(mut v, "updates", "UPDATES")
-        switch_row(mut v, "check", "Check for new versions", "Home shows a note when a new version is ready to download.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
+        switch_row(mut v, "check", "Check for new versions", "Redframe tells you when a new version is ready to install.", s.settings.check_updates, .SetCheckUpdates { on: !s.settings.check_updates })
     v.end(move g4)
 }
 

@@ -35,9 +35,43 @@ sum=$(shasum -a 256 "$zip" | cut -d' ' -f1)
 echo "Wrote $zip"
 echo "SHA-256 $sum"
 
-notes="Download Redframe-$version.zip, unzip it and move Redframe to Applications. See the README for the first launch.
+# What is new: notes/VERSION.md (a list of "- " lines), if there is one. It goes in the update
+# window and on the release page.
+news=""
+[ -f "notes/$version.md" ] && news=$(cat "notes/$version.md")
+
+notes="${news:+$news
+
+}Download Redframe-$version.zip, unzip it and move Redframe to Applications. See the README for the first launch. If you already have Redframe 0.1.3 or later, it updates itself.
 
 SHA-256: \`$sum\`"
+
+# The Sparkle feed: one item, this release, signed with the key in the Keychain.
+sparkle=$(./scripts/sparkle.sh)
+sig=$("$sparkle/bin/sign_update" --account redframe "$zip")
+build_number=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Contents/Info.plist")
+min_os=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
+pub_date=$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")
+html=$(printf '%s\n' "$news" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | sed -n 's/^- \(.*\)/<li>\1<\/li>/p')
+appcast="build/appcast.xml"
+cat > "$appcast" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Redframe</title>
+    <item>
+      <title>Redframe $version</title>
+      <pubDate>$pub_date</pubDate>
+      <sparkle:version>$build_number</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>$min_os</sparkle:minimumSystemVersion>
+      <description><![CDATA[<ul>$html</ul>]]></description>
+      <enclosure url="https://github.com/daniel-black/redframe/releases/download/$tag/Redframe-$version.zip" type="application/octet-stream" $sig />
+    </item>
+  </channel>
+</rss>
+XML
+echo "Wrote $appcast"
 
 if [ "$publish" = 1 ]; then
     if git rev-parse "$tag" >/dev/null 2>&1; then
@@ -46,7 +80,7 @@ if [ "$publish" = 1 ]; then
     fi
     git tag "$tag"
     git push origin "$tag"
-    gh release create "$tag" "$zip" --title "Redframe $version" --notes "$notes"
+    gh release create "$tag" "$zip" "$appcast" --title "Redframe $version" --notes "$notes"
 else
     echo
     echo "To publish it:"

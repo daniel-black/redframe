@@ -58,7 +58,8 @@ APIs.
 **App**
 
 - Redframe stays in the menu bar, so the shortcuts work when Home is closed.
-- Redframe tells you when a new version is available. Turn this off in Settings > General.
+- Redframe updates itself. When a new version is ready, click Install Update. Turn off the
+  checks in Settings > General.
 
 ## Install
 
@@ -81,8 +82,8 @@ xattr -dr com.apple.quarantine /Applications/Redframe.app
 
 When macOS asks for Screen Recording permission, allow Redframe. Then quit and reopen Redframe.
 
-To update, download the new version and replace the old app. You must do step 4 again, but
-your permissions stay.
+Redframe 0.1.3 and later update themselves (Redframe > Check for Updates…). Your permissions
+stay. To update from an older version, download the new version and replace the old app once.
 
 ### Build from source
 
@@ -146,6 +147,9 @@ blood build --dev -o build/redframe-dev && ./build/redframe-dev   # run without 
 
 A development build uses the permissions of the terminal app. It never checks for updates.
 
+If `build/Redframe.app` contains Sparkle (a signed build), delete it before `blood test`. Blood
+refuses the symbolic links in `Sparkle.framework`.
+
 | Flag | Effect |
 | --- | --- |
 | `--record SECONDS` | Records the main display with no countdown, then opens the editor. |
@@ -157,13 +161,23 @@ Set `REDFRAME_LOG=1` to print the export progress.
 
 ### Release
 
-1. Increase `version` in `package.blood`, and commit.
-2. Run `./scripts/release.sh --publish`. The script builds and signs
-   `build/Redframe-<version>.zip`, tags the commit and makes the GitHub release.
+1. Increase `version` in `package.blood`.
+2. Optional: write what is new in `notes/<version>.md`, one `- ` line for each change.
+3. Commit.
+4. Run `./scripts/release.sh --publish`. The script builds and signs
+   `build/Redframe-<version>.zip`, writes the update feed `appcast.xml`, tags the commit and
+   makes the GitHub release.
 
 Sign each release with the same certificate. If the certificate changes, users lose their
 permissions when they update. Keep a backup of the certificate (Keychain Access > File > Export
 Items).
+
+Updates use [Sparkle](https://sparkle-project.org). `scripts/sparkle.sh` downloads it.
+`release.sh` signs each update with a private key in your Keychain (account `redframe`).
+Keep a backup of this key:
+`~/.cache/redframe/sparkle-*/bin/generate_keys --account redframe -x key.txt`. Without
+the key, Redframe cannot update itself. Users must then download the next version by hand.
+Builds signed ad hoc do not include Sparkle.
 
 ### How it works
 

@@ -19,6 +19,11 @@ version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood | head -1)
 # The build number counts commits, so each build of a new commit is newer to macOS.
 build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 
+# Sparkle: the update feed (a file on the latest GitHub release) and the public half of the key
+# that signs updates. The private half is in the release maker's Keychain (account "redframe").
+FEED_URL="https://github.com/daniel-black/redframe/releases/latest/download/appcast.xml"
+SPARKLE_PUBLIC_KEY="/77P45XLqh9a370RNMbvR2g4CVYiZuXy37NtRWM43Yk="
+
 app="build/Redframe.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -73,8 +78,24 @@ for n in "Redframe Dev" "Bloodshot Dev"; do
     if security find-identity -v -p codesigning | grep -q "\"$n\""; then ident="$n"; break; fi
 done
 if [ -n "$ident" ]; then
+    # Sparkle (in-app updates) comes with signed builds only: an update must be signed with the
+    # same certificate as the app it replaces. Ad hoc builds keep the plain update check.
+    sparkle=$(./scripts/sparkle.sh)
+    mkdir -p "$app/Contents/Frameworks"
+    ditto "$sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    fw="$app/Contents/Frameworks/Sparkle.framework"
+    # The XPC services are for sandboxed apps; Redframe is not sandboxed.
+    rm -rf "$fw/Versions/B/XPCServices" "$fw/XPCServices"
+    plist="$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $FEED_URL" "$plist"
+    /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" "$plist"
+    # Redframe's own Settings switch decides about checks, so Sparkle does not ask.
+    /usr/libexec/PlistBuddy -c "Add :SUEnableAutomaticChecks bool true" "$plist"
+    codesign --force --sign "$ident" "$fw/Versions/B/Autoupdate"
+    codesign --force --sign "$ident" "$fw/Versions/B/Updater.app"
+    codesign --force --sign "$ident" "$fw"
     codesign --force --sign "$ident" "$app"
-    echo "Signed with \"$ident\""
+    echo "Signed with \"$ident\" (with Sparkle updates)"
 else
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "note: codesign failed; the app still runs from Terminal"
     echo "Signed ad hoc (Screen Recording permission resets on each rebuild; see scripts/make-dev-cert.sh)"

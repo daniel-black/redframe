@@ -9,6 +9,8 @@ pub struct FakeState {
     pub fail_record: bool = false
     pub now: f64 = 1000.0
     pub duration: f64 = 10.0
+    /// The app has Sparkle.
+    pub sparkle: bool = false
     /// What `mic_access` answers: 0 not asked, 1 denied, 2 allowed.
     pub mic_status: u64 = 1
     pub mic_level: f64 = 0.0
@@ -39,6 +41,7 @@ pub service FakeCtrl {
     fn set_camera(status: u64, cameras: str)
     fn set_speech(status: u64, starts: bool)
     fn set_keys(status: u64)
+    fn set_sparkle(on: bool)
     fn set_screens(v: Vec<f64>)
 }
 
@@ -82,6 +85,9 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
     }
     fn set_mic(status: u64, level: f64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.mic_status = status; st.mic_level = level })
+    }
+    fn set_sparkle(on: bool) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.sparkle = on })
     }
     fn set_keys(status: u64) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.keys_status = status })
@@ -166,6 +172,9 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("keys_access ${request}"); st.keys_status })
     }
     fn app_version(mut buf: [u8]) -> u64 { put("0.1.0", mut buf) }
+    fn sparkle(automatic: u64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("sparkle $automatic"); if st.sparkle { 1 } else { 0 } })
+    }
     fn check_update(repo: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("check_update ${std.text.from_utf8_lossy(repo)}") })
     }
@@ -2467,5 +2476,21 @@ test "the speed button slows the preview down and back, playing or not" {
         assert s.play_rate == 0.25 && called("player_play 0.25")
         send(mut s, .PlayRate)
         assert s.play_rate == 1.0
+    }
+}
+
+test "an app with Sparkle leaves updates to it: no own check, no banner, and the switch reaches it" {
+    provide { std.sys.MemFs, Native.Fake } {
+        mkdir("/lib")
+        FakeCtrl.set_sparkle(true)
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        redframe.app.init(mut s)
+        assert s.sparkle && called("sparkle 1") && !called("check_update daniel-black/redframe")
+        send(mut s, .UpdateTick)
+        assert !called("check_update daniel-black/redframe")
+        send(mut s, .SetCheckUpdates { on: false })
+        assert called("sparkle 0")
+        FakeCtrl.set_sparkle(false)
     }
 }

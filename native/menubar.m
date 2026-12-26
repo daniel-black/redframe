@@ -89,9 +89,40 @@ void redframe_menubar(uint64_t on) {
 
 static RedframeQuitHandler *g_quit_handler;
 
+// Sparkle's updater controller, once it runs: "Check for Updates…" in both menus goes to it.
+static id g_update_target;
+static BOOL g_app_update_done;
+static BOOL g_app_menu_done;
+
+static NSMenuItem *update_item(void) {
+    NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""];
+    it.target = g_update_target;
+    return it;
+}
+
+// In the app menu: after Settings…, or after About when there is no Settings.
+static void add_app_update_item(NSMenu *app) {
+    if (g_app_update_done || !g_update_target || !app) return;
+    g_app_update_done = YES;
+    NSInteger at = app.numberOfItems > 0 ? 1 : 0;
+    for (NSInteger i = 0; i < app.numberOfItems; i++) {
+        if ([[app itemAtIndex:i].keyEquivalent isEqualToString:@","]) { at = i + 1; break; }
+    }
+    [app insertItem:update_item() atIndex:at];
+}
+
+void redframe_menubar_updates(id target) {
+    g_update_target = target;
+    if (g_status.menu) {
+        NSMenu *m = g_status.menu;
+        NSInteger at = [m indexOfItemWithRepresentedObject:@"menu settings"];
+        [m insertItem:update_item() atIndex:at >= 0 ? at + 1 : m.numberOfItems];
+    }
+    if (g_app_menu_done && NSApp.mainMenu.numberOfItems > 0) add_app_update_item([NSApp.mainMenu itemAtIndex:0].submenu);
+}
+
 // Adds "Settings…" (⌘,) to the app menu once the UI toolkit has built it, points Quit (⌘Q) at
 // Redframe's own quit, and takes over the system's quit request.
-static BOOL g_app_menu_done;
 static void add_app_menu_settings(void) {
     if (g_app_menu_done) return;
     NSMenu *main = NSApp.mainMenu;
@@ -114,13 +145,15 @@ static void add_app_menu_settings(void) {
             it.representedObject = @"menu quit";
         }
     }
-    if (has_settings) return;
-    NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
-    it.target = g_target;
-    it.representedObject = @"menu settings";
-    NSInteger at = app.numberOfItems > 0 ? 1 : 0;
-    [app insertItem:[NSMenuItem separatorItem] atIndex:at];
-    [app insertItem:it atIndex:at + 1];
+    if (!has_settings) {
+        NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
+        it.target = g_target;
+        it.representedObject = @"menu settings";
+        NSInteger at = app.numberOfItems > 0 ? 1 : 0;
+        [app insertItem:[NSMenuItem separatorItem] atIndex:at];
+        [app insertItem:it atIndex:at + 1];
+    }
+    add_app_update_item(app);
 }
 
 // Switches the item between idle and recording (a red icon and a Stop command).

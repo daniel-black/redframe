@@ -388,7 +388,7 @@ pub fn scroll_fades<Msg>(mut v: ui.View<Msg>, top: bool, bottom: bool, color: u3
             gradient: .Some(ui.Gradient { from: redframe.theme.ca(color, 1.0), to: redframe.theme.ca(color, 0.0), vertical: true })
         })
         v.col("ftop", ui.Box { w: .Fill, h: .Fill, style: pass, pad: ui.Insets { left: inset, top: inset, right: inset, bottom: 0.0 } }) { mut v =>
-            fade_strip(mut v, st, color, .Start)
+            v.rect("f", ui.Box { w: .Fill, h: .Fixed(FADE_H), style: st })
         }
     }
     if bottom {
@@ -397,22 +397,7 @@ pub fn scroll_fades<Msg>(mut v: ui.View<Msg>, top: bool, bottom: bool, color: u3
             gradient: .Some(ui.Gradient { from: redframe.theme.ca(color, 0.0), to: redframe.theme.ca(color, 1.0), vertical: true })
         })
         v.col("fbot", ui.Box { w: .Fill, h: .Fill, style: pass, justify: .End, pad: ui.Insets { left: inset, top: 0.0, right: inset, bottom: inset } }) { mut v =>
-            fade_strip(mut v, st, color, .End)
+            v.rect("f", ui.Box { w: .Fill, h: .Fixed(FADE_H), style: st })
         }
-    }
-}
-
-/// One fade, with a tiny glyph in the surface color at its solid end. The renderer draws text
-/// last within a layer and lifts a shape over text into a new layer: the glyph makes sure the
-/// fade lands above everything in the scroll (swatches too), and on the solid end it is
-/// invisible.
-priv fn fade_strip<Msg>(mut v: ui.View<Msg>, st: ui.StyleId, color: u32, solid: ui.Justify) {
-    let pass = v.style(ui.Style { blocks_input: false })
-    v.stack("s", ui.Box { w: .Fill, h: .Fixed(FADE_H), style: pass }) { mut v =>
-        v.col("m", ui.Box { w: .Fill, h: .Fill, style: pass, justify: solid, pad: ui.Insets.xy(8.0, 1.0) }) { mut v =>
-            let ink = v.style(ui.Style { blocks_input: false, font: redframe.theme.font(6.0), color: .Some(redframe.theme.ca(color, 1.0)) })
-            v.text("t", ".", ink)
-        }
-        v.rect("f", ui.Box { w: .Fill, h: .Fill, style: st })
     }
 }

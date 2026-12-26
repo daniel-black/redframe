@@ -1533,7 +1533,7 @@ test "scroll areas fade at the edges where more content hides" {
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_settings)
     let set = ui.key("root").child("setw")
-    assert has(w, set.child("fbot").child("s").child("f")) && !has(w, set.child("ftop").child("s").child("f"))
+    assert has(w, set.child("fbot").child("f")) && !has(w, set.child("ftop").child("f"))
     // Scrolled a little: both edges.
     let r = rect_of(w, set.child("set"))
     w.input_with(mut s, ui.Input.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 60.0, dx: 0.0, precise: true }, draw_settings, set_on)

@@ -330,7 +330,7 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
         1
     }
     fn player_play(rate: f64) {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_play") })
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_play ${rate}") })
     }
     fn player_pause() {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_pause") })
@@ -2449,5 +2449,23 @@ test "I and O trim the video at the playhead, and Undo brings it back" {
         send(mut s, .Undo)
         send(mut s, .Undo)
         assert s.doc.project.edits.trim_end < 0.0 && s.doc.project.edits.trim_start == 2.0
+    }
+}
+
+test "the speed button slows the preview down and back, playing or not" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/r")
+        send(mut s, .PlayRate)
+        assert s.play_rate == 0.5
+        FakeCtrl.clear_calls()
+        send(mut s, .TogglePlay)
+        assert called("player_play 0.5")
+        send(mut s, .PlayRate)
+        assert s.play_rate == 0.25 && called("player_play 0.25")
+        send(mut s, .PlayRate)
+        assert s.play_rate == 1.0
     }
 }

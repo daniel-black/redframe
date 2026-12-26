@@ -143,6 +143,8 @@ pub enum Msg {
     /// I and O: the video starts (or ends) at the playhead.
     TrimIn
     TrimOut
+    /// The next playback speed: 1× → 0.5× → 0.25× → 1×.
+    PlayRate
     SetShotSound { on: bool }
     /// The library shows everything, recordings or screenshots (`redframe.library.KIND_*`).
     LibraryKind { i: u64 }
@@ -522,6 +524,9 @@ pub struct State {
     pub playing: bool = false
     /// The playhead in output time, and the source moment it shows.
     pub t_out: f64 = 0.0
+    /// The preview's playback speed: 1, 0.5 or 0.25 (slow, to time I and O). Exports are not
+    /// changed.
+    pub play_rate: f64 = 1.0
     pub t_src: f64 = 0.0
     pub sel: Sel = .None
     pub tab: u64 = 0
@@ -622,6 +627,16 @@ priv fn sort_speeds(mut v: Vec<redframe.timeline.SpeedSpan>) {
 priv fn sort_spans(mut v: Vec<redframe.timeline.Span>) {
     v.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
 }
+
+pub const PLAY_RATES: [f64; 3] = [1.0, 0.5, 0.25]
+pub const PLAY_RATE_LABELS: [str; 3] = ["1×", "0.5×", "0.25×"]
+
+pub fn play_rate_index(rate: f64) -> u64 {
+    for i in 0..PLAY_RATES.len() { if PLAY_RATES[i] == rate { return i } }
+    0
+}
+
+priv fn next_play_rate(rate: f64) -> f64 { PLAY_RATES[(play_rate_index(rate) + 1) % PLAY_RATES.len()] }
 
 /// Shows a short message in the editor toolbar for a few seconds.
 priv fn say(mut s: State, text: str) needs { redframe.native.Native } {
@@ -2615,7 +2630,7 @@ pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
             s.timeline_key = key
             s.volume_key = vkey
             // A new player item: playback goes on if it was playing.
-            if s.playing { redframe.native.Native.player_play(1.0) }
+            if s.playing { redframe.native.Native.player_play(s.play_rate) }
         }
         s.hot = std.num.max<u64>(s.hot, 30)
     } else if !(vkey == s.volume_key) {
@@ -2708,7 +2723,7 @@ pub fn apply_args(mut s: State, args: [str]) needs { std.sys.Fs, redframe.native
             redframe.native.Native.selftest()
         } else if a == "--play" {
             if s.has_doc {
-                redframe.native.Native.player_play(1.0)
+                redframe.native.Native.player_play(s.play_rate)
                 s.playing = true
             }
         } else if a == "--mic" {
@@ -3208,7 +3223,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
                 s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
             } else {
                 if s.t_out >= s.out_duration() - 0.05 { seek_out(mut s, 0.0) }
-                redframe.native.Native.player_play(1.0)
+                redframe.native.Native.player_play(s.play_rate)
                 s.playing = true
             }
             s.hot = std.num.max<u64>(s.hot, 4)
@@ -3217,6 +3232,10 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             if s.playing { redframe.native.Native.player_pause(); s.playing = false }
             seek_out(mut s, s.t_out + frames.to_f64() / 60.0)
             reveal_playhead(mut s)
+        }
+        .PlayRate => {
+            s.play_rate = next_play_rate(s.play_rate)
+            if s.playing { redframe.native.Native.player_play(s.play_rate) }
         }
         .TrimIn => {
             let dur = s.duration()

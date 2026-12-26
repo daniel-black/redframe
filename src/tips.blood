@@ -101,9 +101,10 @@ pub fn editor(s: redframe.app.State) -> Vec<Tip> {
         out.push(Tip { id: clip.child("h1").child("b"), text: "Drag to trim the end, or press O at the playhead", clip: area })
     }
     let tr = main.child("bottom").child("transport")
-    out.push(tip(tr.child("start"), "Go to the start"))
+    out.push(tip(tr.child("start"), "Go to the start (⌘←)"))
     out.push(tip(tr.child("play"), if s.playing { "Pause (Space)" } else { "Play (Space)" }))
-    out.push(tip(tr.child("end"), "Go to the end"))
+    out.push(tip(tr.child("end"), "Go to the end (⌘→)"))
+    out.push(tip(tr.child("rate"), "Playback speed. Slow it down to find the exact moment. Exports keep normal speed."))
     out.push(tip(tr.child("del"), "Delete the selected zoom, speed-up or cut (Delete)"))
     out.push(tip(tr.child("tzo"), "Zoom the timeline out (⌘−)"))
     out.push(tip(tr.child("tzi"), "Zoom the timeline in (⌘+). ⌘-scroll on the timeline zooms too; ⌘0 shows it all"))

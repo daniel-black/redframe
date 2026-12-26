@@ -292,6 +292,9 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
             1
         })
     }
+    fn preview_volumes(system_volume: f64, mic_volume: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_volumes ${system_volume} ${mic_volume}") })
+    }
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline") })
         1
@@ -2314,5 +2317,31 @@ test "a newer release on GitHub shows a banner; Download opens its page and clos
         assert !called("check_update daniel-black/redframe")
         event(mut s, "update v0.4.0 https://github.com/daniel-black/redframe/releases/tag/v0.4.0")
         assert s.update_version == ""
+    }
+}
+
+test "changing a volume while playing changes the sound at once and does not stop playback" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = redframe.app.State {}
+        s.open_doc("/lib/r")
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_timeline")
+        s.playing = true
+        FakeCtrl.clear_calls()
+        send(mut s, .MicVolume { v: 0.5 })
+        s.preview_dirty = true
+        s.sync_preview()
+        // Only the mix changes: no new player item, so nothing pauses.
+        assert called("preview_volumes 1.0 0.5") && !called("preview_timeline")
+        assert s.playing
+        // A cut while playing builds a new item, and playback goes on.
+        FakeCtrl.clear_calls()
+        s.doc.project.edits.trim_start = 0.5
+        s.preview_dirty = true
+        s.model.update(s.doc.project, s.doc.rec)
+        s.sync_preview()
+        assert called("preview_timeline") && called("player_play")
     }
 }

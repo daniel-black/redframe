@@ -1529,6 +1529,10 @@ typedef struct {
     AVMutableAudioMix *mix;
     AVMutableCompositionTrack *video;
     NSArray<AVMutableCompositionTrack *> *audio;
+    // For each audio track, whether it is the microphone; and the fast-forwarded stretches,
+    // which are silent. With these the mix can be made again for new volumes.
+    NSArray<NSNumber *> *mics;
+    NSArray<NSValue *> *mutes;
     // The facecam (camera.mov) on the same timeline, or nil when there is none, and the output
     // stretches where it has frames. Readers fill the holes with blank frames, so these decide.
     AVMutableCompositionTrack *camera;
@@ -1587,6 +1591,26 @@ uint64_t redframe_media_voice(const uint8_t *p, size_t n) {
 static BOOL is_mic_track(AVAssetTrack *t) {
     return t.formatDescriptions.count &&
         CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0])->mChannelsPerFrame == 1;
+}
+
+// The audio mix: each track at the system or microphone volume, silent in fast-forwarded
+// stretches (sped-up audio is noise).
+static AVMutableAudioMix *make_mix(NSArray<AVMutableCompositionTrack *> *audio, NSArray<NSNumber *> *mics, NSArray<NSValue *> *mutes, double sys_vol, double mic_vol) {
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    NSMutableArray *params = [NSMutableArray array];
+    for (NSUInteger k = 0; k < audio.count; k++) {
+        double vol = mics[k].boolValue ? mic_vol : sys_vol;
+        AVMutableAudioMixInputParameters *p = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio[k]];
+        [p setVolume:vol atTime:kCMTimeZero];
+        for (NSValue *m in mutes) {
+            CMTimeRange r = m.CMTimeRangeValue;
+            [p setVolume:0 atTime:r.start];
+            [p setVolume:vol atTime:CMTimeRangeGetEnd(r)];
+        }
+        [params addObject:p];
+    }
+    mix.inputParameters = params;
+    return mix;
 }
 
 static Built build_composition(AVAsset *asset, const double *pieces, size_t n, double sys_vol, double mic_vol) {
@@ -1660,25 +1684,12 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
         }
         at = CMTimeAdd(at, outLen);
     }
-    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
-    NSMutableArray *params = [NSMutableArray array];
-    for (NSUInteger k = 0; k < audio.count; k++) {
-        // The recorder writes system audio first, then the microphone.
-        BOOL isMic = is_mic_track(srcAudio[k]);
-        double vol = isMic ? mic_vol : sys_vol;
-        AVMutableAudioMixInputParameters *p = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio[k]];
-        [p setVolume:vol atTime:kCMTimeZero];
-        // Fast-forwarded stretches are silent (sped-up audio is noise).
-        for (NSValue *m in mutes) {
-            CMTimeRange r = m.CMTimeRangeValue;
-            [p setVolume:0 atTime:r.start];
-            [p setVolume:vol atTime:CMTimeRangeGetEnd(r)];
-        }
-        [params addObject:p];
-    }
-    mix.inputParameters = params;
+    NSMutableArray<NSNumber *> *mics = [NSMutableArray array];
+    for (NSUInteger k = 0; k < audio.count; k++) [mics addObject:@(is_mic_track(srcAudio[k]))];
     b.comp = comp;
-    b.mix = mix;
+    b.mix = make_mix(audio, mics, mutes, sys_vol, mic_vol);
+    b.mics = mics;
+    b.mutes = mutes;
     b.video = v;
     b.audio = audio;
     // A camera track with no frames in the edit only costs work: drop it.
@@ -1980,10 +1991,28 @@ static void seek_now(double t) {
 
 // Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and seeks to `at`
 // (output seconds).
+// The preview item's audio tracks, which are the microphone, and its silent stretches: what a
+// volume change needs to make a new mix.
+static NSArray<AVMutableCompositionTrack *> *g_mix_audio;
+static NSArray<NSNumber *> *g_mix_mics;
+static NSArray<NSValue *> *g_mix_mutes;
+
+// New volumes for the preview, while it keeps playing: only its audio mix changes.
+void redframe_preview_volumes(double sys_vol, double mic_vol) {
+    @autoreleasepool {
+    AVPlayerItem *item = g_player.currentItem;
+    if (!item || !g_mix_audio) return;
+    item.audioMix = make_mix(g_mix_audio, g_mix_mics, g_mix_mutes, sys_vol, mic_vol);
+    }
+}
+
 uint64_t redframe_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
     @autoreleasepool {
     if (!g_asset) return 0;
     Built b = build_composition(g_asset, pieces, n, sys_vol, mic_vol);
+    g_mix_audio = b.audio;
+    g_mix_mics = b.mics;
+    g_mix_mutes = b.mutes;
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:b.comp];
     item.audioMix = b.mix;
     item.audioTimePitchAlgorithm = AVAudioTimePitchAlgorithmSpectral;

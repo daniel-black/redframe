@@ -537,6 +537,8 @@ pub struct State {
     pub tab_scrolled: u64 = 0
     pub style_key: str = ""
     pub timeline_key: str = ""
+    /// The system and microphone volumes the preview plays at.
+    pub volume_key: str = ""
     /// The marks last sent to the preview (JSON).
     pub marks_key: str = ""
     pub dirty: bool = false
@@ -2556,15 +2558,22 @@ pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
     if s.is_still() { return }
     let pieces = redframe.timeline.flat(s.model.pieces)
     let key = std.json.encode(pieces)
-    key.push("|${s.doc.project.system_volume}|${s.doc.project.mic_volume}")
     let voice = redframe.audio.voice_in_use(mut s)
     key.push("|$voice")
+    let vkey = "${s.doc.project.system_volume}|${s.doc.project.mic_volume}"
     if !(key == s.timeline_key) {
         let _ = redframe.native.Native.media_voice(bytes(voice))
         if redframe.native.Native.preview_timeline(pieces, s.doc.project.system_volume, s.doc.project.mic_volume, s.t_out) == 1 {
             s.timeline_key = key
+            s.volume_key = vkey
+            // A new player item: playback goes on if it was playing.
+            if s.playing { redframe.native.Native.player_play(1.0) }
         }
         s.hot = std.num.max<u64>(s.hot, 30)
+    } else if !(vkey == s.volume_key) {
+        // A volume change: the sound changes at once, and playback goes on.
+        redframe.native.Native.preview_volumes(s.doc.project.system_volume, s.doc.project.mic_volume)
+        s.volume_key = vkey
     }
 }
 

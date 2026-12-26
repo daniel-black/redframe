@@ -67,6 +67,7 @@ pub extern service NativeSys {
     // Media, preview and export (native/render.m)
     fn media_open(path: [u8], mut info: [f64]) -> u64 = "redframe_media_open"
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 = "redframe_preview_timeline"
+    fn preview_volumes(system_volume: f64, mic_volume: f64) = "redframe_preview_volumes"
     fn preview_style(json: [u8]) -> u64 = "redframe_preview_style"
     fn preview_marks(json: [u8]) -> u64 = "redframe_preview_marks"
     fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) = "redframe_preview_view"
@@ -188,6 +189,8 @@ pub service Native {
     fn thumb(path: [u8], w: u64, h: u64) -> u64
     fn media_open(path: [u8], mut info: [f64]) -> u64
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64
+    /// New volumes for the preview while it plays on (no rebuild).
+    fn preview_volumes(system_volume: f64, mic_volume: f64)
     fn preview_style(json: [u8]) -> u64
     fn preview_marks(json: [u8]) -> u64
     /// The part of the canvas the preview shows (fractions), drawn at out_w x out_h pixels.
@@ -300,6 +303,7 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn thumb(path: [u8], w: u64, h: u64) -> u64 { NativeSys.thumb(path, w, h) }
     fn media_open(path: [u8], mut info: [f64]) -> u64 { NativeSys.media_open(path, mut info) }
     fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 { NativeSys.preview_timeline(pieces, system_volume, mic_volume, at) }
+    fn preview_volumes(system_volume: f64, mic_volume: f64) { NativeSys.preview_volumes(system_volume, mic_volume) }
     fn preview_style(json: [u8]) -> u64 { NativeSys.preview_style(json) }
     fn preview_marks(json: [u8]) -> u64 { NativeSys.preview_marks(json) }
     fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) { NativeSys.preview_view(x, y, w, h, out_w, out_h) }

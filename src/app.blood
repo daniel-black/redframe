@@ -143,6 +143,8 @@ pub enum Msg {
     /// I and O: the video starts (or ends) at the playhead.
     TrimIn
     TrimOut
+    /// Settings' Check Now: Sparkle looks for a new version and shows what it found.
+    CheckNow
     /// The next playback speed: 1× → 0.5× → 0.25× → 1×.
     PlayRate
     SetShotSound { on: bool }
@@ -454,6 +456,8 @@ pub struct State {
     /// Sparkle runs (an app built by bundle.sh): it checks for updates and shows its own window,
     /// so the app's own check and the Home banner stay off.
     pub sparkle: bool = false
+    /// This app's version ("" in a development build).
+    pub version: str = ""
     /// Launch at login: 0 off, 1 on, 2 waiting for approval.
     pub login: u64 = 0
     /// A problem to show in the Settings window.
@@ -2689,6 +2693,7 @@ pub fn init(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     s.settings = redframe.settings.load(s.library_root)
     redframe.native.Native.shot_hotkeys(if s.settings.shot_shortcuts { 1 } else { 0 })
     redframe.native.Native.menubar(1)
+    s.version = redframe.native.app_version()
     s.sparkle = redframe.native.Native.sparkle(if s.settings.check_updates { 1 } else { 0 }) == 1
     check_update(s)
     redframe.native.Native.menubar_previous(if s.settings.has_last_area() { 1 } else { 0 })
@@ -3188,6 +3193,7 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .DismissError => s.error = ""
         .UpdateTick => check_update(s)
+        .CheckNow => if s.sparkle { redframe.native.Native.sparkle_check() }
         .OpenUpdate => if s.update_url.len() > 0 { redframe.native.Native.open_url(bytes(s.update_url)) }
         .DismissUpdate => {
             s.settings.skip_update = s.update_version.clone()

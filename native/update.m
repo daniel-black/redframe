@@ -65,6 +65,11 @@ void redframe_open_url(const uint8_t *p, size_t n) {
 
 static id g_sparkle;
 
+// Sparkle's "Check for Updates…": its window shows the result, "up to date" included.
+void redframe_sparkle_check(void) {
+    if (g_sparkle) [g_sparkle checkForUpdates:nil];
+}
+
 // Starts Sparkle the first time (when the app has it and a feed), and turns its scheduled checks
 // on or off. Returns 1 when Sparkle runs: the app's own update check then stays quiet.
 uint64_t redframe_sparkle(uint64_t automatic) {

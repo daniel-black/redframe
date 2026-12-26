@@ -172,6 +172,9 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("keys_access ${request}"); st.keys_status })
     }
     fn app_version(mut buf: [u8]) -> u64 { put("0.1.0", mut buf) }
+    fn sparkle_check() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("sparkle_check") })
+    }
     fn sparkle(automatic: u64) -> u64 {
         std.sync.Shared.with_mutex<FakeState, u64>(state, |mut st: FakeState| -> u64 { st.calls.push("sparkle $automatic"); if st.sparkle { 1 } else { 0 } })
     }
@@ -2491,6 +2494,9 @@ test "an app with Sparkle leaves updates to it: no own check, no banner, and the
         assert !called("check_update daniel-black/redframe")
         send(mut s, .SetCheckUpdates { on: false })
         assert called("sparkle 0")
+        assert s.version == "0.1.0"
+        send(mut s, .CheckNow)
+        assert called("sparkle_check")
         FakeCtrl.set_sparkle(false)
     }
 }

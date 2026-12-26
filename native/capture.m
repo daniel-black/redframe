@@ -1420,6 +1420,20 @@ static void own_windows_back(void) {
     });
 }
 
+// The edge of a chosen area: a red dashed line, on a faint dark line so it shows on any color.
+static void area_edge(NSRect r) {
+    NSBezierPath *under = [NSBezierPath bezierPathWithRect:r];
+    under.lineWidth = 2;
+    [[NSColor colorWithWhite:0 alpha:0.35] setStroke];
+    [under stroke];
+    NSBezierPath *dash = [NSBezierPath bezierPathWithRect:r];
+    dash.lineWidth = 2;
+    CGFloat pattern[2] = {6, 4};
+    [dash setLineDash:pattern count:2 phase:0];
+    [[NSColor colorWithRed:1 green:0.27 blue:0.33 alpha:1] setStroke];
+    [dash stroke];
+}
+
 @interface ReelAreaView : NSView
 @property(nonatomic) NSPoint start, now;
 @property(nonatomic) BOOL dragging;
@@ -1461,10 +1475,7 @@ static void own_windows_back(void) {
         return;
     }
     NSRect r = sel;
-    NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(r, -1, -1)];
-    border.lineWidth = 2;
-    [[NSColor colorWithRed:1 green:0.27 blue:0.33 alpha:1] setStroke];
-    [border stroke];
+    area_edge(NSInsetRect(r, -1, -1));
     NSString *size = [NSString stringWithFormat:@"%.0f × %.0f", r.size.width, r.size.height];
     NSDictionary *a = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName: [NSColor whiteColor]};
@@ -1734,11 +1745,8 @@ void reel_pick_window_cancel(void) {
     [[NSColor colorWithWhite:0 alpha:0.4] setFill];
     [dim fill];
     if (here) {
-        // A thin line just outside the area marks its edge.
-        NSBezierPath *edge = [NSBezierPath bezierPathWithRect:NSInsetRect(self.hole, -1, -1)];
-        edge.lineWidth = 1;
-        [[NSColor colorWithWhite:1 alpha:0.55] setStroke];
-        [edge stroke];
+        // The same dashed line as the area picker marks the edge, just outside the area.
+        area_edge(NSInsetRect(self.hole, -1, -1));
     }
 }
 @end

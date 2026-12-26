@@ -9,7 +9,6 @@
 #import "reel.h"
 #import <Cocoa/Cocoa.h>
 #import <ImageIO/ImageIO.h>
-#import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -109,69 +108,11 @@ static void play_shutter(void) {
     [snd play];
 }
 
-// A view that paints the flash: a red wash that is clear in the middle and deepest at the
-// edges, with a bright red rim.
-@interface ReelFlashView : NSView
-@end
-
-@implementation ReelFlashView
-- (BOOL)isFlipped { return YES; }
-- (void)drawRect:(NSRect)dirty {
-    NSRect b = self.bounds;
-    CGContextRef c = NSGraphicsContext.currentContext.CGContext;
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    // Bloodshot red (#FF3B30).
-    CGFloat r = 1.0, g = 0.23, bl = 0.19;
-    CGFloat comps[8] = {r, g, bl, 0.0, r, g, bl, 0.34};
-    CGFloat locs[2] = {0.35, 1.0};
-    CGGradientRef grad = CGGradientCreateWithColorComponents(cs, comps, locs, 2);
-    CGPoint mid = CGPointMake(NSMidX(b), NSMidY(b));
-    double rad = hypot(b.size.width, b.size.height) / 2;
-    // Stretched to the shape of the area, so a wide area glows on all four sides alike.
-    CGContextSaveGState(c);
-    CGContextTranslateCTM(c, mid.x, mid.y);
-    CGContextScaleCTM(c, b.size.width / (2 * rad) * 1.42, b.size.height / (2 * rad) * 1.42);
-    CGContextDrawRadialGradient(c, grad, CGPointZero, 0, CGPointZero, rad, kCGGradientDrawsAfterEndLocation);
-    CGContextRestoreGState(c);
-    CGGradientRelease(grad);
-    CGColorSpaceRelease(cs);
-    CGContextSetRGBStrokeColor(c, r, g, bl, 0.9);
-    CGContextSetLineWidth(c, 4);
-    CGContextStrokeRect(c, NSInsetRect(b, 2, 2));
-}
-@end
-
-// A quick red flash over `region` (global top-left points): on at once, faded out in 0.3 s. It
-// lets clicks through, and screen captures leave it out.
-static void flash_region(CGRect region) {
-    if (region.size.width < 4 || region.size.height < 4) return;
-    CGFloat top = NSScreen.screens.firstObject.frame.size.height;
-    NSRect frame = NSMakeRect(region.origin.x, top - region.origin.y - region.size.height, region.size.width, region.size.height);
-    NSPanel *w = [[NSPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
-    w.opaque = NO;
-    w.backgroundColor = NSColor.clearColor;
-    w.hasShadow = NO;
-    w.ignoresMouseEvents = YES;
-    w.level = NSScreenSaverWindowLevel;
-    w.sharingType = NSWindowSharingNone;
-    w.releasedWhenClosed = NO;
-    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
-    w.contentView = [[ReelFlashView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
-    [w orderFrontRegardless];
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-        ctx.duration = 0.3;
-        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        w.animator.alphaValue = 0;
-    } completionHandler:^{
-        [w orderOut:nil];
-    }];
-}
-
 // Takes a screenshot. `config` is JSON:
 //   {"dir": "...", "mode": "display"|"window"|"front"|"area", "display": ID (0 = under the
 //    mouse), "window": ID, "rect": [x, y, w, h] (area, global top-left points),
 //    "cursor": bool, "hide_desktop": bool, "source_name": "..." (empty = name it after the source),
-//    "sound": bool (the camera sound), "flash": bool (a red flash over what was captured)}
+//    "sound": bool (the camera sound)}
 // Posts `still-done DIR` or `still-error MESSAGE`. Returns 0 if a shot is already running.
 uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     @autoreleasepool {
@@ -203,7 +144,7 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     NSString *created = [df stringFromDate:[NSDate date]];
     BOOL cursor = [cfg[@"cursor"] boolValue];
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
-    BOOL sound = [cfg[@"sound"] boolValue], flash = [cfg[@"flash"] boolValue];
+    BOOL sound = [cfg[@"sound"] boolValue];
     CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
     CGWindowID wantWindow = [mode isEqualToString:@"front"] ? front_window() : (CGWindowID)[cfg[@"window"] unsignedIntValue];
     NSArray *rect = cfg[@"rect"];
@@ -299,7 +240,6 @@ uint64_t reel_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                         if (!g_shooting || g_shot_token != token) { CGImageRelease(image); return; }
                         // The shot is taken: say so at once, before the file is written.
                         if (sound) play_shutter();
-                        if (flash) flash_region(region);
                         [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
                         BOOL ok = write_png(image, [dir stringByAppendingPathComponent:@"still.png"], scale);
                         if (ok) write_thumb(image, [dir stringByAppendingPathComponent:@"thumb.jpg"]);

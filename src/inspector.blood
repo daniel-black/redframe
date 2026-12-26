@@ -397,7 +397,7 @@ priv fn canvas_section(l: redframe.project.Look, mut v: ui.View<redframe.app.Msg
         let labels: Vec<str> = []
         for a in redframe.project.ASPECT_LABELS { labels.push(a.clone()) }
         redframe.widgets.segments(mut v, "seg", labels, l.aspect.index(), INNER_W, { i => .Aspect { i } })
-        if l.is_card() { text(mut v, "card", "Card exports are 1200 × 630 pixels. GitHub, Slack, X and LinkedIn show images this size as link previews.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+        if l.is_card() { text(mut v, "card", "1200 × 630, the size of a link preview.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
     v.end(move g7)
 }
 
@@ -735,7 +735,7 @@ priv fn export_tab(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         let rm = s.doc.rec.meta
         if s.doc.project.look.is_card() {
             let gc0 = redframe.widgets.section_open(mut v, "res", "RESOLUTION")
-                text(mut v, "h", "Card exports are always 1200 × 630 pixels. To pick another size, change the canvas in Look.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                text(mut v, "h", "Card is always 1200 × 630.", 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             v.end(move gc0)
         } else {
             let (_, own) = redframe.project.canvas_size(s.doc.project.look, rm.width, rm.height, 0)

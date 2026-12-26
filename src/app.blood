@@ -140,6 +140,9 @@ pub enum Msg {
     SetHideDesktop { on: bool }
     SetHideNotifications { on: bool }
     SetTrimTail { on: bool }
+    /// I and O: the video starts (or ends) at the playhead.
+    TrimIn
+    TrimOut
     SetShotSound { on: bool }
     /// The library shows everything, recordings or screenshots (`redframe.library.KIND_*`).
     LibraryKind { i: u64 }
@@ -3213,6 +3216,25 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Step { frames } => {
             if s.playing { redframe.native.Native.player_pause(); s.playing = false }
             seek_out(mut s, s.t_out + frames.to_f64() / 60.0)
+            reveal_playhead(mut s)
+        }
+        .TrimIn => {
+            let dur = s.duration()
+            let hi = s.doc.project.trim_end(dur) - MIN_REGION * 2.0
+            if hi <= 0.0 { return }
+            begin_edit(mut s, 0)
+            s.doc.project.edits.trim_start = redframe.math.clamp(s.t_src, 0.0, hi)
+            changed(mut s)
+            seek_src(mut s, s.doc.project.edits.trim_start)
+            reveal_playhead(mut s)
+        }
+        .TrimOut => {
+            let dur = s.duration()
+            let v = redframe.math.clamp(s.t_src, s.doc.project.edits.trim_start + MIN_REGION * 2.0, dur)
+            begin_edit(mut s, 0)
+            s.doc.project.edits.trim_end = if v >= dur - 1e-3 { -1.0 } else { v }
+            changed(mut s)
+            seek_src(mut s, v - 0.001)
             reveal_playhead(mut s)
         }
         .JumpStart => {

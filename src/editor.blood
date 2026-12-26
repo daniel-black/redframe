@@ -450,6 +450,9 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         v.key(.Delete, ui.Mods {}, .DeleteSel)
         v.key(.Backspace, ui.Mods {}, .DeleteSel)
         v.key(.Escape, ui.Mods {}, .Select { sel: .None })
+        // Trim at the playhead, as in other video editors.
+        v.key(.Char { ch: 105u32 }, ui.Mods {}, .TrimIn)
+        v.key(.Char { ch: 111u32 }, ui.Mods {}, .TrimOut)
         v.key(.Char { ch: 61u32 }, ui.Mods { cmd: true }, .TimelineZoom { factor: 2.0, at: -1.0 })
         v.key(.Char { ch: 43u32 }, ui.Mods { cmd: true, shift: true }, .TimelineZoom { factor: 2.0, at: -1.0 })
         v.key(.Char { ch: 45u32 }, ui.Mods { cmd: true }, .TimelineZoom { factor: 0.5, at: -1.0 })

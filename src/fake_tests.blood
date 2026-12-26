@@ -2429,3 +2429,25 @@ test "a recording stopped with the Stop button opens with the move to Stop cut; 
         assert s.doc.project.edits.trim_end < 0.0
     }
 }
+
+test "I and O trim the video at the playhead, and Undo brings it back" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        s.open_doc("/lib/r")
+        s.t_src = 2.0
+        send(mut s, .TrimIn)
+        assert s.doc.project.edits.trim_start == 2.0 && s.t_src == 2.0
+        s.t_src = 8.0
+        send(mut s, .TrimOut)
+        assert s.doc.project.edits.trim_end == 8.0
+        // O before the start keeps a short clip; I past the end does too.
+        s.t_src = 1.0
+        send(mut s, .TrimOut)
+        assert s.doc.project.edits.trim_end > 2.0
+        send(mut s, .Undo)
+        send(mut s, .Undo)
+        assert s.doc.project.edits.trim_end < 0.0 && s.doc.project.edits.trim_start == 2.0
+    }
+}

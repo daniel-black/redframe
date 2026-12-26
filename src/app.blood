@@ -513,8 +513,6 @@ pub struct State {
     pub copy_menu: bool = false
     /// The editor's keyboard shortcut sheet (the ? key).
     pub keys_open: bool = false
-    /// The scroll fades that show (two bits for each `FADE_*` area: more above, more below).
-    pub fades: u64 = 0
     /// The preview's zoom (1: the whole canvas) and the top-left of the part it shows (fractions).
     pub pv_zoom: f64 = 1.0
     pub pv_x: f64 = 0.0
@@ -840,7 +838,7 @@ priv fn file_exists(p: str) -> bool needs { std.sys.Fs } {
 
 /// The editor's text fields; while one has focus, plain keys go to it.
 pub fn editor_field_ids() -> [ui.Id; 4] {
-    let body = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body")
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
     [body.child("name").child("f"), body.child("bg").child("cp").child("hexrow").child("hex"), body.child("mk").child("txt"), body.child("tr").child("qsel").child("r").child("f")]
 }
 
@@ -1655,53 +1653,12 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
 
 priv fn d_damaged(s: State) -> bool { s.doc.damaged }
 
-// ---------------------------------------------------------------------------------------------
-// Scroll fades: soft edges where a scroll area has more content
-// ---------------------------------------------------------------------------------------------
-
-/// The scroll areas with fades: the inspector, the library, the window list and Settings.
-pub const FADE_BODY: u64 = 0
-pub const FADE_GRID: u64 = 1
-pub const FADE_WINS: u64 = 2
-pub const FADE_SET: u64 = 3
-
-/// Each area's scroll and the padding below its end marker.
-pub fn fade_scroll(area: u64) -> (ui.Id, f32) {
-    match area {
-        0 => (ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body"), 0.0)
-        1 => (ui.key("root").child("lib").child("gridw").child("grid"), 0.0)
-        2 => (ui.key("root").child("side").child("src").child("winsw").child("wins"), 2.0)
-        _ => (ui.key("root").child("setw").child("set"), 12.0)
-    }
-}
-
-pub fn State.fade_top(s: State, area: u64) -> bool { (s.fades >> (area * 2)) & 1u64 == 1u64 }
-pub fn State.fade_bottom(s: State, area: u64) -> bool { (s.fades >> (area * 2)) & 2u64 == 2u64 }
-
-/// Measures the areas of one window: more content above (scrolled down) and below (the end
-/// marker past the bottom). Returns true when a fade changed, so the window draws again.
-pub fn update_fades<Msg>(mut s: State, w: ui.Scene<Msg>, areas: [u64]) -> bool {
-    let fades = s.fades
-    for area in areas {
-        let (id, pad) = fade_scroll(area)
-        let bits: u64 = if redframe.tips.rect(w, id) is .Some((_, y, _, h)) {
-            let top = w.scroll_of(id) > 0.5
-            let bottom = if redframe.tips.rect(w, id.child("end")) is .Some((_, ey, _, _)) { ey + pad > y + h + 0.5 } else { false }
-            (if top { 1u64 } else { 0u64 }) | (if bottom { 2u64 } else { 0u64 })
-        } else { 0u64 }
-        fades = (fades & (std.u64.MAX ^ (3u64 << (area * 2)))) | (bits << (area * 2))
-    }
-    if fades == s.fades { return false }
-    s.fades = fades
-    true
-}
-
 /// A new inspector tab starts at the top. The tabs share one scroll view, and an offset left
 /// over from a longer tab could not be scrolled back. True when the scroll moved.
 pub fn tab_scroll<Msg>(mut s: State, mut w: ui.Scene<Msg>) -> bool {
     if s.tab == s.tab_scrolled { return false }
     s.tab_scrolled = s.tab
-    let body = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body")
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
     w.eph.scroll_by(body, -1.0e9f32, 0.0f32, 0u64)
 }
 

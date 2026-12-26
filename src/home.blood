@@ -155,7 +155,7 @@ pub fn spare_thumbs(s: redframe.app.State) -> Vec<bool> {
 /// or within one view height above or below it.
 pub fn visible_thumbs<Msg>(w: ui.Scene<Msg>, s: redframe.app.State) -> Vec<bool> {
     let out: Vec<bool> = []
-    let .Some((_, gy, _, gh)) = redframe.tips.rect(w, ui.key("root").child("lib").child("gridw").child("grid")) else { return out }
+    let .Some((_, gy, _, gh)) = redframe.tips.rect(w, ui.key("root").child("lib").child("grid")) else { return out }
     let top = gy - gh
     let bottom = gy + gh * 2.0
     for i in 0..s.library.len() {
@@ -264,19 +264,15 @@ priv fn sources(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         }
     } else if s.mode == 1 {
         let list = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)), radius: 8.0 })
-        v.stack("winsw", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.scroll("wins", ui.Box { w: .Fill, h: .Fill, style: list, gap: 2.0, pad: ui.Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 2.0 } }) { mut v =>
-                if s.sources.windows.len() == 0 {
-                    text(mut v, "none", "No windows found. Open a window and it shows up here.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
-                }
-                for i in 0..s.sources.windows.len() {
-                    let w = s.sources.windows[i]
-                    let title = if w.title.len() > 0 { w.title.clone() } else { w.app.clone() }
-                    source_row(mut v, "w${w.id}", "macwindow", redframe.sources.icon_slot(s, redframe.sources.window_key(w)), title, w.app, i == s.window, .PickWindow { i })
-                }
-                v.spacer("end", .Fill, .Fixed(0.0))
+        v.scroll("wins", ui.Box { w: .Fill, h: .Fill, style: list, gap: 2.0, pad: ui.Insets.all(4.0) }) { mut v =>
+            if s.sources.windows.len() == 0 {
+                text(mut v, "none", "No windows found. Open a window and it shows up here.", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
             }
-            redframe.widgets.scroll_fades(mut v, s.fade_top(redframe.app.FADE_WINS), s.fade_bottom(redframe.app.FADE_WINS), redframe.theme.PANEL, 8.0, 8.0, 0.0)
+            for i in 0..s.sources.windows.len() {
+                let w = s.sources.windows[i]
+                let title = if w.title.len() > 0 { w.title.clone() } else { w.app.clone() }
+                source_row(mut v, "w${w.id}", "macwindow", redframe.sources.icon_slot(s, redframe.sources.window_key(w)), title, w.app, i == s.window, .PickWindow { i })
+            }
         }
         if redframe.sources.box_h(s) > 0.0 {
             v.spacer("sp", .Fill, .Fixed(redframe.sources.PREVIEW_GAP - 2.0))
@@ -545,7 +541,7 @@ priv fn group_of(s: redframe.app.State, i: u64) -> u64 {
 /// A library card's node.
 pub fn card_id(s: redframe.app.State, i: u64) -> ui.Id {
     let section = section_key(s)
-    ui.key("root").child("lib").child("gridw").child("grid").child(section).child(group_key(s, i)).child(if s.settings.library_list { "l" } else { "g" }).child("it$i")
+    ui.key("root").child("lib").child("grid").child(section).child(group_key(s, i)).child(if s.settings.library_list { "l" } else { "g" }).child("it$i")
 }
 
 /// Where item `i`'s buttons are: on a card's thumbnail, at the end of a list row.
@@ -862,12 +858,8 @@ priv fn library(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             }
             return
         }
-        v.stack("gridw", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 28.0 }) { mut v =>
-                library_section(s, mut v)
-                v.spacer("end", .Fill, .Fixed(0.0))
-            }
-            redframe.widgets.scroll_fades(mut v, s.fade_top(redframe.app.FADE_GRID), s.fade_bottom(redframe.app.FADE_GRID), redframe.theme.BG, 0.0, 0.0, 0.0)
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, gap: 28.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
+            library_section(s, mut v)
         }
     }
 }

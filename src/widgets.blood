@@ -373,31 +373,3 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, ratio: f64, width: f32) {
         v.rect("f", ui.Box { w: .Fixed(width * r + 0.01), h: .Fill, style: fill })
     }
 }
-
-/// How tall the fade at a scroll area's edge is, in points.
-pub const FADE_H: f32 = 28.0
-
-/// Soft fades over a scroll area (draw them after the scroll, in the same stack): at the top
-/// when content hides above, at the bottom when it hides below. `color` is the surface under
-/// the scroll; the radii round the fades into its corners, and `inset` keeps them off a border.
-pub fn scroll_fades<Msg>(mut v: ui.View<Msg>, top: bool, bottom: bool, color: u32, top_r: f32, bottom_r: f32, inset: f32) {
-    let pass = v.style(ui.Style { blocks_input: false })
-    if top {
-        let st = v.style(ui.Style {
-            blocks_input: false, radii: .Some(ui.CornerRadii.new(top_r, top_r, 0.0, 0.0))
-            gradient: .Some(ui.Gradient { from: redframe.theme.ca(color, 1.0), to: redframe.theme.ca(color, 0.0), vertical: true })
-        })
-        v.col("ftop", ui.Box { w: .Fill, h: .Fill, style: pass, pad: ui.Insets { left: inset, top: inset, right: inset, bottom: 0.0 } }) { mut v =>
-            v.rect("f", ui.Box { w: .Fill, h: .Fixed(FADE_H), style: st })
-        }
-    }
-    if bottom {
-        let st = v.style(ui.Style {
-            blocks_input: false, radii: .Some(ui.CornerRadii.new(0.0, 0.0, bottom_r, bottom_r))
-            gradient: .Some(ui.Gradient { from: redframe.theme.ca(color, 0.0), to: redframe.theme.ca(color, 1.0), vertical: true })
-        })
-        v.col("fbot", ui.Box { w: .Fill, h: .Fill, style: pass, justify: .End, pad: ui.Insets { left: inset, top: 0.0, right: inset, bottom: inset } }) { mut v =>
-            v.rect("f", ui.Box { w: .Fill, h: .Fixed(FADE_H), style: st })
-        }
-    }
-}

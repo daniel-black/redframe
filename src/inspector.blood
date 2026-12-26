@@ -822,22 +822,17 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             tab_button(mut v, "t4", "square.and.arrow.up", "Export", s.tab == redframe.app.TAB_EXPORT, redframe.app.TAB_EXPORT)
         }
         redframe.widgets.divider(mut v, "div")
-        v.stack("bodyw", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            // The end marker's gap is the space below the content.
-            v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets { left: 16.0, top: 14.0, right: 16.0, bottom: 0.0 } }) { mut v =>
-                selection(s, mut v)
-                match s.tab {
-                    0 => look(s, mut v)
-                    1 => cursor(s, mut v)
-                    2 => camera(s, mut v)
-                    3 => audio(s, mut v)
-                    5 => face(s, mut v)
-                    6 => captions(s, mut v)
-                    _ => export_tab(s, mut v)
-                }
-                v.spacer("end", .Fill, .Fixed(0.0))
+        v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets { left: 16.0, top: 14.0, right: 16.0, bottom: 18.0 } }) { mut v =>
+            selection(s, mut v)
+            match s.tab {
+                0 => look(s, mut v)
+                1 => cursor(s, mut v)
+                2 => camera(s, mut v)
+                3 => audio(s, mut v)
+                5 => face(s, mut v)
+                6 => captions(s, mut v)
+                _ => export_tab(s, mut v)
             }
-            redframe.widgets.scroll_fades(mut v, s.fade_top(redframe.app.FADE_BODY), s.fade_bottom(redframe.app.FADE_BODY), redframe.theme.PANEL, 0.0, 11.0, 1.0)
         }
     }
 }

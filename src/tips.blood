@@ -40,7 +40,7 @@ pub fn home(s: redframe.app.State) -> Vec<Tip> {
     out.push(tip(side.child("acts").child("shot"), "Shortcuts work in any app: ⌥⇧3 the screen under the pointer, ⌥⇧4 an area you drag, ⌥⇧5 the front window, ⌥⇧6 the last area again"))
     let lib = ui.key("root").child("lib")
     out.push(tip(lib.child("banner").child("x"), "Dismiss"))
-    let grid = lib.child("gridw").child("grid")
+    let grid = lib.child("grid")
     out.push(tip(lib.child("bar").child("search").child("clear"), "Clear the search (Esc)"))
     out.push(tip(lib.child("bar").child("view"), "View options: cards or list, card size (⌘+ ⌘−), and order"))
     // A card's buttons show only while the pointer is over it; `spec` skips hidden ones.
@@ -73,14 +73,14 @@ pub fn editor(s: redframe.app.State) -> Vec<Tip> {
     out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
     if s.tab == redframe.app.TAB_LOOK && s.has_doc { look_tips(s, mut out) }
     if s.tab == redframe.app.TAB_CAPTIONS {
-        let acts = main.child("mid").child("inspector").child("bodyw").child("body").child("tr").child("acts")
+        let acts = main.child("mid").child("inspector").child("body").child("tr").child("acts")
         let lang = redframe.app.caption_lang(s)
         let name = redframe.captions.lang_name(s.caption_langs, lang)
         out.push(tip(acts.child("lang"), if name.len() > 0 { "Spoken language: $name" } else { "Spoken language" }))
         out.push(tip(acts.child("redo"), "Make the captions again (your fixes are cleared)"))
     }
     if s.tab == redframe.app.TAB_EXPORT && !s.is_still() && s.doc.project.output.format != .Gif {
-        let body = main.child("mid").child("inspector").child("bodyw").child("body")
+        let body = main.child("mid").child("inspector").child("body")
         let res = body.child("res")
         let m = s.doc.rec.meta
         let (_, own) = redframe.project.canvas_size(s.doc.project.look, m.width, m.height, 0)
@@ -108,7 +108,7 @@ pub fn editor(s: redframe.app.State) -> Vec<Tip> {
     out.push(tip(tr.child("del"), "Delete the selected zoom, speed-up or cut (Delete)"))
     out.push(tip(tr.child("tzo"), "Zoom the timeline out (⌘−)"))
     out.push(tip(tr.child("tzi"), "Zoom the timeline in (⌘+). ⌘-scroll on the timeline zooms too; ⌘0 shows it all"))
-    let sel = main.child("mid").child("inspector").child("bodyw").child("body").child("sel").child("hd").child("del")
+    let sel = main.child("mid").child("inspector").child("body").child("sel").child("hd").child("del")
     let what = match s.sel {
         .Zoom { .. } => "Delete this zoom"
         .Speed { .. } => "Delete this speed-up"
@@ -146,7 +146,7 @@ pub fn spec<Msg>(w: ui.Scene<Msg>, tips: [Tip]) -> str {
 
 /// The background swatches' names (the swatches have no labels).
 priv fn look_tips(s: redframe.app.State, mut out: Vec<Tip>) {
-    let body = ui.key("root").child("main").child("mid").child("inspector").child("bodyw").child("body")
+    let body = ui.key("root").child("main").child("mid").child("inspector").child("body")
     let bg = body.child("bg")
     let what = if s.is_still() { "screenshot" } else { "video" }
     out.push(Tip { id: bg.child("sw").child("none"), text: "None: the $what alone, with no padding, corners or shadow", clip: body })

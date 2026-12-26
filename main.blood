@@ -200,12 +200,10 @@ pub fn main() -> u8 {
                 if r.take_slot(ix) is .Some(lw) {
                     focus = lw.session.scene.focused()
                     let rescrolled = redframe.app.tab_scroll(mut s, mut lw.session.scene)
-                    // Soft edges where the inspector has more to scroll to.
-                    let faded = redframe.app.update_fades(mut s, lw.session.scene, [redframe.app.FADE_BODY])
                     // Tooltips follow the layout; send them only when they change.
                     let spec = redframe.tips.spec(lw.session.scene, redframe.tips.editor(s))
                     r.restore_slot(ix, move lw)
-                    if rescrolled || faded { r.invalidate(.Editor) }
+                    if rescrolled { r.invalidate(.Editor) }
                     if spec != s.tips_editor {
                         redframe.native.Native.set_tooltips(redframe.app.bytes(s.editor_title()), redframe.app.bytes(spec))
                         s.tips_editor = spec
@@ -250,9 +248,7 @@ pub fn main() -> u8 {
                     let home_focus = lw.session.scene.focused()
                     let spec = redframe.tips.spec(lw.session.scene, redframe.tips.home(s))
                     wanted_thumbs = redframe.home.visible_thumbs(lw.session.scene, s)
-                    let faded = redframe.app.update_fades(mut s, lw.session.scene, [redframe.app.FADE_GRID, redframe.app.FADE_WINS])
                     r.restore_slot(ix, move lw)
-                    if faded { r.invalidate(.Home) }
                     // A focused card shows its buttons; leaving the rename field saves the name.
                     if s.set_home_focus(home_focus) {
                         r.invalidate(.Home)
@@ -265,13 +261,6 @@ pub fn main() -> u8 {
                 }
             } else {
                 s.tips_home = ""
-            }
-            if r.find_slot(.Settings) is .Some(ix) {
-                if r.take_slot(ix) is .Some(lw) {
-                    let faded = redframe.app.update_fades(mut s, lw.session.scene, [redframe.app.FADE_SET])
-                    r.restore_slot(ix, move lw)
-                    if faded { r.invalidate(.Settings) }
-                }
             }
             let typing = redframe.app.is_editor_field(focus)
             if typing != s.typing {

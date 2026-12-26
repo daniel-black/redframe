@@ -1920,8 +1920,15 @@ test "captions: Make Captions asks once, transcribes, and the words make cues th
         // Another recording's words are not ours.
         event(mut s, "captions-done /lib/b/captions.json")
         assert s.captions == redframe.captions.BUSY
+        s.sync_preview()
+        FakeCtrl.clear_calls()
         event(mut s, "captions-done /lib/a/captions.json")
         assert s.captions == redframe.captions.READY && s.model.cues.len() == 2
+        // The preview gets the captions right away, with no other edit.
+        s.sync_preview()
+        let shown = false
+        for c in FakeCtrl.calls() { if c.starts_with("preview_style ") && c.contains("Hello") { shown = true } }
+        assert shown
         let out: Vec<f64> = []
         s.model.spec(s.doc.project, s.doc.rec, 1.5, mut out, 0)
         assert out[redframe.plan.F_CAP_CUE] == 0.0 && out[redframe.plan.F_CAP_SHOW] == 1.0 && out[redframe.plan.F_CAP_WORD] == 1.0

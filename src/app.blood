@@ -1799,7 +1799,10 @@ priv fn captions_done(mut s: State, out: str) needs { std.sys.Fs, redframe.nativ
         s.dirty = true
     }
     s.model.update(s.doc.project, s.doc.rec)
+    // The preview shows the new captions now, not after the next edit.
     s.style_key = ""
+    s.preview_dirty = true
+    s.hot = std.num.max<u64>(s.hot, 30)
     say(mut s, if s.doc.rec.words.len() > 0 { "Captions are ready." } else { "No speech was found in this recording." })
 }
 

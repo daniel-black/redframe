@@ -1547,8 +1547,8 @@ typedef struct {
     AVMutableAudioMix *mix;
     AVMutableCompositionTrack *video;
     NSArray<AVMutableCompositionTrack *> *audio;
-    // For each audio track, whether it is the microphone; and the fast-forwarded stretches,
-    // which are silent. With these the mix can be made again for new volumes.
+    // For each audio track, its kind (TRACK_SYSTEM, TRACK_MIC or TRACK_CLICKS); and the
+    // fast-forwarded stretches, which are silent. With these the mix can be made again for new volumes.
     NSArray<NSNumber *> *mics;
     NSArray<NSValue *> *mutes;
     // The facecam (camera.mov) on the same timeline, or nil when there is none, and the output
@@ -1624,20 +1624,154 @@ uint64_t redframe_media_voice(const uint8_t *p, size_t n) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Click sounds
+// ---------------------------------------------------------------------------------------------
+//
+// Redframe makes its own click sound, so it is free to use in any video. Each sound is a short
+// noise burst over a few fast-decaying tones: a crisp "tick" for a press and a softer, lower
+// "tock" for a release, lower again for the right button. Five small pitch changes of each keep
+// fast clicking from sounding mechanical. All of them sit in one mono WAV file, each in a slot
+// of CLICK_SLOT samples, and the composition takes each click from its slot.
+
+enum { CLICK_RATE = 48000, CLICK_SLOT = 3840 /* 80 ms */, CLICK_VARIANTS = 5, CLICK_KINDS = 4 };
+static AVURLAsset *g_click_asset;
+static AVAssetTrack *g_click;
+
+typedef struct { double freq, decay, gain; } ClickTone;
+
+// Writes one sound into `out` (CLICK_SLOT samples): `up` is a release, `pitch` scales every tone.
+static void click_synth(float *out, BOOL up, double pitch, uint32_t seed) {
+    static const ClickTone down_tones[] = {{3200, 0.0035, 0.35}, {1250, 0.009, 0.30}, {190, 0.016, 0.25}};
+    static const ClickTone up_tones[] = {{2300, 0.0025, 0.25}, {900, 0.007, 0.22}, {150, 0.012, 0.15}};
+    const ClickTone *tones = up ? up_tones : down_tones;
+    double noise_gain = up ? 0.25 : 0.5, noise_decay = up ? 0.0006 : 0.0008;
+    double last = 0;
+    for (int i = 0; i < CLICK_SLOT; i++) {
+        double t = (double)i / CLICK_RATE;
+        seed = seed * 1664525u + 1013904223u;
+        double white = (double)(seed >> 8) / (double)(1u << 24) * 2.0 - 1.0;
+        // The difference of white noise leans high: a crisp edge with no rumble.
+        double v = (white - last) * 0.5 * noise_gain * exp(-t / noise_decay);
+        last = white;
+        for (int k = 0; k < 3; k++) v += sin(2 * M_PI * tones[k].freq * pitch * t) * tones[k].gain * exp(-t / tones[k].decay);
+        // A 0.5 ms fade in and a 2 ms fade out: no pop at either end.
+        double fin = fmin(1.0, i / 24.0), fout = fmin(1.0, (CLICK_SLOT - 1 - i) / 96.0);
+        out[i] = (float)(v * fin * fout * (up ? 0.85 : 1.0));
+    }
+}
+
+static os_unfair_lock g_click_lock = OS_UNFAIR_LOCK_INIT;
+static AVAssetTrack *click_track_locked(void);
+
+// The click sounds' track, made on first use in the temporary folder (and again if the system
+// cleaned it away). Nil when it cannot be written. The preview and an export both call it.
+static AVAssetTrack *click_track(void) {
+    os_unfair_lock_lock(&g_click_lock);
+    AVAssetTrack *t = click_track_locked();
+    os_unfair_lock_unlock(&g_click_lock);
+    return t;
+}
+
+static AVAssetTrack *click_track_locked(void) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"redframe-clicks-2.wav"];
+    BOOL there = [[NSFileManager defaultManager] fileExistsAtPath:path];
+    if (g_click && there) return g_click;
+    g_click = nil;
+    g_click_asset = nil;
+    if (!there) {
+        static const double pitches[CLICK_VARIANTS] = {0.97, 0.985, 1.0, 1.015, 1.03};
+        size_t n = (size_t)CLICK_KINDS * CLICK_VARIANTS * CLICK_SLOT;
+        float *pcm = calloc(n, sizeof(float));
+        if (!pcm) return nil;
+        for (int kind = 0; kind < CLICK_KINDS; kind++) {
+            for (int v = 0; v < CLICK_VARIANTS; v++) {
+                double pitch = pitches[v] * (kind >= 2 ? 0.84 : 1.0);
+                click_synth(pcm + (size_t)(kind * CLICK_VARIANTS + v) * CLICK_SLOT, kind % 2 == 1, pitch, 0x9e3779b9u * (uint32_t)(kind * CLICK_VARIANTS + v + 1));
+            }
+        }
+        // The press peaks at -9 dBFS; the editor's volume (0.5 by default) brings it lower.
+        float peak = 0;
+        for (size_t i = 0; i < n; i++) peak = fmaxf(peak, fabsf(pcm[i]));
+        float scale = peak > 0 ? 0.355f / peak : 1;
+        NSMutableData *wav = [NSMutableData dataWithLength:44 + n * 2];
+        uint8_t *h = wav.mutableBytes;
+        uint32_t data_len = (uint32_t)(n * 2), riff_len = 36 + data_len, fmt_len = 16, rate = CLICK_RATE, byte_rate = CLICK_RATE * 2;
+        uint16_t pcm_fmt = 1, channels = 1, align = 2, bits = 16;
+        memcpy(h, "RIFF", 4); memcpy(h + 4, &riff_len, 4); memcpy(h + 8, "WAVEfmt ", 8);
+        memcpy(h + 16, &fmt_len, 4); memcpy(h + 20, &pcm_fmt, 2); memcpy(h + 22, &channels, 2);
+        memcpy(h + 24, &rate, 4); memcpy(h + 28, &byte_rate, 4); memcpy(h + 32, &align, 2); memcpy(h + 34, &bits, 2);
+        memcpy(h + 36, "data", 4); memcpy(h + 40, &data_len, 4);
+        int16_t *d = (int16_t *)(h + 44);
+        for (size_t i = 0; i < n; i++) d[i] = (int16_t)lrintf(fmaxf(-1, fminf(1, pcm[i] * scale)) * 32767);
+        free(pcm);
+        // Written whole, then moved in place: a second process never reads half a file.
+        NSString *tmp = [path stringByAppendingFormat:@".%d", getpid()];
+        if (![wav writeToFile:tmp atomically:NO]) return nil;
+        if (rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) { unlink(tmp.fileSystemRepresentation); return nil; }
+    }
+    g_click_asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+    g_click = [g_click_asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    if (!g_click) g_click_asset = nil;
+    return g_click;
+}
+
+// Audio track kinds in a composition, for the mix.
+enum { TRACK_SYSTEM = 0, TRACK_MIC = 1, TRACK_CLICKS = 2 };
+
+// The most click tracks: one track cannot hold sounds that overlap, so each sound goes on the
+// first track that is free at its time. A sound with no free track (a fourth sound within 80
+// ms) is left out.
+enum { CLICK_TRACKS = 3 };
+
+// Adds the click sounds `ev` (output time, kind pairs, in time order) to `comp`, each cut short
+// at `total` (the output's length). The new tracks go on `audio` and `kinds`.
+static void add_clicks(AVMutableComposition *comp, NSMutableArray *audio, NSMutableArray<NSNumber *> *kinds, const double *ev, size_t n, CMTime total) {
+    if (n < 2) return;
+    AVAssetTrack *src = click_track();
+    if (!src) return;
+    int64_t end_all = CMTimeConvertScale(total, CLICK_RATE, kCMTimeRoundingMethod_RoundTowardZero).value;
+    AVMutableCompositionTrack *tracks[CLICK_TRACKS] = {nil};
+    int64_t ends[CLICK_TRACKS] = {0};
+    for (size_t i = 0; i + 2 <= n; i += 2) {
+        int64_t at = llround(ev[i] * CLICK_RATE);
+        int kind = (int)ev[i + 1];
+        if (at < 0 || kind < 0 || kind >= CLICK_KINDS) continue;
+        int64_t len = MIN((int64_t)CLICK_SLOT, end_all - at);
+        if (len < CLICK_RATE / 200) continue; // under 5 ms
+        int k = 0;
+        while (k < CLICK_TRACKS && tracks[k] && ends[k] > at) k++;
+        if (k == CLICK_TRACKS) continue;
+        if (!tracks[k]) {
+            tracks[k] = [comp addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+            [audio addObject:tracks[k]];
+            [kinds addObject:@(TRACK_CLICKS)];
+        }
+        if (at > ends[k]) [tracks[k] insertEmptyTimeRange:CMTimeRangeMake(CMTimeMake(ends[k], CLICK_RATE), CMTimeMake(at - ends[k], CLICK_RATE))];
+        // The variant follows the sound's place in the list, so the preview and the export match.
+        int64_t slot = (int64_t)kind * CLICK_VARIANTS + (int64_t)((i / 2 * 3) % CLICK_VARIANTS);
+        CMTimeRange from = CMTimeRangeMake(CMTimeMake(slot * CLICK_SLOT, CLICK_RATE), CMTimeMake(len, CLICK_RATE));
+        if ([tracks[k] insertTimeRange:from ofTrack:src atTime:CMTimeMake(at, CLICK_RATE) error:nil]) ends[k] = at + len;
+        else if (at > ends[k]) ends[k] = at;
+    }
+}
+
 static BOOL is_mic_track(AVAssetTrack *t) {
     return t.formatDescriptions.count &&
         CMAudioFormatDescriptionGetStreamBasicDescription((__bridge CMAudioFormatDescriptionRef)t.formatDescriptions[0])->mChannelsPerFrame == 1;
 }
 
-// The audio mix: each track at the system or microphone volume, silent in fast-forwarded
-// stretches (sped-up audio is noise).
-static AVMutableAudioMix *make_mix(NSArray<AVMutableCompositionTrack *> *audio, NSArray<NSNumber *> *mics, NSArray<NSValue *> *mutes, double sys_vol, double mic_vol) {
+// The audio mix: each track at the system, microphone or click volume. The recorded tracks are
+// silent in fast-forwarded stretches (sped-up audio is noise); click sounds are not sped up.
+static AVMutableAudioMix *make_mix(NSArray<AVMutableCompositionTrack *> *audio, NSArray<NSNumber *> *kinds, NSArray<NSValue *> *mutes, double sys_vol, double mic_vol, double click_vol) {
     AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
     NSMutableArray *params = [NSMutableArray array];
     for (NSUInteger k = 0; k < audio.count; k++) {
-        double vol = mics[k].boolValue ? mic_vol : sys_vol;
+        int kind = kinds[k].intValue;
+        double vol = kind == TRACK_CLICKS ? click_vol : kind == TRACK_MIC ? mic_vol : sys_vol;
         AVMutableAudioMixInputParameters *p = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:audio[k]];
         [p setVolume:vol atTime:kCMTimeZero];
+        if (kind == TRACK_CLICKS) { [params addObject:p]; continue; }
         for (NSValue *m in mutes) {
             CMTimeRange r = m.CMTimeRangeValue;
             [p setVolume:0 atTime:r.start];
@@ -1649,7 +1783,7 @@ static AVMutableAudioMix *make_mix(NSArray<AVMutableCompositionTrack *> *audio, 
     return mix;
 }
 
-static Built build_composition(AVAsset *asset, const double *pieces, size_t n, double sys_vol, double mic_vol) {
+static Built build_composition(AVAsset *asset, const double *pieces, size_t n, const double *clicks, size_t clicks_n, double sys_vol, double mic_vol, double click_vol) {
     Built b = {0};
     AVMutableComposition *comp = [AVMutableComposition composition];
     AVAssetTrack *srcVideo = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
@@ -1740,9 +1874,10 @@ static Built build_composition(AVAsset *asset, const double *pieces, size_t n, d
         at = CMTimeAdd(at, outLen);
     }
     NSMutableArray<NSNumber *> *mics = [NSMutableArray array];
-    for (NSUInteger k = 0; k < audio.count; k++) [mics addObject:@(is_mic_track(srcAudio[k]))];
+    for (NSUInteger k = 0; k < audio.count; k++) [mics addObject:@(is_mic_track(srcAudio[k]) ? TRACK_MIC : TRACK_SYSTEM)];
+    add_clicks(comp, audio, mics, clicks, clicks_n, at);
     b.comp = comp;
-    b.mix = make_mix(audio, mics, mutes, sys_vol, mic_vol);
+    b.mix = make_mix(audio, mics, mutes, sys_vol, mic_vol, click_vol);
     b.mics = mics;
     b.mutes = mutes;
     b.video = v;
@@ -2040,8 +2175,8 @@ static void seek_now(double t) {
     }];
 }
 
-// Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and seeks to `at`
-// (output seconds).
+// Rebuilds the preview from `pieces` (src_start, src_end, speed triples) and the click sounds
+// (output time, kind pairs), and seeks to `at` (output seconds).
 // The preview item's audio tracks, which are the microphone, and its silent stretches: what a
 // volume change needs to make a new mix.
 static NSArray<AVMutableCompositionTrack *> *g_mix_audio;
@@ -2049,18 +2184,19 @@ static NSArray<NSNumber *> *g_mix_mics;
 static NSArray<NSValue *> *g_mix_mutes;
 
 // New volumes for the preview, while it keeps playing: only its audio mix changes.
-void redframe_preview_volumes(double sys_vol, double mic_vol) {
+void redframe_preview_volumes(double sys_vol, double mic_vol, double click_vol) {
     @autoreleasepool {
     AVPlayerItem *item = g_player.currentItem;
     if (!item || !g_mix_audio) return;
-    item.audioMix = make_mix(g_mix_audio, g_mix_mics, g_mix_mutes, sys_vol, mic_vol);
+    item.audioMix = make_mix(g_mix_audio, g_mix_mics, g_mix_mutes, sys_vol, mic_vol, click_vol);
     }
 }
 
-uint64_t redframe_preview_timeline(const double *pieces, size_t n, double sys_vol, double mic_vol, double at) {
+uint64_t redframe_preview_timeline(const double *pieces, size_t n, const double *clicks, size_t clicks_n,
+    double sys_vol, double mic_vol, double click_vol, double at) {
     @autoreleasepool {
     if (!g_asset) return 0;
-    Built b = build_composition(g_asset, pieces, n, sys_vol, mic_vol);
+    Built b = build_composition(g_asset, pieces, n, clicks, clicks_n, sys_vol, mic_vol, click_vol);
     g_mix_audio = b.audio;
     g_mix_mics = b.mics;
     g_mix_mutes = b.mutes;
@@ -2601,19 +2737,20 @@ static void export_fail(NSString *path, NSString *msg) {
     redframe_post([NSString stringWithFormat:@"export-error %@", msg]);
 }
 
-// Exports the edited video. `frames` holds one spec per output frame at `fps`; `pieces` and the
-// volumes describe the edit as for the preview. `format` 0 writes MP4 (H.264 + AAC), 1 writes
+// Exports the edited video. `frames` holds one spec per output frame at `fps`; `pieces`, the
+// click sounds and the volumes describe the edit as for the preview. `format` 0 writes MP4 (H.264 + AAC), 1 writes
 // an animated GIF, 2 writes MP4 (HEVC + AAC). `bitrate` is the video bits per second (0 for a
 // generous default). Posts `export-done PATH` or `export-error MESSAGE`.
 uint64_t redframe_export_start(const uint8_t *path_p, size_t path_n, const uint8_t *style_p, size_t style_n,
     const double *frames, size_t frames_n, uint64_t fps, uint64_t format, double bitrate,
-    const double *pieces, size_t pieces_n, double sys_vol, double mic_vol) {
+    const double *pieces, size_t pieces_n, const double *clicks, size_t clicks_n, double sys_vol, double mic_vol, double click_vol) {
     if (atomic_load(&g_exporting) || !g_asset || fps == 0) return 0;
     NSString *path = redframe_str(path_p, path_n);
     RedframeStyle *st = parse_style(redframe_str(style_p, style_n));
     if (!st) return 0;
     NSData *specs = [NSData dataWithBytes:frames length:frames_n * sizeof(double)];
     NSData *pcs = [NSData dataWithBytes:pieces length:pieces_n * sizeof(double)];
+    NSData *cls = [NSData dataWithBytes:clicks length:clicks_n * sizeof(double)];
     size_t count = frames_n / SPEC_LEN;
     AVAsset *asset = g_asset;
     // Decode the camera only when some frame shows the bubble.
@@ -2626,7 +2763,7 @@ uint64_t redframe_export_start(const uint8_t *path_p, size_t path_n, const uint8
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-            Built b = build_composition(asset, pcs.bytes, pcs.length / sizeof(double), sys_vol, mic_vol);
+            Built b = build_composition(asset, pcs.bytes, pcs.length / sizeof(double), cls.bytes, cls.length / sizeof(double), sys_vol, mic_vol, click_vol);
             NSError *err = nil;
             // Video and audio use separate readers, so neither waits for the other.
             AVAssetReader *vreader = [AVAssetReader assetReaderWithAsset:b.comp error:&err];

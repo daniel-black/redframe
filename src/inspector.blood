@@ -542,6 +542,10 @@ priv fn cursor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             }
         v.end(move g10)
         toggle_row(mut v, "press", "Press effect", c.press, .Press)
+        toggle_row(mut v, "snd", "Click sounds", c.click_sound, .ClickSound)
+        if c.click_sound {
+            slider_row(mut v, "sndv", "Click volume", c.click_volume, 0.0, 1.0, redframe.theme.percent(c.click_volume), { x => .ClickVolume { v: x } })
+        }
     v.end(move g9)
     let k = s.doc.project.keys
     let g11 = redframe.widgets.section_open(mut v, "keys", "KEYBOARD")

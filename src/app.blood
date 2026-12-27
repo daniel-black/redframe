@@ -284,6 +284,8 @@ pub enum Msg {
     Ripples
     RippleColor { i: u64 }
     Press
+    ClickSound
+    ClickVolume { v: f64 }
     HideIdle
     Blur { v: f64 }
     DefaultZoom { v: f64 }
@@ -2593,8 +2595,9 @@ pub fn start_export(mut s: State) needs { std.sys.Fs, redframe.native.Native } {
     let pieces = redframe.timeline.flat(s.model.pieces)
     let format: u64 = if gif { 1 } else if p.output.codec == 1 { 2 } else { 0 }
     let bitrate = if gif { 0.0 } else { redframe.project.video_bitrate(p.output, w, h, fps) }
+    let clicks = click_sounds_for(s)
     let ok = redframe.native.Native.export_start(bytes(path), bytes(std.json.encode(style)), frames, fps, format, bitrate,
-        pieces, p.system_volume, p.mic_volume)
+        pieces, clicks, p.system_volume, p.mic_volume, p.cursor.click_volume)
     if ok == 0 {
         s.export = .Failed
         s.export_error = "The export could not start."
@@ -2666,10 +2669,13 @@ pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
     let key = std.json.encode(pieces)
     let voice = redframe.audio.voice_in_use(mut s)
     key.push("|$voice")
-    let vkey = "${s.doc.project.system_volume}|${s.doc.project.mic_volume}"
+    let clicks = click_sounds_for(s)
+    key.push("|${std.json.encode(clicks)}")
+    let vol = s.doc.project.cursor.click_volume
+    let vkey = "${s.doc.project.system_volume}|${s.doc.project.mic_volume}|$vol"
     if !(key == s.timeline_key) {
         let _ = redframe.native.Native.media_voice(bytes(voice))
-        if redframe.native.Native.preview_timeline(pieces, s.doc.project.system_volume, s.doc.project.mic_volume, s.t_out) == 1 {
+        if redframe.native.Native.preview_timeline(pieces, clicks, s.doc.project.system_volume, s.doc.project.mic_volume, vol, s.t_out) == 1 {
             s.timeline_key = key
             s.volume_key = vkey
             // A new player item: playback goes on if it was playing.
@@ -2678,9 +2684,15 @@ pub fn State.sync_preview(mut s: State) needs { redframe.native.Native } {
         s.hot = std.num.max<u64>(s.hot, 30)
     } else if !(vkey == s.volume_key) {
         // A volume change: the sound changes at once, and playback goes on.
-        redframe.native.Native.preview_volumes(s.doc.project.system_volume, s.doc.project.mic_volume)
+        redframe.native.Native.preview_volumes(s.doc.project.system_volume, s.doc.project.mic_volume, vol)
         s.volume_key = vkey
     }
+}
+
+/// The click sounds of the open edit (see `redframe.audio.click_sounds`), or none when they are off.
+priv fn click_sounds_for(s: State) -> Vec<f64> {
+    if !s.doc.project.cursor.click_sound { return [] }
+    redframe.audio.click_sounds(s.doc.rec.clicks, s.model.pieces)
 }
 
 /// Renders the preview frame for the playhead. Returns the pixel buffer, or 0.
@@ -3590,6 +3602,8 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .Ripples => { begin_edit(mut s, 0); s.doc.project.cursor.ripples = !s.doc.project.cursor.ripples; changed(mut s) }
         .RippleColor { i } => { begin_edit(mut s, 0); s.doc.project.cursor.ripple_color = i; changed(mut s) }
         .Press => { begin_edit(mut s, 0); s.doc.project.cursor.press = !s.doc.project.cursor.press; changed(mut s) }
+        .ClickSound => { begin_edit(mut s, 0); s.doc.project.cursor.click_sound = !s.doc.project.cursor.click_sound; changed(mut s) }
+        .ClickVolume { v } => { begin_edit(mut s, 27); s.doc.project.cursor.click_volume = v; changed(mut s) }
         .HideIdle => { begin_edit(mut s, 0); s.doc.project.cursor.hide_idle = !s.doc.project.cursor.hide_idle; changed(mut s) }
         .Blur { v } => { begin_edit(mut s, 15); s.doc.project.cursor.blur = v; changed(mut s) }
         .DefaultZoom { v } => { begin_edit(mut s, 16); s.doc.project.zoom.scale = v; changed(mut s) }

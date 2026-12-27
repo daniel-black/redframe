@@ -114,6 +114,10 @@ pub struct CursorLook {
     /// Index into `RIPPLE_COLORS`.
     pub ripple_color: u64 = 0
     pub press: bool = true
+    /// A soft click sound at each press and release, mixed into the preview and MP4 exports.
+    pub click_sound: bool = false
+    /// The click sound's volume, 0 to 1.
+    pub click_volume: f64 = 0.5
     pub hide_idle: bool = false
     /// Motion blur on fast cursor moves, 0 to 1.
     pub blur: f64 = 0.5

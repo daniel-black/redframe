@@ -304,11 +304,11 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
             1
         })
     }
-    fn preview_volumes(system_volume: f64, mic_volume: f64) {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_volumes ${system_volume} ${mic_volume}") })
+    fn preview_volumes(system_volume: f64, mic_volume: f64, click_volume: f64) {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_volumes ${system_volume} ${mic_volume} ${click_volume}") })
     }
-    fn preview_timeline(pieces: [f64], system_volume: f64, mic_volume: f64, at: f64) -> u64 {
-        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline") })
+    fn preview_timeline(pieces: [f64], clicks: [f64], system_volume: f64, mic_volume: f64, click_volume: f64, at: f64) -> u64 {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("preview_timeline clicks=${clicks.len() / 2}") })
         1
     }
     fn preview_view(x: f64, y: f64, w: f64, h: f64, out_w: u64, out_h: u64) {
@@ -358,7 +358,7 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("player_time") })
         0.0
     }
-    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], system_volume: f64, mic_volume: f64) -> u64 {
+    fn export_start(path: [u8], style: [u8], frames: [f64], fps: u64, format: u64, bitrate: f64, pieces: [f64], clicks: [f64], system_volume: f64, mic_volume: f64, click_volume: f64) -> u64 {
         let size = style_size(style)
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_format $format ${std.f64.round(bitrate).to_u64()}") })
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("export_start ${std.text.from_utf8_lossy(path)}") })
@@ -2348,6 +2348,34 @@ test "a newer release on GitHub shows a banner; Download opens its page and clos
         assert !called("check_update daniel-black/redframe")
         event(mut s, "update v0.4.0 https://github.com/daniel-black/redframe/releases/tag/v0.4.0")
         assert s.update_version == ""
+    }
+}
+
+test "click sounds: off by default, on rebuilds the preview with the clicks, volume only remixes" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = redframe.app.State {}
+        s.open_doc("/lib/r")
+        assert !s.doc.project.cursor.click_sound
+        s.doc.rec.clicks.push(redframe.rec.Click { t: 1.0, up: 1.1, x: 0.5, y: 0.5, button: 0u8 })
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_timeline clicks=0")
+        FakeCtrl.clear_calls()
+        send(mut s, .ClickSound)
+        assert s.doc.project.cursor.click_sound
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_timeline clicks=2")
+        FakeCtrl.clear_calls()
+        send(mut s, .ClickVolume { v: 0.25 })
+        s.preview_dirty = true
+        s.sync_preview()
+        assert called("preview_volumes 1.0 1.0 0.25") && !called("preview_timeline")
+        // Undo turns them off again.
+        send(mut s, .Undo)
+        send(mut s, .Undo)
+        assert !s.doc.project.cursor.click_sound
     }
 }
 

@@ -2,6 +2,9 @@
 /// timeline, with the export sheet over them while exporting.
 namespace redframe.editor
 
+/// The narrowest screenshot editor window whose toolbar shows "Reset All Edits" in words.
+pub const RESET_LABEL_MIN_W: f32 = 1240.0
+
 priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     v.row("bar", ui.Box { w: .Fill, h: .Fixed(redframe.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 80.0, top: 0.0, right: redframe.app.PAD, bottom: 0.0 } }) { mut v =>
         let m = s.doc.rec.meta
@@ -12,7 +15,14 @@ priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
         redframe.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
         redframe.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
-        redframe.widgets.icon_button(mut v, "reset", "arrow.counterclockwise", 28.0, false, !s.edited || s.cropping, .ResetEdits)
+        // The label needs room: a screenshot's markup tools share the toolbar, so a narrow
+        // screenshot window shows only the icon.
+        if s.marking() && s.ed_w < RESET_LABEL_MIN_W {
+            redframe.widgets.icon_button(mut v, "reset", "arrow.counterclockwise", 28.0, false, !s.edited || s.cropping, .ResetEdits)
+        } else {
+            v.spacer("s0", .Fixed(4.0), .Fixed(1.0))
+            redframe.widgets.tool_button(mut v, "reset", "arrow.counterclockwise", "Reset All Edits", !s.edited || s.cropping, .ResetEdits)
+        }
         if s.marking() {
             v.spacer("s4", .Fixed(6.0), .Fixed(1.0))
             redframe.widgets.separator(mut v, "tsep", 18.0)

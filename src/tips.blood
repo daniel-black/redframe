@@ -63,7 +63,7 @@ pub fn editor(s: redframe.app.State) -> Vec<Tip> {
     let main = ui.key("root").child("main")
     out.push(tip(main.child("bar").child("undo"), "Undo (⌘Z)"))
     out.push(tip(main.child("bar").child("redo"), "Redo (⇧⌘Z)"))
-    out.push(tip(main.child("bar").child("reset"), "Reset all edits (Undo brings them back)"))
+    out.push(tip(main.child("bar").child("reset"), if s.marking() && s.ed_w < redframe.editor.RESET_LABEL_MIN_W { "Reset all edits (Undo brings them back)" } else { "Undo brings the edits back" }))
     out.push(tip(main.child("bar").child("back"), "Back to Home"))
     if s.is_still() {
         out.push(tip(main.child("bar").child("copyg").child("copym"), "More ways to copy, such as the text in this screenshot"))

@@ -221,7 +221,10 @@ pub const PALETTE_BAND: f32 = 50.0
 priv fn palette(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     if !s.marking() { return }
     v.col("palw", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Start, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        let pill = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets.all(3.0) })
+        // Opaque and raised, like the inspector's cards: it floats over the stage, never over the
+        // picture, so it has nothing to show through (the zoom pill is see-through because it
+        // can cover the picture).
+        let pill = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.RAISED)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.c(redframe.theme.LINE)), pad: ui.Insets.all(3.0), shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.45 })
         v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: pill }) { mut v =>
             for t in redframe.markup.TOOLS {
                 redframe.widgets.icon_button(mut v, "t$t", redframe.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })

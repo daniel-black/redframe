@@ -2,57 +2,236 @@
 /// timeline, with the export sheet over them while exporting.
 namespace redframe.editor
 
-/// The narrowest screenshot editor window whose toolbar shows "Reset All Edits" in words.
-pub const RESET_LABEL_MIN_W: f32 = 1240.0
+// ---------------------------------------------------------------------------------------------
+// The toolbar's layout budget
+// ---------------------------------------------------------------------------------------------
+
+/// The space between the toolbar's items, in points.
+const BAR_GAP: f32 = 6.0
+/// The toolbar's padding: room for the window buttons on the left.
+const BAR_PAD_LEFT: f32 = 80.0
+/// The narrowest the title gets before anything else gives way.
+pub const TITLE_MIN: f32 = 120.0
+/// A notice narrower than this is left out.
+const NOTICE_MIN: f32 = 60.0
+/// What a label adds to a toolbar button: a labeled button is the label plus 40 pt (padding, icon
+/// and gap), an icon button 28 pt.
+const LABEL_EXTRA: f32 = 12.0
+
+/// The widths the toolbar's layout depends on, in points.
+@derive(Copy, Show)
+pub struct BarWidths {
+    /// The width for the items: the window less the toolbar's padding.
+    pub room: f32
+    /// The items that always show, at their icon-only widths, with the gaps between all items.
+    pub fixed: f32
+    /// The date, with its gap.
+    pub date: f32
+    /// What the labels add over icon-only buttons.
+    pub labels: f32
+    /// The title's full width.
+    pub title: f32
+    /// The notice's full width, with its gap; 0 when there is none.
+    pub notice: f32
+}
+
+/// What fits: the date, the labels, and the widths for the title and the notice.
+@derive(Copy, Show)
+pub struct BarFit {
+    pub date: bool
+    pub labels: bool
+    pub title_w: f32
+    pub notice_w: f32
+}
+
+/// Decides what the toolbar shows. Items give way in this order, so the toolbar always fits:
+/// the date, then the buttons' labels, then the title (down to `TITLE_MIN`, with "…"), then
+/// the notice. Export keeps its label.
+pub fn bar_fit(b: BarWidths) -> BarFit {
+    let title_min = std.num.min<f32>(b.title, TITLE_MIN)
+    let avail = b.room - b.fixed
+    let full = b.title + b.notice
+    let labels = avail >= full + b.labels
+    let date = avail >= full + b.labels + b.date
+    let rest = avail - (if labels { b.labels } else { 0.0 }) - (if date { b.date } else { 0.0 })
+    let title_w = std.num.min<f32>(b.title, std.num.max<f32>(title_min, rest - b.notice))
+    let notice = std.num.min<f32>(b.notice, std.num.max<f32>(0.0, rest - title_w))
+    BarFit { date, labels, title_w, notice_w: if notice >= NOTICE_MIN { notice } else { 0.0 } }
+}
+
+/// `text` shortened with "…" to fit `max_w` points in `font` (the whole text when it fits).
+pub fn fit_text<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, max_w: f32) -> str {
+    if v.measure_text(text, font) <= max_w { return text.clone() }
+    // The longest start that fits with the ellipsis, by bytes on character boundaries.
+    let lo: u64 = 0
+    let hi = text.len()
+    while lo < hi {
+        let mid = text.floor_char_boundary((lo + hi + 1) / 2)
+        if mid <= lo { break }
+        let cand = "${text[0..mid].trim_end()}…"
+        if v.measure_text(cand, font) <= max_w { lo = mid } else { hi = mid - 1 }
+    }
+    let cut = text.floor_char_boundary(lo)
+    if cut == 0 { "…" } else { "${text[0..cut].trim_end()}…" }
+}
+
+priv fn title_font() -> ui.Font { ui.Font.sized(13.5, ui.FACE_SEMIBOLD) }
+priv fn small_font() -> ui.Font { ui.Font.sized(12.0, ui.FACE_REGULAR) }
+
+/// A toolbar button: the icon and its label, or the icon alone when the labels do not fit.
+priv fn bar_button(mut v: ui.View<redframe.app.Msg>, key: str, symbol: str, label: str, labels: bool, disabled: bool, move msg: redframe.app.Msg) {
+    if labels {
+        redframe.widgets.tool_button(mut v, key, symbol, label, disabled, move msg)
+    } else {
+        redframe.widgets.icon_button(mut v, key, symbol, 28.0, false, disabled, move msg)
+    }
+}
+
+/// The toolbar's labeled buttons, left to right: the reset, then the ones on the right side.
+priv fn bar_labels(s: redframe.app.State) -> Vec<str> {
+    let out: Vec<str> = ["Reset All Edits"]
+    if s.cropping {
+        out.push("Reset")
+    } else if s.is_still() {
+        out.push("Crop")
+        out.push("Copy")
+    } else {
+        out.push("Save Frame")
+    }
+    out
+}
+
+/// The toolbar's widths for `bar_fit`.
+priv fn bar_widths(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>, title: str, date: str) -> BarWidths {
+    let label_font = redframe.theme.medium(12.0)
+    // Icon-only widths of the items that always show, and how many items the row has.
+    let w: f32 = 28.0 + 10.0 + 28.0 + 28.0 // back, spacer, undo, redo
+    let n: u64 = 5 // with the title
+    let labels: f32 = 0.0
+    let ls = bar_labels(s)
+    for i in 0..ls.len() {
+        w += 28.0
+        n += 1
+        labels += v.measure_text(ls[i], label_font) + LABEL_EXTRA
+    }
+    // The spacer before the reset's label.
+    labels += 4.0 + BAR_GAP
+    n += 2 // the flexible spacer and the one before the buttons on the right
+    w += 8.0
+    if s.cropping {
+        w += 80.0 + 80.0 // Cancel, Done
+        n += 2
+    } else {
+        w += 30.0 + 92.0 // trash, Export
+        n += 2
+        if s.is_still() { w += 22.0 } // the Copy menu's chevron (in the Copy group)
+    }
+    let notice = if s.notice.len() > 0 { v.measure_text(s.notice, small_font()) + BAR_GAP } else { 0.0 }
+    BarWidths {
+        room: s.ed_w - BAR_PAD_LEFT - redframe.app.PAD
+        fixed: w + (n - 1).to_f32() * BAR_GAP
+        date: v.measure_text(date, small_font()) + BAR_GAP
+        labels
+        title: v.measure_text(title, title_font()) + 1.0
+        notice
+    }
+}
 
 priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
-    v.row("bar", ui.Box { w: .Fill, h: .Fixed(redframe.app.TOOLBAR_H), align: .Center, gap: 6.0, pad: ui.Insets { left: 80.0, top: 0.0, right: redframe.app.PAD, bottom: 0.0 } }) { mut v =>
-        let m = s.doc.rec.meta
+    let title = s.doc_name()
+    let date = "  ${redframe.library.friendly(s.doc.rec.meta.created, s.today)}"
+    let fit = bar_fit(bar_widths(s, mut v, title, date))
+    let shown = fit_text(mut v, title, title_font(), fit.title_w)
+    let notice = if fit.notice_w > 0.0 { fit_text(mut v, s.notice, small_font(), fit.notice_w - BAR_GAP) } else { "" }
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(redframe.app.TOOLBAR_H), align: .Center, gap: BAR_GAP, pad: ui.Insets { left: BAR_PAD_LEFT, top: 0.0, right: redframe.app.PAD, bottom: 0.0 } }) { mut v =>
         // Back to Home, next to the title, like a navigation bar.
         redframe.widgets.icon_button(mut v, "back", "chevron.left", 28.0, false, s.cropping, .ShowHome)
-        redframe.widgets.text(mut v, "t", s.doc_name(), 13.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
-        redframe.widgets.text(mut v, "d", "  ${redframe.library.friendly(m.created, s.today)}", 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        redframe.widgets.text(mut v, "t", shown, 13.5, ui.FACE_SEMIBOLD, redframe.theme.TEXT)
+        if fit.date { redframe.widgets.text(mut v, "d", date, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
         redframe.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
         redframe.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
-        // The label needs room: a screenshot's markup tools share the toolbar, so a narrow
-        // screenshot window shows only the icon.
-        if s.marking() && s.ed_w < RESET_LABEL_MIN_W {
-            redframe.widgets.icon_button(mut v, "reset", "arrow.counterclockwise", 28.0, false, !s.edited || s.cropping, .ResetEdits)
-        } else {
-            v.spacer("s0", .Fixed(4.0), .Fixed(1.0))
-            redframe.widgets.tool_button(mut v, "reset", "arrow.counterclockwise", "Reset All Edits", !s.edited || s.cropping, .ResetEdits)
-        }
-        if s.marking() {
-            v.spacer("s4", .Fixed(6.0), .Fixed(1.0))
-            redframe.widgets.separator(mut v, "tsep", 18.0)
-            v.spacer("s5", .Fixed(6.0), .Fixed(1.0))
-            v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
-                for t in redframe.markup.TOOLS {
-                    redframe.widgets.icon_button(mut v, "t$t", redframe.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
-                }
-            }
-        }
+        if fit.labels { v.spacer("s0", .Fixed(4.0), .Fixed(1.0)) }
+        bar_button(mut v, "reset", "arrow.counterclockwise", "Reset All Edits", fit.labels, !s.edited || s.cropping, .ResetEdits)
         v.spacer("s2", .Fill, .Fixed(1.0))
-        if s.notice.len() > 0 { redframe.widgets.text(mut v, "n", s.notice, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
+        if notice.len() > 0 { redframe.widgets.text(mut v, "n", notice, 12.0, ui.FACE_REGULAR, redframe.theme.TEXT3) }
         v.spacer("s3", .Fixed(8.0), .Fixed(1.0))
         if s.cropping {
-            redframe.widgets.tool_button(mut v, "creset", "arrow.counterclockwise", "Reset", s.doc.project.crop.is_full(), .CropReset)
+            bar_button(mut v, "creset", "arrow.counterclockwise", "Reset", fit.labels, s.doc.project.crop.is_full(), .CropReset)
             redframe.widgets.button_sized(mut v, "ccancel", "Cancel", .Plain, .Fixed(80.0), 30.0, 13.0, .CropCancel)
             redframe.widgets.button_sized(mut v, "cdone", "Done", .Primary, .Fixed(80.0), 30.0, 13.0, .CropDone)
         } else {
             redframe.widgets.icon_button(mut v, "trash", "trash", 30.0, false, false, .TrashDoc)
             if s.is_still() {
-                redframe.widgets.tool_button(mut v, "crop", "crop", "Crop", false, .CropBegin)
+                bar_button(mut v, "crop", "crop", "Crop", fit.labels, false, .CropBegin)
                 // Copy the image; the chevron opens a menu with Copy Text.
                 v.row("copyg", ui.Box { w: .Hug, gap: 0.0, align: .Center }) { mut v =>
-                    redframe.widgets.tool_button(mut v, "copy", "doc.on.doc", "Copy", false, .CopyStill)
+                    bar_button(mut v, "copy", "doc.on.doc", "Copy", fit.labels, false, .CopyStill)
                     redframe.widgets.icon_button(mut v, "copym", "chevron.down", 22.0, s.copy_menu, false, .CopyMenu { open: !s.copy_menu })
                 }
             } else {
-                redframe.widgets.tool_button(mut v, "frame", "camera", "Save Frame", false, .SaveFrame)
+                bar_button(mut v, "frame", "camera", "Save Frame", fit.labels, false, .SaveFrame)
             }
             redframe.widgets.button_sized(mut v, "export", "Export", .Primary, .Fixed(92.0), 30.0, 13.0, .Export)
+        }
+    }
+}
+
+test "bar_fit: the date goes first, then the labels, then the title shrinks, then the notice" {
+    let b = BarWidths { room: 1000.0, fixed: 500.0, date: 120.0, labels: 150.0, title: 200.0, notice: 0.0 }
+    let f = bar_fit(b)
+    assert f.date && f.labels && f.title_w == 200.0
+    // 100 pt less: no date.
+    let f2 = bar_fit(BarWidths { room: 900.0, ..b })
+    assert !f2.date && f2.labels && f2.title_w == 200.0
+    // Less again: no labels, the title still whole.
+    let f3 = bar_fit(BarWidths { room: 720.0, ..b })
+    assert !f3.date && !f3.labels && f3.title_w == 200.0
+    // Less again: the title shrinks, but not below TITLE_MIN.
+    let f4 = bar_fit(BarWidths { room: 650.0, ..b })
+    assert f4.title_w == 150.0
+    let f5 = bar_fit(BarWidths { room: 500.0, ..b })
+    assert f5.title_w == TITLE_MIN
+    // A short title never grows.
+    assert bar_fit(BarWidths { room: 500.0, title: 80.0, ..b }).title_w == 80.0
+}
+
+test "bar_fit: a notice gives way after the title, and a sliver of one is left out" {
+    let b = BarWidths { room: 900.0, fixed: 500.0, date: 100.0, labels: 100.0, title: 200.0, notice: 150.0 }
+    let f = bar_fit(b)
+    // 400 pt for title + notice (350) + labels: no room for labels too.
+    assert !f.date && !f.labels && f.title_w == 200.0 && f.notice_w == 150.0
+    let f2 = bar_fit(BarWidths { room: 800.0, ..b })
+    assert f2.title_w == 150.0 && f2.notice_w == 150.0
+    let f3 = bar_fit(BarWidths { room: 700.0, ..b })
+    assert f3.title_w == TITLE_MIN && f3.notice_w == 80.0
+    let f4 = bar_fit(BarWidths { room: 660.0, ..b })
+    assert f4.notice_w == 0.0
+}
+
+// ---------------------------------------------------------------------------------------------
+// The markup palette
+// ---------------------------------------------------------------------------------------------
+
+/// The strip at the top of a screenshot's stage that holds the markup palette, so the palette
+/// never covers the picture.
+pub const PALETTE_BAND: f32 = 50.0
+
+/// The markup tools, floating over the top of the stage.
+priv fn palette(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    if !s.marking() { return }
+    v.col("palw", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Start, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        let pill = v.style(ui.Style { bg: .Some(redframe.theme.ca(0x000000, 0.55)), radius: 10.0, border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.08)), pad: ui.Insets.all(3.0) })
+        v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: pill }) { mut v =>
+            for t in redframe.markup.TOOLS {
+                redframe.widgets.icon_button(mut v, "t$t", redframe.markup.tool_symbol(t), 28.0, s.tool == t, false, .MarkTool { tool: t })
+                // Select, then the tools that draw.
+                if t == redframe.markup.TOOL_SELECT {
+                    v.spacer("g0", .Fixed(3.0), .Fixed(1.0))
+                    redframe.widgets.separator(mut v, "sep", 16.0)
+                    v.spacer("g1", .Fixed(3.0), .Fixed(1.0))
+                }
+            }
         }
     }
 }
@@ -193,7 +372,9 @@ priv fn preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let (pw, ph) = s.preview_size()
     v.stack("stage", ui.Box { w: .Fixed(rw), h: .Fixed(rh) }) { mut v =>
         dot_grid(mut v, rw, rh)
-        v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        // A screenshot's picture sits below the markup palette's strip.
+        let band: f32 = if s.is_still() { PALETTE_BAND } else { 0.0 }
+        v.col("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: band, right: 0.0, bottom: 0.0 } }) { mut v =>
             // A hairline outline marks where the picture ends, whatever its colors.
             let frame = v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(redframe.theme.c(0x0A0808)), border_w: 1.0, border: .Some(redframe.theme.ca(0xFFFFFF, 0.14)), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5, color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
             v.stack("pv", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: frame }) { mut v =>
@@ -235,6 +416,7 @@ priv fn preview(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             }
         }
         zoom_control(s, mut v)
+        palette(s, mut v)
     }
 }
 

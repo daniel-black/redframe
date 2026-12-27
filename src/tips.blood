@@ -63,13 +63,21 @@ pub fn editor(s: redframe.app.State) -> Vec<Tip> {
     let main = ui.key("root").child("main")
     out.push(tip(main.child("bar").child("undo"), "Undo (⌘Z)"))
     out.push(tip(main.child("bar").child("redo"), "Redo (⇧⌘Z)"))
-    out.push(tip(main.child("bar").child("reset"), if s.marking() && s.ed_w < redframe.editor.RESET_LABEL_MIN_W { "Reset all edits (Undo brings them back)" } else { "Undo brings the edits back" }))
+    // The labels can give way to icons in a narrow window, so these tips name the button too.
+    out.push(tip(main.child("bar").child("reset"), "Reset all edits (Undo brings them back)"))
     out.push(tip(main.child("bar").child("back"), "Back to Home"))
+    // A long title is shortened to fit; its tip shows all of it.
+    out.push(tip(main.child("bar").child("t"), s.doc_name()))
     if s.is_still() {
         out.push(tip(main.child("bar").child("copyg").child("copym"), "More ways to copy, such as the text in this screenshot"))
+        out.push(tip(main.child("bar").child("copyg").child("copy"), "Copy the image (⌘C)"))
+        out.push(tip(main.child("bar").child("crop"), "Crop the screenshot"))
+        let tools = main.child("mid").child("stage").child("palw").child("tools")
         for t in redframe.markup.TOOLS {
-            out.push(tip(main.child("bar").child("tools").child("t$t"), "${redframe.markup.tool_name(t)} (${redframe.markup.tool_key(t)})"))
+            out.push(tip(tools.child("t$t"), "${redframe.markup.tool_name(t)} (${redframe.markup.tool_key(t)})"))
         }
+    } else {
+        out.push(tip(main.child("bar").child("frame"), "Save the frame at the playhead as a PNG"))
     }
     out.push(tip(main.child("bar").child("trash"), if s.is_still() { "Move this screenshot to the Trash" } else { "Move this recording to the Trash" }))
     if s.tab == redframe.app.TAB_LOOK && s.has_doc { look_tips(s, mut out) }

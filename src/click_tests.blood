@@ -143,6 +143,48 @@ test "export tab shows the file name field" {
 
 priv fn has(w: ui.Scene<redframe.app.Msg>, id: ui.Id) -> bool { w.slab.shown.find(id) is .Some(_) }
 
+/// Asserts that the toolbar items `keys` (left to right) do not overlap and end inside `width`.
+priv fn bar_in_order(w: ui.Scene<redframe.app.Msg>, keys: [str], width: f32) {
+    let bar = ui.key("root").child("main").child("bar")
+    let end: f32 = 0.0
+    for k in keys {
+        if !has(w, bar.child(k)) { continue }
+        let r = rect_of(w, bar.child(k))
+        assert r.x >= end - 0.5
+        end = r.x + r.w
+    }
+    assert end <= width
+}
+
+/// A title much too long for any toolbar.
+const LONG_TITLE: str = "Google Chrome — Dan Black — Software Engineer — Experience — Mosaic at True Anomaly"
+
+test "the toolbar fits at the smallest editor width with a long title, for a screenshot and a recording" {
+    let sh = ui.FakeShell {}
+    for still in [true, false] {
+        let s = if still { still_state() } else { redframe.app.State {} }
+        s.doc.project.title = LONG_TITLE
+        s.edited = true
+        s.ed_w = 1040.0
+        s.notice = "All edits are reset. Undo brings them back."
+        let w = ui.Scene.open<redframe.app.Msg>(2048u64, 1040.0, 700.0)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_editor)
+        bar_in_order(w, ["back", "t", "d", "undo", "redo", "reset", "n", "trash", "crop", "copyg", "frame", "export"], 1040.0)
+        // The title stays on one line, shortened.
+        let t = rect_of(w, ui.key("root").child("main").child("bar").child("t"))
+        assert t.h < 24.0 && t.w <= 1040.0 * 0.5
+        // A wide window shows everything again.
+        let s2 = if still { still_state() } else { redframe.app.State {} }
+        s2.doc.project.title = "Demo"
+        s2.ed_w = 1600.0
+        let w2 = ui.Scene.open<redframe.app.Msg>(2048u64, 1600.0, 900.0)
+        let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_editor)
+        let bar = ui.key("root").child("main").child("bar")
+        assert has(w2, bar.child("d")) && has(w2, bar.child("reset").child("l"))
+        bar_in_order(w2, ["back", "t", "d", "undo", "redo", "reset", "trash", "crop", "copyg", "frame", "export"], 1600.0)
+    }
+}
+
 test "no background hides the frame and canvas settings" {
     let s = redframe.app.State {}
     s.tab = 0
@@ -262,18 +304,12 @@ test "the still editor has no timeline and only the Look and Export tabs" {
     assert has(w, main.child("bar").child("copyg").child("copy")) && !has(w, main.child("bar").child("frame"))
     assert has(w, main.child("bar").child("back")) && has(w, main.child("bar").child("trash"))
     assert !has(w, main.child("bar").child("home")) && !has(w, main.child("bar").child("ocr"))
-    // The still toolbar fits at the smallest editor width.
-    let w2 = ui.Scene.open<redframe.app.Msg>(2048u64, 1040.0, 700.0)
-    let s2 = still_state()
-    s2.ed_w = 1040.0
-    let _ = w2.step_with(s2, mut sh, ui.OutlineText {}, draw_editor)
-    let ex = rect_of(w2, main.child("bar").child("export"))
-    let cm = rect_of(w2, main.child("bar").child("copyg").child("copym"))
-    let tools = rect_of(w2, main.child("bar").child("tools"))
-    let crop = rect_of(w2, main.child("bar").child("crop"))
-    assert ex.x + ex.w <= 1040.0 && cm.w > 0.0
-    // The markup tools end before the buttons on the right start.
-    assert tools.w > 7.0 * 28.0 && tools.x + tools.w < crop.x
+    // The markup tools float over the top of the stage, above the picture.
+    let stage = main.child("mid").child("stage")
+    let tools = rect_of(w, stage.child("palw").child("tools"))
+    let pic = rect_of(w, stage.child("c").child("pv"))
+    assert !has(w, main.child("bar").child("tools"))
+    assert tools.w > 8.0 * 28.0 && tools.y + tools.h <= pic.y
     // The preview takes the room the timeline left.
     let (_, rh) = s.preview_room()
     assert rh > 600.0

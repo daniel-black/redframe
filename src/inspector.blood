@@ -435,7 +435,7 @@ priv fn markup(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         } else {
             let hint = v.style(ui.Style { font: redframe.theme.font(11.5), color: .Some(redframe.theme.c(redframe.theme.TEXT3)) })
             let msg = if s.tool == redframe.markup.TOOL_SELECT {
-                if s.doc.project.marks.len() == 0 { "Pick a tool in the toolbar, then drag on the picture." } else { "Click a mark to change it. Drag its handles to resize it." }
+                if s.doc.project.marks.len() == 0 { "Pick a tool above the picture, then drag on it." } else { "Click a mark to change it. Drag its handles to resize it." }
             } else if s.tool == redframe.markup.STEP || s.tool == redframe.markup.TEXT {
                 "Click on the picture to place it."
             } else if spot {

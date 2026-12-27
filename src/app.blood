@@ -1319,7 +1319,9 @@ pub fn State.preview_room(s: State) -> (f32, f32) {
 
 /// The preview's size in points: the canvas fitted inside the room.
 pub fn State.preview_size(s: State) -> (f32, f32) {
-    let (rw, rh) = s.preview_room()
+    let (rw, room_h) = s.preview_room()
+    // A screenshot leaves the markup palette's strip at the top.
+    let rh = if s.is_still() { std.num.max<f32>(room_h - redframe.editor.PALETTE_BAND, 40.0) } else { room_h }
     let a = s.canvas_aspect().to_f32()
     let w = rw
     let h = w / a

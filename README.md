@@ -88,7 +88,7 @@ stay. To update from an older version, download the new version and replace the 
 ### Build from source
 
 You need the Xcode Command Line Tools (`xcode-select --install`) and
-[Blood](https://github.com/anomalyco/blood) 0.0.23. An app that you build yourself opens with no
+[Blood](https://github.com/anomalyco/blood) 0.0.24. An app that you build yourself opens with no
 warning.
 
 ```sh

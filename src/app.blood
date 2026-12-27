@@ -333,6 +333,7 @@ pub enum Msg {
     DismissExport
     Undo
     Redo
+    ResetEdits
     EditorResized { w: f32, h: f32 }
     EditorClosed
 }
@@ -574,6 +575,10 @@ pub struct State {
     pub tab_scrolled: u64 = 0
     pub style_key: str = ""
     pub timeline_key: str = ""
+    /// The open document's first edits (`fresh_edits`) as JSON without the title, and whether
+    /// its edits differ from them: Reset All Edits is on only then.
+    pub fresh_key: str = ""
+    pub edited: bool = false
     /// The system and microphone volumes the preview plays at.
     pub volume_key: str = ""
     /// The marks last sent to the preview (JSON).
@@ -699,7 +704,7 @@ priv fn trash_item(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.N
         s.trashed_name = name
         s.trash_until = now() + TRASH_UNDO_SECS
     } else {
-        s.error = "Redframe could not move this item to the Trash."
+        s.error = "Redframe could not move this ${kind_word(s, dir)} to the Trash."
     }
     s.refresh_library()
 }
@@ -710,6 +715,12 @@ pub const TRASH_UNDO_SECS: f64 = 8.0
 priv fn library_name(s: State, dir: str) -> str {
     for it in s.library { if it.dir == dir { return if it.title.len() > 0 { it.title.clone() } else { it.name.clone() } } }
     "the item"
+}
+
+/// "screenshot" or "recording", for the library folder `dir`.
+priv fn kind_word(s: State, dir: str) -> str {
+    for it in s.library { if it.dir == dir && it.still { return "screenshot" } }
+    "recording"
 }
 
 /// The open document's name: the custom title, else the source name, else its kind.
@@ -1083,18 +1094,6 @@ pub fn State.timeline_h(s: State) -> f32 { if s.has_face() { TIMELINE_H + FACE_T
 
 pub fn still_png(dir: str) -> str { std.path.join(dir, "still.png") }
 
-/// Opens a document. A screenshot without a project yet starts with no background, so a quick
-/// copy is exactly what was on screen.
-priv fn open_still_doc(dir: str) -> Result<redframe.store.Doc, str> needs { std.sys.Fs } {
-    let fresh = !file_exists(std.path.join(dir, "project.json"))
-    let d = match redframe.store.open(dir) {
-        .Ok(v) => v
-        .Err(e) => return .Err(e)
-    }
-    if fresh && d.rec.meta.kind == "still" { d.project.look.none = true }
-    .Ok(d)
-}
-
 /// The look as RenderStyle JSON at the document's full output size.
 priv fn full_style(d: redframe.store.Doc) -> str { std.json.encode(full_render_style(d)) }
 
@@ -1111,7 +1110,7 @@ priv fn full_render_style(d: redframe.store.Doc) -> redframe.project.RenderStyle
 /// Copies the screenshot in `dir`, with its look, to the clipboard.
 /// Shares a screenshot as it looks with its edits: a PNG named after it, then the share menu.
 priv fn share_still(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.Native } {
-    let d = match open_still_doc(dir) {
+    let d = match redframe.store.open(dir) {
         .Ok(v) => v
         .Err(_) => { say(mut s, "Redframe could not share the screenshot."); return }
     }
@@ -1124,7 +1123,7 @@ priv fn share_still(mut s: State, dir: str) needs { std.sys.Fs, redframe.native.
 
 /// Writes the screenshot in `dir`, with its look, to `out` (PNG, or JPEG for a .jpg name).
 pub fn export_still_dir(dir: str, out: str) -> bool needs { std.sys.Fs, redframe.native.Native } {
-    let d = match open_still_doc(dir) {
+    let d = match redframe.store.open(dir) {
         .Ok(v) => v
         .Err(_) => return false
     }
@@ -1134,7 +1133,7 @@ pub fn export_still_dir(dir: str, out: str) -> bool needs { std.sys.Fs, redframe
 }
 
 priv fn copy_still_dir(s: State, dir: str) -> bool needs { std.sys.Fs, redframe.native.Native } {
-    let d = match open_still_doc(dir) {
+    let d = match redframe.store.open(dir) {
         .Ok(v) => v
         .Err(_) => return false
     }
@@ -1423,7 +1422,7 @@ pub fn State.commit_rename(mut s: State) needs { std.sys.Fs, redframe.native.Nat
     if title == shown { return }
     // Typing the source name back drops the custom title.
     let custom = if title == source { "" } else { title }
-    if !set_item_title(mut s, dir, custom) { s.error = "Redframe could not rename this item." }
+    if !set_item_title(mut s, dir, custom) { s.error = if s.library[i].still { "Redframe could not rename this screenshot." } else { "Redframe could not rename this recording." } }
 }
 
 /// Writes a custom title into the item's project.json; the open editor takes it too. The folder
@@ -1433,7 +1432,7 @@ priv fn set_item_title(mut s: State, dir: str, title: str) -> bool needs { std.s
         s.doc.project.title = title.clone()
         if !save_doc(mut s) { return false }
     } else {
-        let d = match open_still_doc(dir) {
+        let d = match redframe.store.open(dir) {
             .Ok(v) => v
             .Err(_) => return false
         }
@@ -1601,7 +1600,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     if s.library_root.len() == 0 { s.library_root = redframe.native.library_dir() }
     let fresh = !file_exists(std.path.join(dir, "project.json"))
     let tail_cut = 0.0
-    let d = match open_still_doc(dir) {
+    let d = match redframe.store.open(dir) {
         .Ok(v) => v
         .Err(e) => {
             s.error = e
@@ -1609,11 +1608,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
             return
         }
     }
-    // A new recording's camera starts where the live bubble was, in its shape.
-    if fresh && d.rec.meta.has_camera {
-        d.project.face.corner = std.num.min<u64>(s.settings.face_corner, 3)
-        d.project.face.shape = std.num.min<u64>(s.settings.face_shape, 2)
-    }
+    if fresh { face_defaults(s.settings, d.rec.meta, mut d.project) }
     if d.rec.meta.kind == "still" {
         if redframe.native.Native.still_open(bytes(still_png(dir))) == 0 {
             s.error = "Redframe could not open this screenshot."
@@ -1651,6 +1646,8 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     }
     s.doc = move d
     s.has_doc = true
+    s.fresh_key = edits_key(fresh_edits(s))
+    s.edited = !(edits_key(s.doc.project) == s.fresh_key)
     s.pic_colors = picture_colors(s)
     s.stop_pointer = false
     if tail_cut > 0.0 {
@@ -1694,7 +1691,7 @@ pub fn State.open_doc(mut s: State, dir: str) needs { std.sys.Fs, redframe.nativ
     // The window title changes with the document: send the tooltips again.
     s.tips_editor = ""
     if s.doc.damaged {
-        say_long(mut s, "Redframe could not read this item's saved edits. It kept a copy as project.json.bak and started fresh.")
+        say_long(mut s, if s.is_still() { "Redframe could not read the saved edits of this screenshot. It kept them in project.json.bak and opened the screenshot with no edits." } else { "Redframe could not read the saved edits of this recording. It kept them in project.json.bak and opened the recording with no edits." })
     }
 }
 
@@ -1915,6 +1912,7 @@ priv fn use_bg_image(mut s: State, path: str) needs { std.sys.Fs, redframe.nativ
 
 /// Applies the edited project: rebuilds the caches and keeps the playhead on its source moment.
 priv fn changed(mut s: State) needs { redframe.native.Native } {
+    s.edited = !(edits_key(s.doc.project) == s.fresh_key)
     s.model.update(s.doc.project, s.doc.rec)
     s.t_out = redframe.timeline.out_near(s.model.pieces, s.t_src)
     s.t_src = redframe.timeline.src_at(s.model.pieces, s.t_out)
@@ -1922,6 +1920,30 @@ priv fn changed(mut s: State) needs { redframe.native.Native } {
     s.save_at = now() + 1.0
     s.hot = std.num.max<u64>(s.hot, 30)
     s.preview_dirty = true
+}
+
+/// A new recording's camera starts where the live bubble was, in its shape.
+priv fn face_defaults(set: redframe.settings.Settings, meta: redframe.rec.Meta, mut p: redframe.project.Project) {
+    if !meta.has_camera { return }
+    p.face.corner = std.num.min<u64>(set.face_corner, 3)
+    p.face.shape = std.num.min<u64>(set.face_shape, 2)
+}
+
+/// The edits the open document had when it was first opened (see `redframe.store.fresh_project`),
+/// with its title. The cut of the move to Stop is not one of them: a reset keeps the whole
+/// recording.
+priv fn fresh_edits(s: State) -> redframe.project.Project {
+    let p = redframe.store.fresh_project(s.doc.rec)
+    face_defaults(s.settings, s.doc.rec.meta, mut p)
+    p.title = s.doc.project.title.clone()
+    p
+}
+
+/// A project's edits as JSON, without the title (a name, not an edit).
+priv fn edits_key(p: redframe.project.Project) -> str {
+    let q = p.clone()
+    q.title = ""
+    std.json.encode(q)
 }
 
 priv fn restore(mut s: State, text: str) needs { redframe.native.Native } {
@@ -3724,6 +3746,15 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         .DismissExport => {
             if !(s.export == .Running) { s.export = .Idle }
         }
+        .ResetEdits => {
+            if s.cropping || !s.edited { return }
+            begin_edit(mut s, 0)
+            s.doc.project = fresh_edits(s)
+            s.sel = .None
+            s.mark_sel = NO_MARK
+            changed(mut s)
+            say(mut s, "All edits are reset. Undo brings them back.")
+        }
         .Undo => {
             if s.cropping { return }
             if s.undo.len() > 0 {
@@ -3766,10 +3797,10 @@ test "a new screenshot starts with no background; a recording keeps its framing"
         let _ = try { std.sys.write_text("/lib/shot/meta.json", "{\"kind\":\"still\",\"width\":100,\"height\":80}")?; true } catch { std.sys.IoError { .. } => false }
         let _ = try { std.sys.Fs.make_dir_all("/lib/rec")?; true } catch { std.sys.IoError { .. } => false }
         let _ = try { std.sys.write_text("/lib/rec/meta.json", "{\"width\":100,\"height\":80,\"duration\":3}")?; true } catch { std.sys.IoError { .. } => false }
-        let shot = open_still_doc("/lib/shot")
+        let shot = redframe.store.open("/lib/shot")
         assert shot is .Ok(_)
         if shot is .Ok(d) { assert d.project.look.none }
-        let rec = open_still_doc("/lib/rec")
+        let rec = redframe.store.open("/lib/rec")
         if rec is .Ok(d) { assert !d.project.look.none } else { assert false }
     }
 }

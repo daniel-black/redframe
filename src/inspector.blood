@@ -115,7 +115,7 @@ priv fn selection(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             let g4 = redframe.widgets.card_open(mut v, "sel")
                 sel_header(mut v, "Cut")
                 redframe.widgets.text(mut v, "r", span_text(c.start, c.end), 11.5, ui.FACE_TABULAR_MONO, redframe.theme.TEXT3)
-                redframe.widgets.text(mut v, "m", "This stretch is left out of the video. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+                redframe.widgets.text(mut v, "m", "This stretch is left out of the export. Drag its edges on the timeline to change it.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
                 redframe.widgets.button(mut v, "restore", "Restore This Stretch", .Plain, .DeleteSel)
             v.end(move g4)
         }
@@ -380,7 +380,7 @@ priv fn custom_panel(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             }
         } else {
             redframe.widgets.button(mut v, "pick", "Choose Image…", .Plain, .ChooseBgImage)
-            let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Redframe copies it into this project's folder." }
+            let note = if l.image.len() > 0 { "Using ${l.image}, scaled to fill." } else { "A PNG or JPEG. Redframe copies it into the folder of this recording." }
             redframe.widgets.text(mut v, "n", note, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
         }
     v.end(move g)

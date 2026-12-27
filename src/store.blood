@@ -141,14 +141,14 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
 
     let damaged = false
     let project: redframe.project.Project = if ptext.len() == 0 {
-        redframe.project.Project {}
+        fresh_project(rec)
     } else {
         try { std.json.decode(ptext)? } catch {
             std.json.Bad { .. } => {
                 // Keep the unreadable edits before anything saves over them.
                 damaged = true
                 let _ = try { std.sys.write_text(std.path.join(dir, "project.json.bak"), ptext)?; true } catch { std.sys.IoError { .. } => false }
-                redframe.project.Project {}
+                fresh_project(rec)
             }
         }
     }
@@ -159,6 +159,20 @@ pub fn open(dir: str) -> Result<Doc, str> needs { std.sys.Fs } {
         project.auto_zoomed = true
     }
     .Ok(Doc { dir: dir.clone(), rec, project, damaged })
+}
+
+/// The edits a recording opens with the first time: the whole recording with the default look
+/// and automatic zooms, or a screenshot with no background (so a quick copy is exactly what was
+/// on screen). Reset All Edits goes back to these.
+pub fn fresh_project(rec: redframe.rec.Recording) -> redframe.project.Project {
+    let p = redframe.project.Project {}
+    if rec.meta.kind == "still" {
+        p.look.none = true
+    } else {
+        p.edits.zooms = redframe.camera.refresh_auto(p.edits.zooms, redframe.camera.auto_zooms(rec, p.zoom.scale))
+        p.auto_zoomed = true
+    }
+    p
 }
 
 /// Saves the project beside its recording. Returns false when the write failed.

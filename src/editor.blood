@@ -12,6 +12,7 @@ priv fn toolbar(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
         v.spacer("s1", .Fixed(10.0), .Fixed(1.0))
         redframe.widgets.icon_button(mut v, "undo", "arrow.uturn.backward", 28.0, false, s.undo.len() == 0 || s.cropping, .Undo)
         redframe.widgets.icon_button(mut v, "redo", "arrow.uturn.forward", 28.0, false, s.redo.len() == 0 || s.cropping, .Redo)
+        redframe.widgets.icon_button(mut v, "reset", "arrow.counterclockwise", 28.0, false, !s.edited || s.cropping, .ResetEdits)
         if s.marking() {
             v.spacer("s4", .Fixed(6.0), .Fixed(1.0))
             redframe.widgets.separator(mut v, "tsep", 18.0)

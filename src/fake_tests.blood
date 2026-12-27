@@ -2351,6 +2351,33 @@ test "a newer release on GitHub shows a banner; Download opens its page and clos
     }
 }
 
+test "reset all edits: back to the first edits, title kept, undo brings the edits back" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_rec("/lib/r")
+        let s = redframe.app.State {}
+        s.open_doc("/lib/r")
+        let first = std.json.encode(s.doc.project)
+        assert !s.edited
+        // Off: nothing to reset.
+        send(mut s, .ResetEdits)
+        assert s.undo.len() == 0
+        s.doc.project.title = "Demo"
+        send(mut s, .Ripples)
+        send(mut s, .ClickSound)
+        s.doc.project.edits.trim_start = 0.5
+        send(mut s, .SystemVolume { v: 0.3 })
+        assert s.edited
+        send(mut s, .ResetEdits)
+        assert !s.edited && s.doc.project.title == "Demo"
+        s.doc.project.title = ""
+        assert std.json.encode(s.doc.project) == first
+        s.doc.project.title = "Demo"
+        send(mut s, .Undo)
+        assert s.edited && s.doc.project.system_volume == 0.3 && s.doc.project.cursor.click_sound
+        assert s.doc.project.title == "Demo"
+    }
+}
+
 test "click sounds: off by default, on rebuilds the preview with the clicks, volume only remixes" {
     provide { std.sys.MemFs, Native.Fake } {
         make_rec("/lib/r")

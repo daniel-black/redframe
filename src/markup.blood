@@ -206,6 +206,13 @@ pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: boo
     true
 }
 
+/// True when, with `tool`, a press anywhere inside a box or a spotlight picks it (not only on its
+/// outline). The region tools do: Select, Box, Spotlight, Highlight and Redact. Arrow, Text and
+/// Step draw inside it, so a step or an arrow can go in a spotlight.
+pub fn picks_inside(tool: u64) -> bool {
+    tool == TOOL_SELECT || tool == RECT || tool == SPOTLIGHT || tool == HIGHLIGHT || tool == REDACT
+}
+
 /// The topmost mark at (x, y), if any. Spotlights come last: the dimming is drawn under the
 /// other marks, so a mark inside a spotlight is picked before the spotlight.
 pub fn hit_index(marks: Vec<Mark>, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: bool) -> Option<u64> {

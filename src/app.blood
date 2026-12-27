@@ -972,24 +972,25 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
         s.mark_dragging = false
         s.mark_moved = false
         s.mark_new = false
-        // The selected mark's handles and body come first, whatever the tool.
+        // A box or a spotlight counts anywhere inside with a region tool, else only on its
+        // outline (see `redframe.markup.picks_inside`).
+        let inside = redframe.markup.picks_inside(s.tool)
+        // The selected mark's handles (whatever the tool) and body come first.
         let grab_sel: Option<u64> = match s.sel_mark() {
             .Some(sm) => {
                 let g = redframe.markup.grab_at(sm, ix, iy, pw, ph, tol)
-                if g != redframe.markup.GRAB_MOVE || redframe.markup.hits(sm, ix, iy, pw, ph, tol, true) { .Some(g) } else { .None }
+                if g != redframe.markup.GRAB_MOVE || redframe.markup.hits(sm, ix, iy, pw, ph, tol, inside) { .Some(g) } else { .None }
             }
             .None => .None
         }
-        // Any tool: a press on a placed mark picks it up rather than drawing over it. With the
-        // Select tool a box counts anywhere inside; with a drawing tool only on its outline, so a
-        // new mark can still start inside a box.
-        let hit = if grab_sel is .Some(_) { Option<u64>.None } else { redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == redframe.markup.TOOL_SELECT) }
+        // Any tool: a press on a placed mark picks it up rather than drawing over it.
+        let hit = if grab_sel is .Some(_) { Option<u64>.None } else { redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, inside) }
         if grab_sel is .Some(g) {
             s.mark_grab = g
         } else if hit is .Some(i) {
             drop_empty_text(mut s, i)
             // The index may have moved if an empty text before it went away.
-            let j = redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, s.tool == redframe.markup.TOOL_SELECT) ?? i
+            let j = redframe.markup.hit_index(s.doc.project.marks, ix, iy, pw, ph, tol, inside) ?? i
             s.mark_sel = j
             s.mark_grab = redframe.markup.GRAB_MOVE
         } else if s.tool == redframe.markup.TOOL_SELECT {

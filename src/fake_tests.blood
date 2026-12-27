@@ -1688,6 +1688,17 @@ test "markup: spotlights share one strength, and a mark inside one is picked fir
         assert s.mark_sel == 0
         send(mut s, .MarkSize { size: 1 })
         assert s.doc.project.marks[0].size == 1 && s.doc.project.marks[1].size == 1
+        // With the spotlight selected, a step still goes inside it, and the spotlight stays put.
+        send(mut s, .MarkTool { tool: redframe.markup.STEP })
+        let _ = press(mut s, 0.2, 0.45)
+        assert s.doc.project.marks.len() == 3 && s.doc.project.marks[2].kind == redframe.markup.STEP
+        assert redframe.math.abs(s.doc.project.marks[0].x0 - 0.1) < 1e-9
+        let _ = s.doc.project.marks.pop() ?? redframe.markup.Mark {}
+        s.mark_sel = redframe.app.NO_MARK
+        // The Spotlight tool picks a spotlight anywhere inside.
+        send(mut s, .MarkTool { tool: redframe.markup.SPOTLIGHT })
+        let _ = press(mut s, 0.7, 0.75)
+        assert s.mark_sel == 1 && s.doc.project.marks.len() == 2
         // An arrow drawn later inside a spotlight is picked before it; so is one drawn earlier.
         send(mut s, .MarkTool { tool: redframe.markup.ARROW })
         drag(mut s, 0.2, 0.2, 0.4, 0.4)
@@ -1714,9 +1725,13 @@ test "markup: placed marks can be picked up again with any tool, and text is typ
         // A press inside the highlight picks it up too (it is filled).
         let _ = press(mut s, 0.8, 0.2)
         assert s.mark_sel == 1 && s.doc.project.marks.len() == 2
-        // Inside the box (not on its outline) a drawing tool still draws.
+        // Inside the box (not on its outline) the arrow tool still draws.
         drag(mut s, 0.35, 0.35, 0.5, 0.5)
         assert s.doc.project.marks.len() == 3
+        // A region tool picks the box anywhere inside, even while the arrow is selected.
+        send(mut s, .MarkTool { tool: redframe.markup.RECT })
+        let _ = press(mut s, 0.25, 0.3)
+        assert s.mark_sel == 0 && s.doc.project.marks.len() == 3
         // With Select, a press anywhere inside the box picks it.
         send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
         let _ = press(mut s, 0.3, 0.55)

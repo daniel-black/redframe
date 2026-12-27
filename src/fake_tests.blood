@@ -393,6 +393,13 @@ pub layer Native.Fake: redframe.native.Native, FakeCtrl {
     fn choose_image(start: [u8]) {
         std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("choose_image") })
     }
+    fn choose_app() {
+        std.sync.Shared.with_mutex<FakeState, ()>(state, |mut st: FakeState| { st.calls.push("choose_app") })
+    }
+    fn app_name(bundle: [u8], mut buf: [u8]) -> u64 {
+        let b = std.text.from_utf8_lossy(bundle)
+        put(if b == "com.apple.MobileSMS" { "Messages" } else { "" }, mut buf)
+    }
     fn screen_frame(display_id: u64, mut out: [f64]) {
         if out.len() >= 4 {
             out[0] = 0.0
@@ -2505,5 +2512,36 @@ test "an app with Sparkle leaves updates to it: no own check, no banner, and the
         send(mut s, .CheckNow)
         assert called("sparkle_check")
         FakeCtrl.set_sparkle(false)
+    }
+}
+
+test "settings > agents: add an app, remove one, restore the defaults" {
+    provide { std.sys.MemFs, Native.Fake } {
+        let _ = try { std.sys.Fs.make_dir_all("/lib")?; true } catch { std.sys.IoError { .. } => false }
+        let s = redframe.app.State {}
+        s.library_root = "/lib"
+        let n = s.settings.agent_blocked.len()
+        assert s.settings.agent_blocked.contains("com.keepersecurity.passwordmanager")
+        send(mut s, .ChooseBlockedApp)
+        assert called("choose_app")
+        event(mut s, "agent-block-app com.example.Secret\tSecret")
+        assert s.settings.agent_blocked.len() == n + 1 && s.settings.agent_blocked.contains("com.example.Secret")
+        // The same app again changes nothing, and nor does a sub-ID of a blocked app.
+        event(mut s, "agent-block-app com.example.Secret\tSecret")
+        event(mut s, "agent-block-app com.markmcguill.strongbox.mac\tStrongbox")
+        assert s.settings.agent_blocked.len() == n + 1
+        // Names come from the installed apps; the list is saved.
+        let mi = n + 1
+        for i in 0..s.settings.agent_blocked.len() { if s.settings.agent_blocked[i] == "com.apple.MobileSMS" { mi = i } }
+        assert mi < n && s.blocked_names[mi] == "Messages"
+        assert redframe.settings.load("/lib").agent_blocked.contains("com.example.Secret")
+        send(mut s, .UnblockApp { i: 0 })
+        assert s.settings.agent_blocked.len() == n && !s.settings.agent_blocked.contains("com.1password.1password")
+        send(mut s, .UnblockApp { i: 99 })
+        assert s.settings.agent_blocked.len() == n
+        send(mut s, .RestoreBlockedApps)
+        assert s.settings.agent_blocked == redframe.settings.default_blocked()
+        event(mut s, "agent-block-error Foo.app has no bundle identifier.")
+        assert s.settings_note.contains("Foo.app")
     }
 }

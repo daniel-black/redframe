@@ -44,7 +44,65 @@ pub struct Settings {
     pub check_updates: bool = true
     /// A version whose banner was closed: it does not show again (a newer one does).
     pub skip_update: str = ""
+    /// Scripts and AI agents may capture the screen with the `redframe` command (src/cli.blood).
+    pub agent_capture: bool = true
+    /// The apps (bundle ids) that `redframe` commands never capture: left out of display and
+    /// area captures, and refused as windows.
+    pub agent_blocked: Vec<str> = default_blocked()
 }
+
+/// The apps agents never capture by default: password managers and messaging apps. Each entry
+/// also blocks its sub-IDs ("com.markmcguill.strongbox" blocks "com.markmcguill.strongbox.mac"),
+/// with no regard to case (see `blocks`). Some apps have several builds, so several entries.
+pub fn default_blocked() -> Vec<str> {
+    let out: Vec<str> = []
+    for k in KNOWN_APPS { out.push(k.0.clone()) }
+    out
+}
+
+/// The default blocked apps, with their names for Settings when they are not installed.
+pub const KNOWN_APPS: [(str, str); 21] = [
+    ("com.1password.1password", "1Password")
+    ("com.agilebits.onepassword7", "1Password 7")
+    ("com.apple.Passwords", "Passwords")
+    ("com.apple.keychainaccess", "Keychain Access")
+    ("com.bitwarden.desktop", "Bitwarden")
+    ("com.dashlane.Dashlane", "Dashlane")
+    ("in.sinew.Enpass-Desktop", "Enpass")
+    ("com.keepersecurity.passwordmanager", "Keeper")
+    ("org.keepassxc.keepassxc", "KeePassXC")
+    ("com.lastpass.lastpassmacdesktop", "LastPass")
+    ("com.lastpass.LastPass", "LastPass (App Store)")
+    ("com.hicknhacksoftware.MacPass", "MacPass")
+    ("com.nordsec.nordpass", "NordPass")
+    ("me.proton.pass.electron", "Proton Pass")
+    ("me.proton.pass.catalyst", "Proton Pass for Safari")
+    ("com.sibersystems.RoboFormMac", "RoboForm")
+    ("com.SiberSystems.RoboForm", "RoboForm")
+    ("com.markmcguill.strongbox", "Strongbox")
+    ("com.apple.MobileSMS", "Messages")
+    ("net.whatsapp.WhatsApp", "WhatsApp")
+    ("org.whispersystems.signal-desktop", "Signal")
+]
+
+/// The name of a default blocked app ("" for other bundle ids).
+pub fn known_name(bundle: str) -> str {
+    let b = redframe.library.lower(bundle)
+    for k in KNOWN_APPS { if redframe.library.lower(k.0) == b { return k.1.clone() } }
+    ""
+}
+
+/// True when the list entry `entry` blocks the app `bundle`: the same id, or a sub-ID of it,
+/// with no regard to case.
+pub fn blocks(entry: str, bundle: str) -> bool {
+    if entry.len() == 0 || bundle.len() == 0 { return false }
+    let e = redframe.library.lower(entry)
+    let b = redframe.library.lower(bundle)
+    b == e || b.starts_with("$e.")
+}
+
+/// The agent log: one JSON line for each capture by a `redframe` command.
+pub fn agent_log_path(library_root: str) -> str { std.path.join(library_root, ".agent-log.jsonl") }
 
 /// True when there is a previous area to capture again.
 pub fn Settings.has_last_area(st: Settings) -> bool { st.last_area.len() == 4 }
@@ -118,11 +176,15 @@ pub const PAGE_GENERAL: u64 = 0
 pub const PAGE_SHOTS: u64 = 1
 pub const PAGE_RECORDING: u64 = 2
 pub const PAGE_SHORTCUTS: u64 = 3
+pub const PAGE_AGENTS: u64 = 4
+/// The last page.
+pub const PAGE_LAST: u64 = 4
 pub fn page_name(i: u64) -> str {
     match i {
         1 => "Screenshots"
         2 => "Recording"
         3 => "Shortcuts"
+        4 => "Agents"
         _ => "General"
     }
 }
@@ -131,6 +193,7 @@ priv fn page_symbol(i: u64) -> str {
         1 => "camera.viewfinder"
         2 => "record.circle"
         3 => "keyboard"
+        4 => "terminal"
         _ => "gearshape"
     }
 }
@@ -156,12 +219,12 @@ priv fn nav_item(mut v: ui.View<redframe.app.Msg>, i: u64, on: bool) {
 
 pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let root = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.BG)) })
-    let page = if s.settings_page > PAGE_SHORTCUTS { PAGE_GENERAL } else { s.settings_page }
+    let page = if s.settings_page > PAGE_LAST { PAGE_GENERAL } else { s.settings_page }
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
         // The sidebar: the pages. The window's buttons sit above it.
         let side = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.PANEL)) })
         v.col("nav", ui.Box { w: .Fixed(SIDE_W), h: .Fill, style: side, gap: 2.0, pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 12.0 } }) { mut v =>
-            for i in 0..(PAGE_SHORTCUTS + 1) { nav_item(mut v, i, i == page) }
+            for i in 0..(PAGE_LAST + 1) { nav_item(mut v, i, i == page) }
         }
         let line = v.style(ui.Style { bg: .Some(redframe.theme.c(redframe.theme.LINE_SOFT)) })
         v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
@@ -172,6 +235,7 @@ pub fn draw(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 1 => shots_page(s, mut v)
                 2 => recording_page(s, mut v)
                 3 => shortcuts_page(s, mut v)
+                4 => agents_page(s, mut v)
                 _ => general_page(s, mut v)
             }
         }
@@ -265,4 +329,64 @@ priv fn shortcuts_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) 
         redframe.widgets.rule(mut v, "d5")
         shortcut_row(mut v, "k6", "The previous area again", "⌥⇧6")
     v.end(move g2)
+}
+
+priv fn agents_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
+    let g1 = card(mut v, "agents", "SCRIPTS AND AI AGENTS")
+        switch_row(mut v, "allow", "Allow screen capture", "The redframe command can take screenshots, read text on the screen and record. The menu bar icon blinks at each capture and stays red while an agent records.", s.settings.agent_capture, .SetAgentCapture { on: !s.settings.agent_capture })
+        redframe.widgets.rule(mut v, "d")
+        v.row("log", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
+            v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                redframe.widgets.text(mut v, "a", "Capture log", 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+                redframe.widgets.text(mut v, "b", "Each capture by the redframe command, with the time and the source.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+            }
+            redframe.widgets.button_sized(mut v, "show", "Show Log", .Plain, .Fixed(96.0), 28.0, 12.5, .ShowAgentLog)
+        }
+    v.end(move g1)
+    let g2 = card(mut v, "blocked", "NEVER CAPTURED")
+        redframe.widgets.text(mut v, "about", "Agents never capture these apps. They are left out of screenshots and recordings of a display or an area, and agents cannot capture their windows.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
+        v.spacer("as", .Fixed(1.0), .Fixed(4.0))
+        v.row("add", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD) }) { mut v =>
+            redframe.widgets.button_sized(mut v, "add", "Add App…", .Plain, .Fixed(100.0), 28.0, 12.5, .ChooseBlockedApp)
+            v.spacer("sp", .Fill, .Fixed(1.0))
+            if s.settings.agent_blocked != default_blocked() {
+                redframe.widgets.button_sized(mut v, "reset", "Restore Defaults", .Plain, .Fixed(136.0), 28.0, 12.5, .RestoreBlockedApps)
+            }
+        }
+        if s.settings_note.len() > 0 {
+            v.spacer("n0", .Fixed(1.0), .Fixed(6.0))
+            redframe.widgets.text(mut v, "note", s.settings_note, 11.5, ui.FACE_REGULAR, redframe.theme.WARN)
+        }
+        redframe.widgets.rule(mut v, "top")
+        let list = s.settings.agent_blocked
+        if list.len() == 0 {
+            redframe.widgets.text(mut v, "none", "No apps. Agents can capture every app.", 12.5, ui.FACE_REGULAR, redframe.theme.TEXT2)
+            v.spacer("ns", .Fixed(1.0), .Fixed(6.0))
+        }
+        for i in 0..list.len() {
+            if i > 0 { redframe.widgets.rule(mut v, "r$i") }
+            let installed = s.blocked_names.get_cloned(i) ?? ""
+            let known = known_name(list[i])
+            let name = if installed.len() > 0 { installed.clone() } else if known.len() > 0 { known.clone() } else { list[i].clone() }
+            let detail = if installed.len() > 0 { list[i].clone() } else { "${list[i]} · not installed" }
+            v.row("app$i", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, ROW_PAD - 3.0) }) { mut v =>
+                v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    redframe.widgets.text(mut v, "a", name, 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
+                    redframe.widgets.text(mut v, "b", detail, 11.0, ui.FACE_REGULAR, redframe.theme.TEXT3)
+                }
+                redframe.widgets.button_sized(mut v, "rm", "Remove", .Plain, .Fixed(80.0), 26.0, 12.0, .UnblockApp { i })
+            }
+        }
+    v.end(move g2)
+}
+
+test "a blocked entry covers its sub-IDs and ignores case" {
+    assert blocks("com.markmcguill.strongbox", "com.markmcguill.strongbox.mac.pro")
+    assert blocks("com.SiberSystems.RoboForm", "com.sibersystems.roboform")
+    assert blocks("in.sinew.Enpass-Desktop", "in.sinew.Enpass-Desktop.App")
+    assert !blocks("com.sibersystems.RoboForm", "com.sibersystems.RoboFormMac")
+    assert !blocks("com.apple.Passwords", "com.apple.PasswordsX")
+    assert !blocks("", "com.x") && !blocks("com.x", "")
+    assert known_name("COM.KEEPERSECURITY.PASSWORDMANAGER") == "Keeper"
+    assert default_blocked().len() == 21 && default_blocked().contains("com.keepersecurity.passwordmanager")
 }

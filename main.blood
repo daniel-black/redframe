@@ -152,10 +152,12 @@ priv fn bind_home_images(mut s: redframe.app.State, mut r: ui.app.Runner<redfram
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, redframe.native.NativeSys, redframe.native.Native.Live } {
+        let args = std.os.args()
+        // `redframe screenshot`, `redframe export`...: headless, JSON on stdout (src/cli.blood).
+        if redframe.cli.is_command(args) { return redframe.cli.run(args) }
         let fd = redframe.native.Native.event_fd()
         let s = redframe.app.State {}
         redframe.app.init(mut s)
-        let args = std.os.args()
         redframe.app.apply_args(mut s, args)
         let r = ui.app.Runner.open<redframe.app.Win, redframe.app.Msg>()
         defer r.close()

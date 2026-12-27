@@ -62,7 +62,12 @@ BOOL redframe_window_at(CGPoint p, NSString **name, NSString **bundle);
 // (capture.m). It always leaves out Redframe's own windows. `hideDesktop` leaves out Finder's
 // desktop icons; `hideNotifications` leaves out notification banners (desktop widgets stay).
 @class SCShareableContent, SCDisplay, SCContentFilter;
-SCContentFilter *redframe_display_filter(SCShareableContent *content, SCDisplay *disp, BOOL hideDesktop, BOOL hideNotifications);
+// `exclude`: bundle ids of apps to leave out (the apps agents must never capture), or nil.
+SCContentFilter *redframe_display_filter(SCShareableContent *content, SCDisplay *disp, BOOL hideDesktop, BOOL hideNotifications, NSSet<NSString *> *exclude);
+// The bundle ids in a config's "exclude_bundles" array (empty set when there is none).
+NSSet<NSString *> *redframe_exclude_set(NSDictionary *cfg);
+// True when `exclude` (from redframe_exclude_set) covers `bundle`: the same id or a sub-ID.
+BOOL redframe_bundle_excluded(NSString *bundle, NSSet<NSString *> *exclude);
 
 // Drops the still shown in the preview (render.m). Opening a movie calls it.
 void redframe_still_close(void);

@@ -30,6 +30,10 @@ app="build/Redframe.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/redframe "$app/Contents/MacOS/redframe"
+# The command-line tool: the same program at another path. macOS's screen capture hangs when two
+# processes of one executable file capture at once, so the CLI never runs as the open app's file.
+mkdir -p "$app/Contents/Helpers"
+cp build/redframe "$app/Contents/Helpers/redframe"
 cp assets/Redframe.icns "$app/Contents/Resources/Redframe.icns"
 
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -96,9 +100,11 @@ if [ -n "$ident" ]; then
     codesign --force --sign "$ident" "$fw/Versions/B/Autoupdate"
     codesign --force --sign "$ident" "$fw/Versions/B/Updater.app"
     codesign --force --sign "$ident" "$fw"
+    codesign --force --sign "$ident" "$app/Contents/Helpers/redframe"
     codesign --force --sign "$ident" "$app"
     echo "Signed with \"$ident\" (with Sparkle updates)"
 else
+    codesign --force --sign - "$app/Contents/Helpers/redframe" >/dev/null 2>&1 || true
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "note: codesign failed; the app still runs from Terminal"
     echo "Signed ad hoc (Screen Recording permission resets on each rebuild; see scripts/make-dev-cert.sh)"
 fi

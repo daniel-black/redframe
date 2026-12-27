@@ -11,7 +11,7 @@ Package {
     ffi: Ffi {
         symbols: ["redframe_*"]
         macos: Link {
-            c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m", "native/audio.m", "native/sources.m", "native/facecam.m", "native/speech.m", "native/update.m", "native/common.m"]
+            c_sources: ["native/events.m", "native/capture.m", "native/render.m", "native/still.m", "native/menubar.m", "native/pin.m", "native/audio.m", "native/sources.m", "native/facecam.m", "native/speech.m", "native/update.m", "native/cli.m", "native/common.m"]
             include_dirs: ["native"]
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"]
             frameworks: ["AppKit", "AVFoundation", "Carbon", "CoreGraphics", "CoreImage", "CoreMedia", "CoreVideo", "ImageIO", "IOSurface", "Metal", "ServiceManagement", "QuartzCore", "ScreenCaptureKit", "Speech", "UniformTypeIdentifiers", "Vision"]

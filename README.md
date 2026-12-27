@@ -132,6 +132,49 @@ These shortcuts work in all apps. Press a recording shortcut again to stop.
 - ⌘+, ⌘− and ⌘0: zoom the timeline, or the preview of a screenshot.
 - Screenshot tools: V, A, R, T, H, B and N.
 
+### Command line and AI agents
+
+The Redframe binary is also a command-line tool. Scripts and AI agents can use it. Each command
+opens no window, prints one JSON object and exits (0 success, 1 failed, 2 bad usage).
+
+```sh
+ln -s /Applications/Redframe.app/Contents/MacOS/redframe ~/.local/bin/redframe   # once; any folder on your PATH
+
+redframe screenshot --app Chrome --title localhost --out ~/Desktop/app.png
+redframe text --front                              # the text in the front window, as JSON
+redframe record --app Chrome --seconds 10 --out ~/Desktop/demo.mp4
+redframe export "DIR" --out ~/Desktop/clip.gif     # .mp4, .gif, .png or .jpg
+redframe sources                                   # the displays and windows, with their IDs
+redframe list                                      # the library, newest first
+redframe doctor                                    # the version, the permission and the agent settings
+redframe help                                      # all the options
+```
+
+A source is `--app NAME`, `--title TEXT`, `--window ID`, `--front`, `--display ID` or
+`--area X,Y,W,H`. A screenshot with `--out` is at most 1600 pixels wide (`--max-width 0`: full
+size). Without `--out`, it goes into the library. An export uses the saved edits and does not
+change them. A failure has an `error` message and a `code`, such as `blocked` or `busy`.
+
+macOS checks the Screen Recording permission of the app that starts the command, such as your
+terminal, and not the permission of Redframe.
+
+**Safety.** Settings > Agents controls the capture commands:
+
+- **Allow screen capture** turns them all off.
+- The apps that agents never capture are left out of display and area captures, and refused as
+  windows. The default list has the common password managers (1Password, Bitwarden, Dashlane,
+  Enpass, Keeper, KeePassXC, LastPass, MacPass, NordPass, Proton Pass, RoboForm, Strongbox and
+  Apple Passwords) and messaging apps (Messages, WhatsApp and Signal). Use **Add App…** and
+  **Remove** to change it. An entry also blocks the other builds of the app (its sub-IDs).
+- The menu bar icon blinks at each capture and stays red while an agent records.
+- **Show Log** shows `~/Movies/Redframe/.agent-log.jsonl`: one line for each capture or refusal.
+
+One capture command runs at a time. While `redframe record` runs, other capture commands fail
+with `busy`.
+
+To teach an agent the commands, copy `skills/redframe` to its skills folder, for example
+`~/.claude/skills/redframe` or `~/.config/opencode/skills/redframe`.
+
 ### Files
 
 Redframe keeps each recording in `~/Movies/Redframe/<date and time>/`. Your edits go in
@@ -193,6 +236,7 @@ Blood code does the logic and all of the UI. The native code captures the screen
 | `src/home.blood`, `editor.blood`, `inspector.blood`, `tracks.blood`, `hud.blood`, `settings.blood` | The windows and views. |
 | `src/rec.blood`, `timeline.blood`, `cursor.blood`, `camera.blood`, `project.blood`, `plan.blood` | The core algorithms. |
 | `src/store.blood` | The library, recording and project files. |
+| `src/cli.blood`, `native/cli.m` | The command-line mode (`redframe screenshot`, `text`, `record`, `export`, ...). |
 | `src/native.blood` | The interface to the native code. |
 | `src/*_tests.blood` | UI tests, and flow tests with a fake native layer. |
 | `native/capture.m` | Permissions, recording, the pickers and the shortcuts. |

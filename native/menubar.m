@@ -42,6 +42,52 @@ static NSImage *status_image(BOOL recording) {
     return img;
 }
 
+// Agents: the `redframe` command (native/cli.m) posts the distributed notification
+// AGENT_NOTE with "capture" (the icon blinks red), "record-start SECONDS" (red until
+// "record-stop", or a minute past SECONDS if that never comes) or "record-stop".
+static NSString *const AGENT_NOTE = @"io.github.daniel-black.redframe.agent";
+static id g_agent_observer;
+static BOOL g_agent_rec;
+static uint64_t g_agent_rec_token;
+static int g_flash;
+
+static void refresh_status(void) {
+    if (!g_status) return;
+    BOOL red = g_recording == 1 || g_agent_rec || g_flash % 2 == 1;
+    g_status.button.image = status_image(red);
+    g_status.button.toolTip = g_agent_rec ? @"Redframe: an agent is recording" : @"Redframe";
+}
+
+static void flash_step(void) {
+    if (g_flash <= 0) return;
+    g_flash--;
+    refresh_status();
+    if (g_flash > 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ flash_step(); });
+}
+
+static void agent_event(NSString *what) {
+    if (![what isKindOfClass:[NSString class]]) return;
+    if ([what isEqualToString:@"capture"]) {
+        BOOL running = g_flash > 0;
+        g_flash = 6;
+        if (!running) flash_step();
+    } else if ([what hasPrefix:@"record-start"]) {
+        g_agent_rec = YES;
+        uint64_t token = ++g_agent_rec_token;
+        double secs = MAX(0.0, [[what substringFromIndex:@"record-start".length] doubleValue]);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((secs + 60.0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (g_agent_rec_token != token) return;
+            g_agent_rec = NO;
+            refresh_status();
+        });
+        refresh_status();
+    } else if ([what isEqualToString:@"record-stop"]) {
+        g_agent_rec = NO;
+        g_agent_rec_token++;
+        refresh_status();
+    }
+}
+
 // Shows (on = 1) or removes (on = 0) the menu bar item.
 void redframe_menubar(uint64_t on) {
     if (!on) {
@@ -73,6 +119,10 @@ void redframe_menubar(uint64_t on) {
     add_item(menu, @"Quit Redframe", @"menu quit", @"q", NSEventModifierFlagCommand);
     g_status.menu = menu;
     g_recording = 0;
+    if (!g_agent_observer) {
+        g_agent_observer = [[NSDistributedNotificationCenter defaultCenter] addObserverForName:AGENT_NOTE object:nil
+            queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) { agent_event(n.object); }];
+    }
 }
 
 // The system's quit request (Quit & Reopen after a permission change, Dock > Quit, log out).
@@ -161,7 +211,7 @@ void redframe_menubar_recording(uint64_t on) {
     add_app_menu_settings();
     if (!g_status || g_recording == (int)on) return;
     g_recording = (int)on;
-    g_status.button.image = status_image(on != 0);
+    refresh_status();
     g_record_item.title = on ? @"Stop Recording" : @"Record Screen…";
     g_record_item.representedObject = on ? @"menu stop" : @"menu record";
     g_record_item.keyEquivalent = on ? @"2" : @"";
@@ -212,6 +262,41 @@ void redframe_choose_image(const uint8_t *start, size_t start_len) {
     p.prompt = @"Use Image";
     p.message = @"Choose a background image. Redframe copies it into the project.";
     open_panel_run(p, redframe_str(start, start_len), @"bg-image");
+}
+
+// Opens a panel to choose an app that agents must never capture. Posts
+// "agent-block-app BUNDLE<TAB>NAME", or "agent-block-error MESSAGE" for an app with no bundle id.
+void redframe_choose_app(void) {
+    NSOpenPanel *p = [NSOpenPanel openPanel];
+    p.canChooseFiles = YES;
+    p.canChooseDirectories = NO;
+    p.allowsMultipleSelection = NO;
+    p.allowedContentTypes = @[UTTypeApplicationBundle];
+    p.directoryURL = [NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
+    p.prompt = @"Block";
+    p.message = @"Choose an app that agents must never capture.";
+    [NSApp activateIgnoringOtherApps:YES];
+    [p beginWithCompletionHandler:^(NSModalResponse r) {
+        if (r != NSModalResponseOK || !p.URL) return;
+        NSBundle *b = [NSBundle bundleWithURL:p.URL];
+        NSString *bid = b.bundleIdentifier;
+        if (!bid.length) {
+            redframe_post([NSString stringWithFormat:@"agent-block-error %@ has no bundle identifier.", p.URL.lastPathComponent]);
+            return;
+        }
+        NSString *name = [[NSFileManager defaultManager] displayNameAtPath:p.URL.path].stringByDeletingPathExtension ?: bid;
+        redframe_post([NSString stringWithFormat:@"agent-block-app %@\t%@", bid, name]);
+    }];
+}
+
+// The name of the installed app with bundle id `bundle`, or "" when it is not installed.
+uint64_t redframe_app_name(const uint8_t *p, size_t n, uint8_t *buf, size_t cap) {
+    @autoreleasepool {
+    NSString *bid = redframe_str(p, n);
+    NSURL *url = bid.length ? [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:bid] : nil;
+    NSString *name = url ? [[NSFileManager defaultManager] displayNameAtPath:url.path].stringByDeletingPathExtension : @"";
+    return redframe_copy_out(name ?: @"", buf, cap);
+    }
 }
 
 // Launch at login. `set`: 0 turns it off, 1 on, anything else only reads it.

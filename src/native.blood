@@ -95,6 +95,8 @@ pub extern service NativeSys {
     fn popup_menu(spec: [u8]) = "redframe_popup_menu"
     fn choose_folder(start: [u8]) = "redframe_choose_folder"
     fn choose_image(start: [u8]) = "redframe_choose_image"
+    fn choose_app() = "redframe_choose_app"
+    fn app_name(bundle: [u8], mut buf: [u8]) -> u64 = "redframe_app_name"
     fn login_item(set: u64) -> u64 = "redframe_login_item"
     fn screen_frame(display_id: u64, mut out: [f64]) = "redframe_screen_frame"
     fn trash_undoable(path: [u8]) -> u64 = "redframe_trash_undoable"
@@ -120,6 +122,22 @@ pub extern service NativeSys {
     fn source_preview_image() -> u64 = "redframe_source_preview_image"
     fn window_visible(title: [u8]) -> u64 = "redframe_window_visible"
     fn watch_active() = "redframe_watch_active"
+
+    // Command-line mode (native/cli.m). Only `redframe.cli` calls these.
+    fn cli_handoff() = "redframe_cli_handoff"
+    fn cli_start() = "redframe_cli_start"
+    fn cli_wait(timeout: f64) -> u64 = "redframe_cli_wait"
+    fn cli_temp_dir(mut buf: [u8]) -> u64 = "redframe_cli_temp_dir"
+    fn cli_remove_temp(path: [u8]) -> u64 = "redframe_cli_remove_temp"
+    fn cli_abs(path: [u8], mut buf: [u8]) -> u64 = "redframe_cli_abs"
+    fn cli_move(src: [u8], dst: [u8]) -> u64 = "redframe_cli_move"
+    fn cli_notify(what: [u8]) = "redframe_cli_notify"
+    fn cli_append(path: [u8], line: [u8]) -> u64 = "redframe_cli_append"
+    fn cli_lock(kind: [u8], wait: f64, mut buf: [u8]) -> u64 = "redframe_cli_lock"
+    fn cli_trap_signals() = "redframe_cli_trap_signals"
+    fn cli_fit(path: [u8], max_w: u64, mut out: [f64]) -> u64 = "redframe_cli_fit"
+    fn cli_ocr(path: [u8], mut buf: [u8]) -> u64 = "redframe_cli_ocr"
+    fn front_window() -> u64 = "redframe_front_window"
 }
 
 /// The native services the app uses. `Native.Live` forwards to `NativeSys`; tests provide a fake.
@@ -233,6 +251,11 @@ pub service Native {
     fn choose_folder(start: [u8])
     /// Opens a panel to choose a PNG or JPEG; posts `bg-image PATH`.
     fn choose_image(start: [u8])
+    /// Opens a panel to choose an app agents must never capture; posts
+    /// `agent-block-app BUNDLE<TAB>NAME` or `agent-block-error MESSAGE`.
+    fn choose_app()
+    /// The name of the installed app with this bundle id ("" when it is not installed).
+    fn app_name(bundle: [u8], mut buf: [u8]) -> u64
     fn login_item(set: u64) -> u64
     fn screen_frame(display_id: u64, mut out: [f64])
     fn trash_undoable(path: [u8]) -> u64
@@ -342,6 +365,8 @@ pub layer Native.Live: Native needs { NativeSys } {
     fn popup_menu(spec: [u8]) { NativeSys.popup_menu(spec) }
     fn choose_folder(start: [u8]) { NativeSys.choose_folder(start) }
     fn choose_image(start: [u8]) { NativeSys.choose_image(start) }
+    fn choose_app() { NativeSys.choose_app() }
+    fn app_name(bundle: [u8], mut buf: [u8]) -> u64 { NativeSys.app_name(bundle, mut buf) }
     fn login_item(set: u64) -> u64 { NativeSys.login_item(set) }
     fn screen_frame(display_id: u64, mut out: [f64]) { NativeSys.screen_frame(display_id, mut out) }
     fn trash_undoable(path: [u8]) -> u64 { NativeSys.trash_undoable(path) }
@@ -437,5 +462,12 @@ pub fn sources_json() -> str needs { Native } {
         buf = Vec.filled(n, 0u8)
         let _ = Native.sources_json(mut buf)
     }
+    std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// The name of the installed app with this bundle id ("" when it is not installed).
+pub fn app_name(bundle: str) -> str needs { Native } {
+    let buf: Vec<u8> = Vec.filled(1024, 0u8)
+    let n = Native.app_name(std.bytes.of_str(bundle), mut buf)
     std.text.from_utf8_lossy(buf.view_of()[0..std.num.min<u64>(n, buf.len())])
 }

@@ -1,0 +1,911 @@
+/// The command-line mode, for scripts and AI agents. A command opens no window: it does its work,
+/// prints one JSON object on stdout and exits 0 on success, 1 when the work failed and 2 for bad
+/// usage. A failure has an `error` message and a stable `code`. `redframe help` lists the commands.
+///
+/// Safety: capture commands obey Settings > Agents (the switch, and the apps never captured),
+/// make the menu bar icon of a running Redframe blink (red while recording), and add a line to
+/// the agent log in the library folder.
+namespace redframe.cli
+
+pub const EXIT_OK: u8 = 0u8
+pub const EXIT_FAILED: u8 = 1u8
+pub const EXIT_USAGE: u8 = 2u8
+
+/// How long a screenshot or the source list may take, in seconds.
+pub const SHOT_TIMEOUT: f64 = 20.0
+/// The default limit for an export, in seconds.
+pub const EXPORT_TIMEOUT: f64 = 1800.0
+/// The default width limit of a screenshot written with --out, in pixels. Agents read images
+/// smaller than this anyway, and big ones cost time.
+pub const MAX_WIDTH: u64 = 1600
+/// The longest recording, in seconds.
+pub const MAX_SECONDS: f64 = 3600.0
+
+pub const USAGE: str = "Usage: redframe COMMAND [OPTIONS]
+
+Each command prints one JSON object on stdout. Exit codes: 0 success, 1 failed, 2 bad usage.
+A failure has \"error\" (a message) and \"code\": usage, disabled, no_permission, busy,
+no_window, blocked, timeout, capture_failed, not_found, export_failed or io.
+
+SOURCE (screenshot, text and record) is one of:
+  --display ID          a display (IDs from `redframe sources`); default: the display under the pointer
+  --window ID           a window (IDs from `redframe sources`)
+  --app NAME            the biggest window of the app whose name contains NAME
+  --title TEXT          the biggest window whose title contains TEXT (can go with --app)
+  --front               the front window of another app
+  --area X,Y,W,H        an area in points, from the top-left corner of the main display
+
+Commands:
+  screenshot [SOURCE] [--cursor] [--out PATH] [--max-width PX]
+      Takes a screenshot. With --out (.png or .jpg), Redframe writes only that file, at most
+      1600 pixels wide (--max-width 0: full size). Without --out, the screenshot goes into the
+      Redframe library at full size.
+  text [SOURCE]
+      Reads the text in a screenshot of SOURCE (on this Mac). Gives \"text\" and \"lines\" with
+      boxes in pixels.
+  record [SOURCE] --seconds N [--out PATH] [--mic] [--system-audio]
+      Records for N seconds (at most 3600) into the library. Ctrl-C or `kill` stops early and
+      keeps the recording. With --out (.mp4 or .gif), Redframe also exports it.
+  export DIR [--out PATH] [--format mp4|gif|png|jpg] [--timeout SECONDS]
+      Exports the recording or screenshot in the library folder DIR, with its saved edits.
+      The extension of --out sets the format. Default: the Exports folder in Settings.
+  list
+      Lists the recordings and screenshots in the library, newest first.
+  sources
+      Lists the displays and windows that the capture commands can use.
+  doctor
+      Shows the version, the permission and the agent settings.
+  help
+      Shows this text.
+"
+
+/// A window in a reply.
+@derive(std.Json)
+pub struct WindowRef {
+    pub id: u64
+    pub app: str
+    pub title: str
+}
+
+/// The reply for most commands. Empty fields are left out.
+@derive(std.Json)
+pub struct Reply {
+    pub ok: bool = true
+    @std.Json(omit_empty)
+    pub error: str = ""
+    @std.Json(omit_empty)
+    pub code: str = ""
+    /// The file the command wrote.
+    @std.Json(omit_empty)
+    pub path: str = ""
+    /// The library folder of the item.
+    @std.Json(omit_empty)
+    pub dir: str = ""
+    /// "video" or "still".
+    @std.Json(omit_empty)
+    pub kind: str = ""
+    @std.Json(omit_empty)
+    pub format: str = ""
+    /// The captured window (window sources only).
+    @std.Json(omit_empty)
+    pub window: Option<WindowRef> = .None
+    @std.Json(omit_empty)
+    pub width: Option<u64> = .None
+    @std.Json(omit_empty)
+    pub height: Option<u64> = .None
+    @std.Json(omit_empty)
+    pub duration: Option<f64> = .None
+    @std.Json(omit_empty)
+    pub bytes: Option<u64> = .None
+    /// The subtitle file written next to an MP4 export.
+    @std.Json(omit_empty)
+    pub srt: str = ""
+    /// The text that `text` read, in reading order, and each line with its box.
+    @std.Json(omit_empty)
+    pub text: Option<str> = .None
+    @std.Json(omit_empty)
+    pub lines: Option<Vec<TextLine>> = .None
+}
+
+/// One line of text on the screen. `rect`: x, y, w, h in pixels of the capture, from its top left.
+@derive(std.Json)
+pub struct TextLine {
+    pub text: str = ""
+    pub confidence: f64 = 0.0
+    pub rect: Vec<f64> = []
+}
+
+/// What native/cli.m's text recognition returns.
+@derive(std.Json)
+pub struct Ocr {
+    pub text: str = ""
+    pub lines: Vec<TextLine> = []
+}
+
+priv fn err(code: str, message: str) -> Reply { Reply { ok: false, code: code.clone(), error: message.clone() } }
+
+/// One library item in the reply of `list`.
+@derive(std.Json)
+pub struct ListItem {
+    pub dir: str
+    pub kind: str
+    pub name: str
+    pub created: str
+    pub duration: f64
+    pub source: str
+}
+
+@derive(std.Json)
+pub struct ListReply {
+    pub ok: bool = true
+    pub items: Vec<ListItem> = []
+}
+
+@derive(std.Json)
+pub struct DoctorReply {
+    pub ok: bool = true
+    /// The app's version, or "dev" for a development build.
+    pub version: str
+    pub screen_recording: bool
+    pub agent_capture: bool
+    pub blocked_apps: Vec<str>
+    pub library: str
+    pub log: str
+}
+
+/// What a capture command uses and how. One struct for screenshot, text and record.
+pub struct CaptureArgs {
+    /// "display", "window", "front" or "area" (the modes of native/still.m and capture.m).
+    pub mode: str = "display"
+    pub display: u64 = 0
+    pub window: u64 = 0
+    pub rect: Vec<f64> = []
+    pub app: str = ""
+    pub title: str = ""
+    pub cursor: bool = false
+    pub out: str = ""
+    /// --max-width, or none for the default.
+    pub max_width: Option<u64> = .None
+    pub seconds: f64 = 0.0
+    pub mic: bool = false
+    pub system_audio: bool = false
+    pub timeout: f64 = EXPORT_TIMEOUT
+}
+
+pub struct ExportArgs {
+    pub dir: str = ""
+    pub out: str = ""
+    /// "mp4", "gif", "png", "jpg", or "" for the saved setting.
+    pub format: str = ""
+    pub timeout: f64 = EXPORT_TIMEOUT
+}
+
+/// True when the arguments start with a command, so Redframe runs headless.
+pub fn is_command(args: [str]) -> bool {
+    if args.len() == 0 { return false }
+    let a = args[0]
+    a == "screenshot" || a == "text" || a == "record" || a == "export" || a == "list" || a == "sources"
+        || a == "doctor" || a == "help" || a == "--help" || a == "-h"
+}
+
+/// The format a file name asks for ("" when its extension is not one Redframe writes).
+pub fn format_of(path: str) -> str {
+    let p = redframe.library.lower(path)
+    if p.ends_with(".mp4") { "mp4" } else if p.ends_with(".gif") { "gif" } else if p.ends_with(".png") { "png" } else if p.ends_with(".jpg") || p.ends_with(".jpeg") { "jpg" } else { "" }
+}
+
+/// The file name without its folder and extension.
+pub fn file_stem(path: str) -> str {
+    let parts = path.split("/")
+    let name = parts.get_cloned(parts.len() - 1) ?? ""
+    let dot = name.len()
+    for i in 0..name.len() {
+        if name.byte(i) == 46u8 { dot = i }
+    }
+    if dot == 0 { name } else { name[0..dot].clone() }
+}
+
+priv fn parse_rect(text: str) -> Option<Vec<f64>> {
+    let parts = text.split(",")
+    if parts.len() != 4 { return .None }
+    let out: Vec<f64> = []
+    for p in parts {
+        let v = std.num.parse_f64(p.trim()) ?? -1.0
+        if v < 0.0 { return .None }
+        out.push(v)
+    }
+    if out[2] < 16.0 || out[3] < 16.0 { return .None }
+    .Some(out)
+}
+
+/// Parses the options of `cmd` ("screenshot", "text" or "record").
+pub fn parse_capture(cmd: str, args: [str]) -> Result<CaptureArgs, str> {
+    let a = CaptureArgs {}
+    let sources: u64 = 0
+    let named = false
+    let i: u64 = 1
+    while i < args.len() {
+        let f = args[i]
+        let has_value = i + 1 < args.len()
+        if f == "--display" && has_value {
+            a.mode = "display"
+            a.display = std.text.parse_u64(args[i + 1]) ?? return .Err("--display needs a number.")
+            sources += 1
+            i += 1
+        } else if f == "--window" && has_value {
+            a.mode = "window"
+            a.window = std.text.parse_u64(args[i + 1]) ?? return .Err("--window needs a number.")
+            sources += 1
+            i += 1
+        } else if (f == "--app" || f == "--title") && has_value {
+            if args[i + 1].trim().len() == 0 { return .Err("$f needs some text.") }
+            if f == "--app" { a.app = args[i + 1].trim() } else { a.title = args[i + 1].trim() }
+            a.mode = "window"
+            if !named { sources += 1 }
+            named = true
+            i += 1
+        } else if f == "--front" {
+            a.mode = "front"
+            sources += 1
+        } else if f == "--area" && has_value {
+            a.mode = "area"
+            a.rect = parse_rect(args[i + 1]) ?? return .Err("--area needs X,Y,W,H in points, with W and H at least 16.")
+            sources += 1
+            i += 1
+        } else if f == "--cursor" && cmd == "screenshot" {
+            a.cursor = true
+        } else if f == "--out" && has_value && cmd != "text" {
+            a.out = args[i + 1].clone()
+            i += 1
+        } else if f == "--max-width" && has_value && cmd == "screenshot" {
+            a.max_width = .Some(std.text.parse_u64(args[i + 1]) ?? return .Err("--max-width needs a number of pixels (0: full size)."))
+            i += 1
+        } else if f == "--seconds" && has_value && cmd == "record" {
+            a.seconds = std.num.parse_f64(args[i + 1]) ?? return .Err("--seconds needs a number.")
+            i += 1
+        } else if f == "--timeout" && has_value && cmd == "record" {
+            a.timeout = std.num.parse_f64(args[i + 1]) ?? return .Err("--timeout needs a number of seconds.")
+            i += 1
+        } else if f == "--mic" && cmd == "record" {
+            a.mic = true
+        } else if f == "--system-audio" && cmd == "record" {
+            a.system_audio = true
+        } else {
+            return .Err("Unknown option or missing value for $cmd: $f")
+        }
+        i += 1
+    }
+    if sources > 1 { return .Err("Give only one source: --display, --window, --app/--title, --front or --area.") }
+    let f = format_of(a.out)
+    if cmd == "screenshot" && a.out.len() > 0 && !(f == "png" || f == "jpg") { return .Err("--out must end in .png or .jpg.") }
+    if cmd == "screenshot" && a.out.len() == 0 && a.max_width.is_some() { return .Err("--max-width needs --out.") }
+    if cmd == "record" {
+        if a.seconds <= 0.0 || a.seconds > MAX_SECONDS { return .Err("record needs --seconds, from 1 to 3600.") }
+        if a.out.len() > 0 && !(f == "mp4" || f == "gif") { return .Err("--out must end in .mp4 or .gif.") }
+    }
+    .Ok(a)
+}
+
+pub fn parse_export(args: [str]) -> Result<ExportArgs, str> {
+    let a = ExportArgs {}
+    let i: u64 = 1
+    while i < args.len() {
+        let f = args[i]
+        let has_value = i + 1 < args.len()
+        if f == "--out" && has_value {
+            a.out = args[i + 1].clone()
+            i += 1
+        } else if f == "--format" && has_value {
+            a.format = redframe.library.lower(args[i + 1])
+            if a.format == "jpeg" { a.format = "jpg" }
+            i += 1
+        } else if f == "--timeout" && has_value {
+            a.timeout = std.num.parse_f64(args[i + 1]) ?? return .Err("--timeout needs a number of seconds.")
+            i += 1
+        } else if !f.starts_with("--") && a.dir.len() == 0 {
+            a.dir = f.clone()
+        } else {
+            return .Err("Unknown option or missing value for export: $f")
+        }
+        i += 1
+    }
+    if a.dir.len() == 0 { return .Err("Give the library folder to export: redframe export DIR") }
+    if a.format.len() > 0 && !(a.format == "mp4" || a.format == "gif" || a.format == "png" || a.format == "jpg") {
+        return .Err("--format must be mp4, gif, png or jpg.")
+    }
+    if a.out.len() > 0 {
+        let f = format_of(a.out)
+        if f.len() == 0 { return .Err("--out must end in .mp4, .gif, .png or .jpg.") }
+        if a.format.len() > 0 && a.format != f { return .Err("--format ${a.format} does not match the extension of --out.") }
+        a.format = f
+    }
+    .Ok(a)
+}
+
+/// True when `text` contains `part`, ignoring case.
+pub fn contains_text(text: str, part: str) -> bool { redframe.library.lower(text).contains(redframe.library.lower(part)) }
+
+/// The index of the window that `--app` and `--title` name: the biggest one that matches both
+/// (the main window rather than a palette). Windows of blocked apps never match.
+pub fn pick_window(windows: [redframe.store.Window], app: str, title: str, blocked: [str]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let best_area = -1.0
+    for i in 0..windows.len() {
+        let w = windows[i]
+        if is_blocked(w.bundle, blocked) { continue }
+        if app.len() > 0 && !contains_text(w.app, app) { continue }
+        if title.len() > 0 && !contains_text(w.title, title) { continue }
+        if w.w * w.h > best_area {
+            best_area = w.w * w.h
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+pub fn is_blocked(bundle: str, blocked: [str]) -> bool {
+    for b in blocked { if redframe.settings.blocks(b, bundle) { return true } }
+    false
+}
+
+/// Runs a command. Returns the exit code.
+pub fn run(args: [str]) -> u8 needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    let cmd = args[0]
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        write(USAGE)
+        return EXIT_OK
+    }
+    // In the app bundle, the command runs as the helper copy (see native/cli.m).
+    redframe.native.NativeSys.cli_handoff()
+    redframe.native.NativeSys.cli_start()
+    if cmd == "screenshot" || cmd == "text" || cmd == "record" {
+        match parse_capture(cmd, args) {
+            .Ok(a) => reply(capture(cmd, a))
+            .Err(e) => usage_error(e)
+        }
+    } else if cmd == "export" {
+        match parse_export(args) {
+            .Ok(a) => reply(export(a))
+            .Err(e) => usage_error(e)
+        }
+    } else if cmd == "list" {
+        list()
+    } else if cmd == "doctor" {
+        doctor()
+    } else {
+        sources()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Output and helpers
+// ---------------------------------------------------------------------------------------------
+
+priv fn write(text: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(redframe.app.bytes(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn reply(r: Reply) -> u8 needs { std.sys.Stdio } {
+    write("${std.json.encode(r)}\n")
+    if r.ok { EXIT_OK } else { EXIT_FAILED }
+}
+
+priv fn usage_error(message: str) -> u8 needs { std.sys.Stdio } {
+    write("${std.json.encode(err("usage", message))}\n")
+    std.sys.Stdio.eprintln("Run `redframe help` for the commands.")
+    EXIT_USAGE
+}
+
+priv fn read_buf(n: u64, buf: [u8]) -> str {
+    std.text.from_utf8_lossy(buf[0..std.num.min<u64>(n, buf.len())])
+}
+
+/// `path` as an absolute path.
+priv fn abs(path: str) -> str needs { redframe.native.NativeSys } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = redframe.native.NativeSys.cli_abs(redframe.app.bytes(path), mut buf)
+    read_buf(n, buf.view_of())
+}
+
+priv fn temp_dir() -> str needs { redframe.native.NativeSys } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = redframe.native.NativeSys.cli_temp_dir(mut buf)
+    read_buf(n, buf.view_of())
+}
+
+priv fn remove_temp(dir: str) needs { redframe.native.NativeSys } {
+    let _ = redframe.native.NativeSys.cli_remove_temp(redframe.app.bytes(dir))
+}
+
+priv fn move_file(src: str, dst: str) -> bool needs { redframe.native.NativeSys } {
+    redframe.native.NativeSys.cli_move(redframe.app.bytes(src), redframe.app.bytes(dst)) == 1
+}
+
+priv fn notify(what: str) needs { redframe.native.NativeSys } {
+    redframe.native.NativeSys.cli_notify(redframe.app.bytes(what))
+}
+
+priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Waits for the next native event line whose name is in `names`, up to `timeout` seconds.
+/// Returns (name, argument), or ("", "") on timeout.
+priv fn wait_for(names: [str], timeout: f64) -> (str, str) needs { redframe.native.NativeSys, redframe.native.Native } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let end = redframe.native.Native.host_now() + timeout
+    loop {
+        while true {
+            let .Some(line) = redframe.native.next_event(mut buf) else { break }
+            let parts = line.split(" ")
+            let name = parts.get_cloned(0) ?? ""
+            let wanted = false
+            for n in names { if n == name { wanted = true } }
+            if wanted {
+                let arg = if line.len() > name.len() + 1 { line[name.len() + 1..line.len()].clone() } else { "" }
+                return (name, arg)
+            }
+        }
+        let left = end - redframe.native.Native.host_now()
+        if left <= 0.0 { return ("", "") }
+        let _ = redframe.native.NativeSys.cli_wait(left)
+    }
+}
+
+priv fn screen_ok() -> bool needs { redframe.native.Native } {
+    redframe.native.Native.screen_access(0) == 1
+}
+
+pub const NO_SCREEN: str = "No Screen Recording permission. Allow the app that runs this command (for example, your terminal) in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen that app."
+pub const DISABLED: str = "Screen capture by agents is off. Turn on Allow screen capture in Redframe Settings > Agents."
+
+/// The current displays and windows, fresh from the system. Windows of blocked apps are left out.
+priv fn fetch_sources(blocked: [str]) -> Result<redframe.store.Sources, Reply> needs { redframe.native.NativeSys, redframe.native.Native } {
+    redframe.native.Native.sources_refresh()
+    let (name, arg) = wait_for(["sources", "sources-error"], SHOT_TIMEOUT)
+    if name != "sources" { return .Err(err(if name == "" { "timeout" } else { "capture_failed" }, if name == "" { "The source list took too long." } else { arg })) }
+    let all = redframe.store.parse_sources(redframe.native.sources_json())
+    let out = redframe.store.Sources { displays: all.displays.clone() }
+    for w in all.windows { if !is_blocked(w.bundle, blocked) { out.windows.push(w.clone()) } }
+    .Ok(out)
+}
+
+/// One line in the agent log.
+@derive(std.Json)
+priv struct LogLine {
+    time: str
+    command: str
+    source: str
+    ok: bool
+    path: str
+}
+
+priv fn log(root: str, command: str, source: str, r: Reply) needs { std.sys.Clock, redframe.native.NativeSys } {
+    let line = LogLine { time: redframe.library.local_now(), command: command.clone(), source: source.clone(), ok: r.ok, path: r.path.clone() }
+    let _ = redframe.native.NativeSys.cli_append(redframe.app.bytes(redframe.settings.agent_log_path(root)), redframe.app.bytes(std.json.encode(line)))
+}
+
+// ---------------------------------------------------------------------------------------------
+// screenshot, text and record
+// ---------------------------------------------------------------------------------------------
+
+/// A source resolved to what the native capture needs.
+priv struct Target {
+    mode: str
+    display: u64
+    window: u64
+    rect: Vec<f64>
+    found: Option<WindowRef>
+    /// For the log: "window 123 Safari — Title", "display 1", "area 0,0,800,600".
+    label: str
+}
+
+/// Checks the switch and the permission, takes the capture lock, and finds the window.
+priv fn prepare(cmd: str, a: CaptureArgs, settings: redframe.settings.Settings) -> Result<Target, Reply> needs { redframe.native.NativeSys, redframe.native.Native } {
+    if !settings.agent_capture { return .Err(err("disabled", DISABLED)) }
+    if !screen_ok() { return .Err(err("no_permission", NO_SCREEN)) }
+    let holder_buf: Vec<u8> = Vec.filled(256, 0u8)
+    let kind = if cmd == "record" { "record" } else { "shot" }
+    if redframe.native.NativeSys.cli_lock(redframe.app.bytes(kind), if cmd == "record" { 2.0 } else { 15.0 }, mut holder_buf) == 0 {
+        let holder = std.text.from_utf8_lossy(holder_buf.view_of()).replace("\u{0}", "").trim()
+        let what = if holder.starts_with("record") { "A redframe recording runs (${holder})." } else { "Another redframe command is capturing (${holder})." }
+        return .Err(err("busy", "$what Try again when it ends."))
+    }
+    let t = Target { mode: a.mode.clone(), display: a.display, window: a.window, rect: a.rect.clone(), found: .None, label: "" }
+    if a.mode == "display" {
+        t.label = if a.display == 0 { "display under the pointer" } else { "display ${a.display}" }
+        return .Ok(t)
+    }
+    if a.mode == "area" {
+        t.label = "area ${a.rect[0]},${a.rect[1]},${a.rect[2]},${a.rect[3]}"
+        return .Ok(t)
+    }
+    // A window: find it in a fresh source list, for its name and to check the blocked apps.
+    let all = match fetch_sources([]) {
+        .Ok(v) => v
+        .Err(r) => return .Err(r)
+    }
+    let index: Option<u64> = if a.app.len() > 0 || a.title.len() > 0 {
+        pick_window(all.windows, a.app, a.title, settings.agent_blocked)
+    } else {
+        let id = if a.mode == "front" { redframe.native.NativeSys.front_window() } else { a.window }
+        let found: Option<u64> = .None
+        for i in 0..all.windows.len() { if all.windows[i].id == id { found = .Some(i) } }
+        found
+    }
+    let .Some(i) = index else {
+        if a.app.len() > 0 || a.title.len() > 0 {
+            if pick_window(all.windows, a.app, a.title, []) is .Some(j) {
+                return .Err(err("blocked", "Redframe never lets agents capture ${all.windows[j].app}. The list is in Redframe Settings > Agents."))
+            }
+            let names: Vec<str> = []
+            for w in all.windows {
+                if !is_blocked(w.bundle, settings.agent_blocked) && names.len() < 12 { names.push(w.label()) }
+            }
+            let wanted = if a.app.len() > 0 && a.title.len() > 0 { "app \"${a.app}\" and title \"${a.title}\"" } else if a.app.len() > 0 { "app \"${a.app}\"" } else { "title \"${a.title}\"" }
+            return .Err(err("no_window", "No window matches $wanted. Open windows: ${std.text.join(names, "; ")}"))
+        }
+        return .Err(err("no_window", if a.mode == "front" { "There is no front window of another app." } else { "There is no window ${a.window} on the screen. Run `redframe sources` for the IDs." }))
+    }
+    let w = all.windows[i]
+    if is_blocked(w.bundle, settings.agent_blocked) {
+        return .Err(err("blocked", "Redframe never lets agents capture ${w.app}. The list is in Redframe Settings > Agents."))
+    }
+    t.mode = "window"
+    t.window = w.id
+    t.found = .Some(WindowRef { id: w.id, app: w.app.clone(), title: w.title.clone() })
+    t.label = "window ${w.id} ${w.label()}"
+    .Ok(t)
+}
+
+priv fn capture(cmd: str, a: CaptureArgs) -> Reply needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    let root = redframe.native.library_dir()
+    let settings = redframe.settings.load(root)
+    let t = match prepare(cmd, a, settings) {
+        .Ok(v) => v
+        .Err(r) => {
+            // Refusals go into the log too, so the user sees what an agent tried.
+            log(root, cmd, source_label(a), r)
+            return r
+        }
+    }
+    let r = if cmd == "record" { record(a, t, settings) } else { shoot(cmd, a, t, settings) }
+    log(root, cmd, t.label, r)
+    r
+}
+
+/// The source as the options name it, for the log.
+priv fn source_label(a: CaptureArgs) -> str {
+    if a.app.len() > 0 || a.title.len() > 0 { return "window app \"${a.app}\" title \"${a.title}\"" }
+    if a.mode == "window" { return "window ${a.window}" }
+    if a.mode == "front" { return "front window" }
+    if a.mode == "area" { return "area" }
+    if a.display == 0 { "display under the pointer" } else { "display ${a.display}" }
+}
+
+@derive(std.Json)
+priv struct ShotConfig {
+    dir: str
+    mode: str
+    display: u64
+    window: u64
+    rect: Vec<f64>
+    cursor: bool
+    hide_desktop: bool
+    hide_notifications: bool
+    source_name: str
+    sound: bool
+    exclude_bundles: Vec<str>
+}
+
+/// Takes the still for `screenshot` and `text`.
+priv fn shoot(cmd: str, a: CaptureArgs, t: Target, settings: redframe.settings.Settings) -> Reply needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    // With --out, and for text, the shot goes to a scratch folder: the library stays as it is.
+    let scratch = cmd == "text" || a.out.len() > 0
+    let dir = if scratch { temp_dir() } else { redframe.native.new_recording_dir() }
+    let cfg = ShotConfig {
+        dir: dir.clone(), mode: t.mode.clone(), display: t.display, window: t.window, rect: t.rect.clone()
+        cursor: a.cursor, hide_desktop: settings.hide_desktop, hide_notifications: settings.hide_notifications
+        source_name: "", sound: false, exclude_bundles: settings.agent_blocked.clone()
+    }
+    notify("capture")
+    if redframe.native.Native.still_capture(redframe.app.bytes(std.json.encode(cfg))) == 0 {
+        if scratch { remove_temp(dir) }
+        return err("capture_failed", "Redframe could not start the screenshot.")
+    }
+    let (name, arg) = wait_for(["still-done", "still-error"], SHOT_TIMEOUT)
+    if name != "still-done" {
+        if scratch { remove_temp(dir) }
+        if name == "" { return err("timeout", "The screenshot took too long.") }
+        return err(if arg.contains("does not capture") { "blocked" } else { "capture_failed" }, arg)
+    }
+    let meta = match redframe.store.open(dir) {
+        .Ok(d) => d.rec.meta
+        .Err(_) => redframe.rec.Meta {}
+    }
+    if cmd == "text" {
+        let png = redframe.app.still_png(dir)
+        let buf: Vec<u8> = Vec.filled(1048576, 0u8)
+        let n = redframe.native.NativeSys.cli_ocr(redframe.app.bytes(png), mut buf)
+        if n > buf.len() {
+            buf = Vec.filled(n, 0u8)
+            let _ = redframe.native.NativeSys.cli_ocr(redframe.app.bytes(png), mut buf)
+        }
+        remove_temp(dir)
+        if n == 0 { return err("capture_failed", "Redframe could not read the text.") }
+        let ocr: Ocr = try { std.json.decode(read_buf(n, buf.view_of()))? } catch { std.json.Bad { .. } => return err("capture_failed", "Redframe could not read the text.") }
+        return Reply { window: t.found.clone(), width: .Some(meta.width), height: .Some(meta.height), text: .Some(ocr.text.clone()), lines: .Some(ocr.lines.clone()) }
+    }
+    if !scratch {
+        let png = redframe.app.still_png(dir)
+        return Reply { path: png.clone(), dir: dir.clone(), kind: "still", format: "png", window: t.found.clone(), width: .Some(meta.width), height: .Some(meta.height), bytes: .Some(file_size(png)) }
+    }
+    let out = abs(a.out)
+    let ok = redframe.app.export_still_dir(dir, out)
+    remove_temp(dir)
+    if !ok { return err("io", "Redframe could not write $out.") }
+    let size: Vec<f64> = [meta.width.to_f64(), meta.height.to_f64()]
+    if redframe.native.NativeSys.cli_fit(redframe.app.bytes(out), a.max_width ?? MAX_WIDTH, mut size) == 0 {
+        return err("io", "Redframe could not scale $out.")
+    }
+    Reply {
+        path: out.clone(), kind: "still", format: format_of(out), window: t.found.clone()
+        width: .Some(size[0].to_u64()), height: .Some(size[1].to_u64()), bytes: .Some(file_size(out))
+    }
+}
+
+@derive(std.Json)
+priv struct RecConfig {
+    dir: str
+    mode: str
+    display: u64
+    window: u64
+    rect: Vec<f64>
+    fps: u64
+    mic: bool
+    system_audio: bool
+    hide_desktop: bool
+    hide_notifications: bool
+    source_name: str
+    camera: str
+    keys: bool
+    exclude_bundles: Vec<str>
+}
+
+priv fn record(a: CaptureArgs, t: Target, settings: redframe.settings.Settings) -> Reply needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    let dir = redframe.native.new_recording_dir()
+    let source_name = match t.found {
+        .Some(w) => if w.title.len() > 0 && w.app.len() > 0 { "${w.app} — ${w.title}" } else if w.app.len() > 0 { w.app.clone() } else { "Window" }
+        .None => if t.mode == "area" { "Area" } else { "" }
+    }
+    let cfg = RecConfig {
+        dir: dir.clone(), mode: t.mode.clone(), display: t.display, window: t.window, rect: t.rect.clone(), fps: 60
+        mic: a.mic, system_audio: a.system_audio, hide_desktop: settings.hide_desktop
+        hide_notifications: settings.hide_notifications, source_name, camera: "", keys: false
+        exclude_bundles: settings.agent_blocked.clone()
+    }
+    redframe.native.NativeSys.cli_trap_signals()
+    if redframe.native.Native.record_start(redframe.app.bytes(std.json.encode(cfg))) == 0 {
+        return err("capture_failed", "Redframe could not start recording.")
+    }
+    let (started, why) = wait_for(["rec-started", "rec-error", "cli-stop"], 15.0)
+    if started != "rec-started" {
+        if started == "cli-stop" || started == "" { redframe.native.Native.record_stop(1) }
+        return err(if started == "" { "timeout" } else { "capture_failed" }, if started == "rec-error" { why } else if started == "" { "The recording did not start in time." } else { "The recording was stopped before it started." })
+    }
+    notify("record-start ${a.seconds}")
+    std.sys.Stdio.eprintln("Recording for ${a.seconds} s. Press Ctrl-C to stop early.")
+    let (ended, ended_why) = wait_for(["cli-stop", "rec-error"], a.seconds)
+    if ended == "rec-error" {
+        notify("record-stop")
+        return err("capture_failed", ended_why)
+    }
+    redframe.native.Native.record_stop(0)
+    let (done, done_arg) = wait_for(["rec-done", "rec-error"], 60.0)
+    notify("record-stop")
+    if done != "rec-done" { return err(if done == "" { "timeout" } else { "capture_failed" }, if done == "" { "The recording did not save in time." } else { done_arg }) }
+    let saved = if done_arg.len() > 0 { done_arg.clone() } else { dir.clone() }
+    let meta = match redframe.store.open(saved) {
+        .Ok(d) => d.rec.meta
+        .Err(_) => redframe.rec.Meta {}
+    }
+    if a.out.len() == 0 {
+        let mov = std.path.join(saved, "screen.mov")
+        return Reply {
+            path: mov.clone(), dir: saved.clone(), kind: "video", format: "mov", window: t.found.clone()
+            width: .Some(meta.width), height: .Some(meta.height), duration: .Some(meta.duration), bytes: .Some(file_size(mov))
+        }
+    }
+    let r = export(ExportArgs { dir: saved.clone(), out: a.out.clone(), format: format_of(a.out), timeout: a.timeout })
+    if !r.ok { return Reply { ok: false, code: r.code.clone(), error: "The recording is in $saved, but the export failed: ${r.error}", dir: saved.clone() } }
+    Reply {
+        path: r.path.clone(), dir: saved.clone(), kind: "video", format: r.format.clone(), window: t.found.clone()
+        duration: .Some(meta.duration), bytes: r.bytes, srt: r.srt.clone()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// export
+// ---------------------------------------------------------------------------------------------
+
+priv fn export(a: ExportArgs) -> Reply needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    let dir = abs(a.dir)
+    if !exists(std.path.join(dir, "meta.json")) { return err("not_found", "$dir is not a Redframe recording or screenshot folder.") }
+    let s = redframe.app.State {}
+    s.library_root = redframe.native.library_dir()
+    s.settings = redframe.settings.load(s.library_root)
+    s.open_doc(dir)
+    if !s.has_doc { return err("not_found", if s.error.len() > 0 { s.error.clone() } else { "Redframe could not open $dir." }) }
+    let still = s.is_still()
+    // The format and the place apply to this export only: the CLI never saves the project.
+    if a.format.len() > 0 {
+        if still && (a.format == "mp4" || a.format == "gif") { return err("usage", "A screenshot exports as png or jpg.") }
+        if !still && (a.format == "png" || a.format == "jpg") { return err("usage", "A recording exports as mp4 or gif.") }
+        if a.format == "gif" { s.doc.project.output.format = .Gif }
+        if a.format == "mp4" { s.doc.project.output.format = .Mp4 }
+        if a.format == "jpg" { s.doc.project.output.image = 1 }
+        if a.format == "png" { s.doc.project.output.image = 0 }
+        s.model.update(s.doc.project, s.doc.rec)
+    }
+    let out = if a.out.len() > 0 { abs(a.out) } else { "" }
+    if out.len() > 0 {
+        s.settings.export_dir = std.path.parent(out) ?? s.exports_dir()
+        s.export_name = file_stem(out)
+    }
+    redframe.app.start_export(mut s)
+    // A movie can wait for voice isolation, then export: drive the app's own event handling.
+    let c = ui.Cmds.new<redframe.app.Msg>()
+    let end = redframe.native.Native.host_now() + a.timeout
+    while s.export == .Running || s.export_after_voice {
+        let left = end - redframe.native.Native.host_now()
+        if left <= 0.0 {
+            if s.export == .Running { redframe.native.Native.export_cancel() }
+            return err("timeout", "The export took longer than ${a.timeout} seconds.")
+        }
+        let _ = redframe.native.NativeSys.cli_wait(std.num.min<f64>(left, 1.0))
+        redframe.app.on(mut s, .Wake, mut c)
+    }
+    if s.export == .Failed { return err("export_failed", if s.export_error.len() > 0 { s.export_error.clone() } else { "The export failed." }) }
+    if s.export != .Done { return err("export_failed", "The export stopped.") }
+    let path = s.export_path.clone()
+    let srt = redframe.captions.srt_path(path)
+    let srt_out = ""
+    if out.len() > 0 && out != path {
+        if !move_file(path, out) { return err("io", "Redframe exported $path but could not move it to $out.") }
+        path = out.clone()
+        if exists(srt) && move_file(srt, redframe.captions.srt_path(out)) { srt_out = redframe.captions.srt_path(out) }
+    } else if exists(srt) {
+        srt_out = srt
+    }
+    Reply {
+        path: path.clone(), dir: dir.clone(), kind: if still { "still" } else { "video" }, format: format_of(path)
+        bytes: .Some(file_size(path)), srt: srt_out
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// list, sources and doctor
+// ---------------------------------------------------------------------------------------------
+
+priv fn list() -> u8 needs { std.sys.Host, redframe.native.Native } {
+    let items = redframe.store.library(redframe.native.library_dir())
+    let order = redframe.library.order_kind(items, redframe.library.KIND_ALL, "", 0)
+    let r = ListReply {}
+    for i in order {
+        let it = items[i]
+        r.items.push(ListItem {
+            dir: it.dir.clone(), kind: if it.still { "still" } else { "video" }, name: redframe.library.label(it)
+            created: it.created.clone(), duration: it.duration, source: it.source.clone()
+        })
+    }
+    write("${std.json.encode(r)}\n")
+    EXIT_OK
+}
+
+priv fn sources() -> u8 needs { std.sys.Host, redframe.native.NativeSys, redframe.native.Native } {
+    let settings = redframe.settings.load(redframe.native.library_dir())
+    // Window titles can be private too.
+    if !settings.agent_capture { return reply(err("disabled", DISABLED)) }
+    if !screen_ok() { return reply(err("no_permission", NO_SCREEN)) }
+    let s = match fetch_sources(settings.agent_blocked) {
+        .Ok(v) => v
+        .Err(r) => return reply(r)
+    }
+    let json = std.json.encode(s)
+    write("{\"ok\":true,${json[1..json.len()]}\n")
+    EXIT_OK
+}
+
+priv fn doctor() -> u8 needs { std.sys.Host, redframe.native.Native } {
+    let root = redframe.native.library_dir()
+    let settings = redframe.settings.load(root)
+    let v = redframe.native.app_version()
+    let r = DoctorReply {
+        version: if v.len() > 0 { v } else { "dev" }, screen_recording: screen_ok(), agent_capture: settings.agent_capture
+        blocked_apps: settings.agent_blocked.clone(), library: root.clone(), log: redframe.settings.agent_log_path(root)
+    }
+    write("${std.json.encode(r)}\n")
+    EXIT_OK
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+test "commands start headless mode, and other arguments do not" {
+    assert is_command(["screenshot"])
+    assert is_command(["record", "--seconds", "5"])
+    assert is_command(["text"])
+    assert is_command(["doctor"])
+    assert !is_command([])
+    assert !is_command(["--open", "/x"])
+    assert !is_command(["-psn_0_12345"])
+}
+
+test "file names give the format and the stem" {
+    assert format_of("/a/b.MP4") == "mp4"
+    assert format_of("x.jpeg") == "jpg"
+    assert format_of("x.mov") == ""
+    assert file_stem("/a/b/My clip.v2.mp4") == "My clip.v2"
+    assert file_stem("/a/b/name") == "name"
+}
+
+test "screenshot options parse, and bad ones give a message" {
+    let a = parse_capture("screenshot", ["screenshot", "--window", "42", "--cursor", "--out", "s.jpg", "--max-width", "800"]).ok() ?? CaptureArgs { mode: "bad" }
+    assert a.mode == "window" && a.window == 42 && a.cursor && a.out == "s.jpg" && (a.max_width ?? 0) == 800
+    let b = parse_capture("screenshot", ["screenshot", "--area", "10,20,300,200"]).ok() ?? CaptureArgs { mode: "bad" }
+    assert b.mode == "area" && b.rect.len() == 4 && b.rect[2] == 300.0
+    let c = parse_capture("screenshot", ["screenshot", "--app", "Chrome", "--title", "localhost"]).ok() ?? CaptureArgs { mode: "bad" }
+    assert c.mode == "window" && c.app == "Chrome" && c.title == "localhost"
+    let d = parse_capture("screenshot", ["screenshot"]).ok() ?? CaptureArgs { mode: "bad" }
+    assert d.mode == "display" && d.display == 0 && d.max_width.is_none()
+    assert parse_capture("screenshot", ["screenshot", "--front", "--display", "1"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--app", "X", "--front"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--area", "1,2,3"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--out", "s.gif"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--max-width", "800"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--seconds", "5"]).is_err()
+    assert parse_capture("screenshot", ["screenshot", "--app", " "]).is_err()
+}
+
+test "text and record options parse" {
+    assert parse_capture("text", ["text", "--front"]).is_ok()
+    assert parse_capture("text", ["text", "--out", "x.png"]).is_err()
+    let r = parse_capture("record", ["record", "--app", "Safari", "--seconds", "12.5", "--out", "d.gif", "--mic"]).ok() ?? CaptureArgs { mode: "bad" }
+    assert r.mode == "window" && r.seconds == 12.5 && r.out == "d.gif" && r.mic && !r.system_audio
+    assert parse_capture("record", ["record"]).is_err()
+    assert parse_capture("record", ["record", "--seconds", "4000"]).is_err()
+    assert parse_capture("record", ["record", "--seconds", "5", "--out", "x.png"]).is_err()
+    assert parse_capture("record", ["record", "--seconds", "5", "--cursor"]).is_err()
+}
+
+test "export options parse, and the extension of --out sets the format" {
+    let a = parse_export(["export", "/lib/rec", "--out", "~/clip.GIF"]).ok() ?? ExportArgs {}
+    assert a.dir == "/lib/rec" && a.format == "gif" && a.out == "~/clip.GIF"
+    let b = parse_export(["export", "/lib/rec", "--format", "JPEG", "--timeout", "30"]).ok() ?? ExportArgs {}
+    assert b.format == "jpg" && b.timeout == 30.0
+    assert parse_export(["export"]).is_err()
+    assert parse_export(["export", "/lib/rec", "--format", "mov"]).is_err()
+    assert parse_export(["export", "/lib/rec", "--format", "mp4", "--out", "x.gif"]).is_err()
+}
+
+test "windows match by app and title, biggest first, never a blocked app" {
+    let ws: Vec<redframe.store.Window> = [
+        redframe.store.Window { id: 1, app: "Google Chrome", title: "DevTools", bundle: "com.google.Chrome", w: 400.0, h: 300.0 }
+        redframe.store.Window { id: 2, app: "Google Chrome", title: "localhost:3000 - My App", bundle: "com.google.Chrome", w: 1400.0, h: 900.0 }
+        redframe.store.Window { id: 3, app: "1Password", title: "Vault", bundle: "com.1password.1password", w: 2000.0, h: 1200.0 }
+    ]
+    let blocked = ["com.1password.1password"]
+    assert (pick_window(ws, "chrome", "", blocked) ?? 99) == 1
+    assert (pick_window(ws, "", "LOCALHOST", blocked) ?? 99) == 1
+    assert (pick_window(ws, "Chrome", "devtools", blocked) ?? 99) == 0
+    assert pick_window(ws, "1password", "", blocked).is_none()
+    assert (pick_window(ws, "1password", "", []) ?? 99) == 2
+    assert pick_window(ws, "Safari", "", blocked).is_none()
+    assert is_blocked("com.1password.1password", blocked) && !is_blocked("", blocked)
+    assert is_blocked("COM.1PASSWORD.1PASSWORD.helper", blocked)
+}

@@ -61,6 +61,9 @@ static void write_thumb(CGImageRef img, NSString *path) {
 }
 
 // The frontmost normal window of another app, from the window server's front-to-back list.
+static CGWindowID front_window(void);
+uint64_t redframe_front_window(void) { return front_window(); }
+
 static CGWindowID front_window(void) {
     __block CGWindowID found = 0;
     redframe_each_other_window(^BOOL(NSDictionary *w, CGRect b) {
@@ -141,6 +144,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
     BOOL hideDesktop = [cfg[@"hide_desktop"] boolValue];
     BOOL hideNotes = [cfg[@"hide_notifications"] boolValue];
     BOOL sound = [cfg[@"sound"] boolValue];
+    NSSet<NSString *> *exclude = redframe_exclude_set(cfg);
     CGDirectDisplayID wantDisplay = (CGDirectDisplayID)[cfg[@"display"] unsignedIntValue];
     CGWindowID wantWindow = [mode isEqualToString:@"front"] ? front_window() : (CGWindowID)[cfg[@"window"] unsignedIntValue];
     NSArray *rect = cfg[@"rect"];
@@ -167,6 +171,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 region = win.frame;
                 metaMode = @"window";
                 bundle = win.owningApplication.bundleIdentifier ?: @"";
+                if (redframe_bundle_excluded(bundle, exclude)) { still_fail(dir, @"Redframe does not capture this app."); return; }
                 if (name.length == 0) {
                     NSString *app = win.owningApplication.applicationName ?: @"";
                     NSString *title = win.title ?: @"";
@@ -186,7 +191,7 @@ uint64_t redframe_still_capture(const uint8_t *cfg_p, size_t cfg_n) {
                 if (!disp) for (SCDisplay *d in content.displays) if (CGRectContainsPoint(d.frame, probe)) disp = d;
                 if (!disp) disp = content.displays.firstObject;
                 if (!disp) { still_fail(dir, @"No display to capture."); return; }
-                filter = redframe_display_filter(content, disp, hideDesktop, hideNotes);
+                filter = redframe_display_filter(content, disp, hideDesktop, hideNotes, exclude);
                 region = disp.frame;
                 if (name.length == 0) {
                     for (NSScreen *s in NSScreen.screens) {

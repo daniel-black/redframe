@@ -122,9 +122,10 @@ static CIColor *rgb(uint32_t c, double a) {
 @property(nonatomic, strong) CIImage *mask;  // rounded content mask
 @property(nonatomic, strong) NSDictionary<NSNumber *, RedframeCursorSprite *> *cursors;
 // Markup (screenshots): the marks as parsed JSON, and the layers drawn from them for one source
-// size. `markOver` holds arrows, boxes, text and steps; `markHi` the highlights (multiplied).
+// size. `markOver` holds arrows, boxes, text and steps; `markHi` the highlights (multiplied);
+// `markDim` the spotlights' dimming.
 @property(nonatomic, strong) NSArray<NSDictionary *> *marks;
-@property(nonatomic, strong) CIImage *markOver, *markHi;
+@property(nonatomic, strong) CIImage *markOver, *markHi, *markDim;
 @property(nonatomic) CGSize markSize;
 // The facecam bubble ("face" in the JSON; absent or null draws no camera). `faceSize` is the
 // bubble's height as a fraction of the canvas height; `faceBorderW` a fraction of the bubble's.
@@ -606,7 +607,7 @@ static CIImage *ripple(CGPoint c, double r, double alpha, uint32_t color) {
 // ---------------------------------------------------------------------------------------------
 
 // Mark kinds and colors; they match src/markup.blood.
-enum { MK_ARROW = 0, MK_RECT = 1, MK_TEXT = 2, MK_HIGHLIGHT = 3, MK_REDACT = 4, MK_STEP = 5 };
+enum { MK_ARROW = 0, MK_RECT = 1, MK_TEXT = 2, MK_HIGHLIGHT = 3, MK_REDACT = 4, MK_STEP = 5, MK_SPOTLIGHT = 6 };
 static const uint32_t MK_COLORS[8] = {0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0x8C5CFF, 0xFFFFFF, 0x1C1C1E};
 
 static CGColorRef mk_color(uint32_t c, double a) {
@@ -733,7 +734,7 @@ static CIImage *mk_layer(NSArray<NSDictionary *> *marks, double W, double H, BOO
     BOOL any = NO;
     for (NSDictionary *m in marks) {
         int kind = [m[@"kind"] intValue];
-        if (kind == MK_REDACT) continue;
+        if (kind == MK_REDACT || kind == MK_SPOTLIGHT) continue;
         if ((kind == MK_HIGHLIGHT) != highlights) continue;
         any = YES;
         if (kind == MK_HIGHLIGHT) {
@@ -755,8 +756,49 @@ static CIImage *mk_layer(NSArray<NSDictionary *> *marks, double W, double H, BOO
     return img;
 }
 
-// The source with its marks: redactions pixelate the real pixels, highlights multiply, and the
-// other marks go on top. `src` is the whole image (before the crop), origin at (0, 0).
+// The spotlights' dimming: black over the whole image, with a hole for each spotlight. One
+// layer for all of them, so a spotlight never darkens another. The holes have round corners
+// (1.5% of the image's shorter side) and a soft edge of about one pixel unit. The strength is
+// the spotlights' size (they share one): 35%, 55% or 75% black. Nil when there are none.
+static CIImage *mk_dim_layer(NSArray<NSDictionary *> *marks, double W, double H) {
+    size_t w = (size_t)W, h = (size_t)H;
+    if (w < 2 || h < 2) return nil;
+    int size = -1;
+    for (NSDictionary *m in marks) if ([m[@"kind"] intValue] == MK_SPOTLIGHT) size = [m[@"size"] intValue];
+    if (size < 0) return nil;
+    double alpha = size == 0 ? 0.35 : size == 2 ? 0.75 : 0.55;
+    CGContextRef g = CGBitmapContextCreate(NULL, w, h, 8, 0, srgb(), (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    if (!g) return nil;
+    CGContextTranslateCTM(g, 0, H);
+    CGContextScaleCTM(g, 1, -1);
+    CGColorRef black = mk_color(0x000000, alpha);
+    CGContextSetFillColorWithColor(g, black);
+    CGContextFillRect(g, CGRectMake(0, 0, W, H));
+    CGColorRelease(black);
+    CGContextSetBlendMode(g, kCGBlendModeClear);
+    double radius = MIN(W, H) * 0.015;
+    for (NSDictionary *m in marks) {
+        if ([m[@"kind"] intValue] != MK_SPOTLIGHT) continue;
+        double x0 = [m[@"x0"] doubleValue] * W, y0 = [m[@"y0"] doubleValue] * H, x1 = [m[@"x1"] doubleValue] * W, y1 = [m[@"y1"] doubleValue] * H;
+        CGRect r = CGRectStandardize(CGRectMake(x0, y0, x1 - x0, y1 - y0));
+        if (r.size.width < 1 || r.size.height < 1) continue;
+        double rr = MIN(radius, MIN(r.size.width, r.size.height) / 2);
+        CGPathRef p = CGPathCreateWithRoundedRect(r, rr, rr, NULL);
+        CGContextAddPath(g, p);
+        CGContextFillPath(g);
+        CGPathRelease(p);
+    }
+    CGImageRef cg = CGBitmapContextCreateImage(g);
+    CGContextRelease(g);
+    if (!cg) return nil;
+    CIImage *img = [CIImage imageWithCGImage:cg];
+    CGImageRelease(cg);
+    // The soft edge: a small blur, clamped so the image's own edges stay dimmed.
+    return [[[img imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:0.8 * mk_unit(W, H)] imageByCroppingToRect:img.extent];
+}
+
+// The source with its marks: redactions pixelate the real pixels, highlights multiply, the
+// spotlights dim the rest, and the other marks go on top. `src` is the whole image (before the crop), origin at (0, 0).
 static CIImage *apply_marks(RedframeStyle *st, CIImage *src) {
     if (!st.marks.count || !src) return src;
     CGRect e = src.extent;
@@ -764,6 +806,7 @@ static CIImage *apply_marks(RedframeStyle *st, CIImage *src) {
     if (!CGSizeEqualToSize(st.markSize, e.size)) {
         st.markOver = mk_layer(st.marks, W, H, NO);
         st.markHi = mk_layer(st.marks, W, H, YES);
+        st.markDim = mk_dim_layer(st.marks, W, H);
         st.markSize = e.size;
     }
     CIImage *out = src;
@@ -789,6 +832,11 @@ static CIImage *apply_marks(RedframeStyle *st, CIImage *src) {
         [mul setValue:hi forKey:kCIInputImageKey];
         [mul setValue:out forKey:kCIInputBackgroundImageKey];
         out = [mul.outputImage imageByCroppingToRect:e];
+    }
+    // Under the other marks: an arrow outside a spotlight stays bright.
+    if (st.markDim) {
+        CIImage *dim = [st.markDim imageByApplyingTransform:CGAffineTransformMakeTranslation(e.origin.x, e.origin.y)];
+        out = [dim imageByCompositingOverImage:out];
     }
     if (st.markOver) {
         CIImage *ov = [st.markOver imageByApplyingTransform:CGAffineTransformMakeTranslation(e.origin.x, e.origin.y)];
@@ -2305,6 +2353,7 @@ uint64_t redframe_preview_marks(const uint8_t *p, size_t n) {
     g_preview_style.marks = [marks isKindOfClass:[NSArray class]] ? marks : @[];
     g_preview_style.markOver = nil;
     g_preview_style.markHi = nil;
+    g_preview_style.markDim = nil;
     g_preview_style.markSize = CGSizeZero;
     return 1;
     }

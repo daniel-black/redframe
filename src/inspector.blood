@@ -401,12 +401,16 @@ priv fn markup(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
     let sel = s.sel_mark()
     let color = match sel { .Some(m) => m.color, .None => s.mark_color }
     let size = match sel { .Some(m) => m.size, .None => s.mark_size }
+    // A spotlight dims with black: it has no color, and its size is the strength of the dimming.
+    let spot = match sel { .Some(m) => m.kind == redframe.markup.SPOTLIGHT, .None => s.tool == redframe.markup.SPOTLIGHT }
     let g = redframe.widgets.section_open(mut v, "mk", "MARKUP")
-        // The dots spread across the panel, edge to edge.
-        let n = redframe.markup.COLORS.len().to_f32()
-        v.row("cols", ui.Box { w: .Fill, gap: (INNER_W - n * 22.0) / (n - 1.0), align: .Center }) { mut v =>
-            for i in 0..redframe.markup.COLORS.len() {
-                redframe.widgets.color_dot(mut v, "c$i", redframe.markup.COLORS[i], i == color, .MarkColor { color: i })
+        if !spot {
+            // The dots spread across the panel, edge to edge.
+            let n = redframe.markup.COLORS.len().to_f32()
+            v.row("cols", ui.Box { w: .Fill, gap: (INNER_W - n * 22.0) / (n - 1.0), align: .Center }) { mut v =>
+                for i in 0..redframe.markup.COLORS.len() {
+                    redframe.widgets.color_dot(mut v, "c$i", redframe.markup.COLORS[i], i == color, .MarkColor { color: i })
+                }
             }
         }
         redframe.widgets.segments(mut v, "size", ["Thin", "Medium", "Bold"], size, INNER_W, { i => .MarkSize { size: i } })
@@ -434,6 +438,8 @@ priv fn markup(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 if s.doc.project.marks.len() == 0 { "Pick a tool in the toolbar, then drag on the picture." } else { "Click a mark to change it. Drag its handles to resize it." }
             } else if s.tool == redframe.markup.STEP || s.tool == redframe.markup.TEXT {
                 "Click on the picture to place it."
+            } else if spot {
+                "Drag over the part to show. Redframe dims the rest. Thin, Medium and Bold set how dark."
             } else {
                 "Drag on the picture to draw."
             }

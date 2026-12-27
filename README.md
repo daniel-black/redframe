@@ -42,8 +42,8 @@ APIs.
 - Capture a display, a window or an area. Use Home, the menu bar or a shortcut.
 - After a capture, a panel shows Copy, Edit, Share, Pin, Show in Finder and Trash. You can drag
   the thumbnail into any app.
-- Crop, and add a background. Mark up with arrows, boxes, text, highlights, redactions and
-  numbered steps.
+- Crop, and add a background. Mark up with arrows, boxes, text, highlights, spotlights (the
+  rest of the picture is dimmed), redactions and numbered steps.
 - **Copy Text** (⇧⌘C) copies the text in the screenshot.
 - Pin a screenshot to keep it on top of other windows.
 - **Save Frame** in the video editor saves the current frame as a screenshot.

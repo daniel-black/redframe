@@ -1664,6 +1664,39 @@ priv fn press(mut s: redframe.app.State, x: f64, y: f64) -> bool needs { std.sys
     asked
 }
 
+test "markup: spotlights share one strength, and a mark inside one is picked first" {
+    provide { std.sys.MemFs, Native.Fake } {
+        make_still("/lib/s")
+        let s = redframe.app.State {}
+        s.open_doc("/lib/s")
+        send(mut s, .MarkTool { tool: redframe.markup.SPOTLIGHT })
+        send(mut s, .MarkSize { size: 2 })
+        drag(mut s, 0.1, 0.1, 0.5, 0.5)
+        assert s.doc.project.marks.len() == 1 && s.doc.project.marks[0].kind == redframe.markup.SPOTLIGHT
+        // A tiny drag makes nothing, and nothing stays selected.
+        drag(mut s, 0.7, 0.7, 0.701, 0.701)
+        assert s.doc.project.marks.len() == 1 && s.mark_sel == redframe.app.NO_MARK
+        // With nothing selected, the size is for new marks only.
+        send(mut s, .MarkSize { size: 0 })
+        assert s.doc.project.marks[0].size == 2
+        // A new spotlight sets the strength for both.
+        drag(mut s, 0.6, 0.6, 0.9, 0.9)
+        assert s.doc.project.marks.len() == 2 && s.doc.project.marks[0].size == 0 && s.doc.project.marks[1].size == 0
+        // Changing one changes both.
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
+        let _ = press(mut s, 0.3, 0.3)
+        assert s.mark_sel == 0
+        send(mut s, .MarkSize { size: 1 })
+        assert s.doc.project.marks[0].size == 1 && s.doc.project.marks[1].size == 1
+        // An arrow drawn later inside a spotlight is picked before it; so is one drawn earlier.
+        send(mut s, .MarkTool { tool: redframe.markup.ARROW })
+        drag(mut s, 0.2, 0.2, 0.4, 0.4)
+        send(mut s, .MarkTool { tool: redframe.markup.TOOL_SELECT })
+        let _ = press(mut s, 0.3, 0.3)
+        assert s.mark_sel == 2
+    }
+}
+
 test "markup: placed marks can be picked up again with any tool, and text is typed at once" {
     provide { std.sys.MemFs, Native.Fake } {
         make_still("/lib/s")

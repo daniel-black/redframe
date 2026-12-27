@@ -1054,6 +1054,9 @@ priv fn mark_drag(mut s: State, kind: u8, x: f64, y: f64, w: f64, h: f64) needs 
             let _ = s.doc.project.marks.remove(i) ?? redframe.markup.Mark {}
             s.mark_sel = NO_MARK
             let _ = s.undo.pop() ?? ""
+        } else if s.mark_new {
+            // A new spotlight sets the strength of the dimming for all of them.
+            redframe.markup.share_spotlight(mut s.doc.project.marks, i)
         }
     }
     changed(mut s)
@@ -3040,7 +3043,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
         }
         .MarkSize { size } => {
             s.mark_size = size
-            if begin_mark_edit(mut s, 42) { s.doc.project.marks[s.mark_sel].size = size; changed(mut s) }
+            if begin_mark_edit(mut s, 42) {
+                s.doc.project.marks[s.mark_sel].size = size
+                redframe.markup.share_spotlight(mut s.doc.project.marks, s.mark_sel)
+                changed(mut s)
+            }
         }
         .MarkText { value } => {
             if begin_mark_edit(mut s, 40) { s.doc.project.marks[s.mark_sel].text = value; changed(mut s) }

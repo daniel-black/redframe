@@ -1,4 +1,5 @@
-/// Markup on screenshots: arrows, boxes, text, highlights, redactions and numbered steps.
+/// Markup on screenshots: arrows, boxes, text, highlights, spotlights, redactions and numbered
+/// steps.
 ///
 /// Each mark is stored in the project in fractions of the full image (before the crop), so it
 /// stays on the same pixels when the crop or the framing changes. The native renderer draws the
@@ -12,6 +13,9 @@ pub const TEXT: u64 = 2
 pub const HIGHLIGHT: u64 = 3
 pub const REDACT: u64 = 4
 pub const STEP: u64 = 5
+/// A spotlight: the picture outside every spotlight is dimmed. All spotlights share one dimming,
+/// so they share one strength (their `size`: 0 light, 1 medium, 2 strong).
+pub const SPOTLIGHT: u64 = 6
 
 /// The tools: Select plus one per kind of mark.
 pub const TOOL_SELECT: u64 = 99
@@ -50,6 +54,7 @@ pub fn tool_symbol(tool: u64) -> str {
         3 => "highlighter"
         4 => "eye.slash"
         5 => "1.circle"
+        6 => "flashlight.on.fill"
         _ => "cursorarrow"
     }
 }
@@ -62,15 +67,16 @@ pub fn tool_name(tool: u64) -> str {
         3 => "Highlight"
         4 => "Redact"
         5 => "Step"
+        6 => "Spotlight"
         _ => "Select"
     }
 }
 
 /// The tools in toolbar order.
-pub const TOOLS: [u64; 7] = [99, 0, 1, 2, 3, 4, 5]
+pub const TOOLS: [u64; 8] = [99, 0, 1, 2, 3, 6, 4, 5]
 
 /// The keyboard key for each tool, like other editors: V select, A arrow, R box, T text,
-/// H highlight, B redact (blur), N numbered step.
+/// H highlight, S spotlight, B redact (blur), N numbered step.
 pub fn tool_key(tool: u64) -> str {
     match tool {
         0 => "A"
@@ -79,6 +85,7 @@ pub fn tool_key(tool: u64) -> str {
         3 => "H"
         4 => "B"
         5 => "N"
+        6 => "S"
         _ => "V"
     }
 }
@@ -92,6 +99,7 @@ pub fn tool_char(tool: u64) -> u32 {
         3 => 104u32
         4 => 98u32
         5 => 110u32
+        6 => 115u32
         _ => 118u32
     }
 }
@@ -101,6 +109,13 @@ pub fn next_step(marks: Vec<Mark>) -> u64 {
     let n: u64 = 0
     for m in marks { if m.kind == STEP && m.n > n { n = m.n } }
     n + 1
+}
+
+/// Gives every spotlight the strength of mark `i` (a spotlight), so they keep sharing one.
+pub fn share_spotlight(mut marks: Vec<Mark>, i: u64) {
+    if i >= marks.len() || marks[i].kind != SPOTLIGHT { return }
+    let size = marks[i].size
+    for j in 0..marks.len() { if marks[j].kind == SPOTLIGHT { marks[j].size = size } }
 }
 
 /// A mark made by dragging from (ax, ay) to (bx, by). Text and steps use the start point only.
@@ -155,8 +170,8 @@ priv fn seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 }
 
 /// True when the point (x, y) (fractions of the image) touches mark `m`. `tol` is in image pixels.
-/// A box counts anywhere inside it when `inside`, else only on its outline (so a new mark can
-/// still start inside a box).
+/// A box or a spotlight counts anywhere inside it when `inside`, else only on its outline (so a
+/// new mark can still start inside it).
 pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: bool) -> bool {
     let px = x * px_w
     let py = y * px_h
@@ -182,20 +197,24 @@ pub fn hits(m: Mark, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: boo
     let b = redframe.math.max(ay, by)
     let within = px >= l - tol && px <= r + tol && py >= t - tol && py <= b + tol
     if !within { return false }
-    // Filled marks count anywhere inside; a box too when `inside`, else by its outline.
-    if m.kind == RECT && !inside {
+    // Filled marks count anywhere inside; a box or a spotlight too when `inside`, else by its
+    // outline.
+    if (m.kind == RECT || m.kind == SPOTLIGHT) && !inside {
         let near_edge = (px - l).abs() <= tol || (px - r).abs() <= tol || (py - t).abs() <= tol || (py - b).abs() <= tol
         return near_edge
     }
     true
 }
 
-/// The topmost mark at (x, y), if any.
+/// The topmost mark at (x, y), if any. Spotlights come last: the dimming is drawn under the
+/// other marks, so a mark inside a spotlight is picked before the spotlight.
 pub fn hit_index(marks: Vec<Mark>, x: f64, y: f64, px_w: f64, px_h: f64, tol: f64, inside: bool) -> Option<u64> {
-    let i = marks.len()
-    while i > 0 {
-        i -= 1
-        if hits(marks[i], x, y, px_w, px_h, tol, inside) { return .Some(i) }
+    for spot in [false, true] {
+        let i = marks.len()
+        while i > 0 {
+            i -= 1
+            if (marks[i].kind == SPOTLIGHT) == spot && hits(marks[i], x, y, px_w, px_h, tol, inside) { return .Some(i) }
+        }
     }
     .None
 }
@@ -345,4 +364,23 @@ test "dragging a handle resizes; dragging the body moves and stays inside" {
     assert (r.x1 - 0.7).abs() < 1e-9 && (r.y0 - 0.1).abs() < 1e-9 && r.x0 == 0.2 && r.y1 == 0.6
     let mv = dragged(m, GRAB_MOVE, 0.9, 0.0)
     assert (mv.x1 - 1.0).abs() < 1e-9 && (mv.x0 - 0.6).abs() < 1e-9
+}
+
+test "spotlights: picked after the marks inside them, and they share one strength" {
+    let marks: Vec<Mark> = []
+    marks.push(Mark { kind: ARROW, x0: 0.2, y0: 0.2, x1: 0.4, y1: 0.4 })
+    marks.push(Mark { kind: SPOTLIGHT, x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5, size: 0 })
+    // The arrow is under the spotlight in the list, but it is picked first.
+    assert hit_index(marks, 0.3, 0.3, 1000.0, 1000.0, 6.0, true) == .Some(0)
+    // Inside, away from the arrow: the spotlight with Select, nothing while drawing.
+    assert hit_index(marks, 0.15, 0.45, 1000.0, 1000.0, 6.0, true) == .Some(1)
+    assert hit_index(marks, 0.15, 0.45, 1000.0, 1000.0, 6.0, false) is .None
+    assert hit_index(marks, 0.5, 0.3, 1000.0, 1000.0, 6.0, false) == .Some(1)
+    marks.push(Mark { kind: SPOTLIGHT, x0: 0.6, y0: 0.6, x1: 0.9, y1: 0.9, size: 2 })
+    share_spotlight(mut marks, 2)
+    assert marks[1].size == 2 && marks[2].size == 2 && marks[0].size == 1
+    // Not a spotlight: nothing changes.
+    share_spotlight(mut marks, 0)
+    assert marks[1].size == 2
+    assert tool_name(SPOTLIGHT) == "Spotlight" && tool_key(SPOTLIGHT) == "S" && tool_char(SPOTLIGHT) == 115u32
 }

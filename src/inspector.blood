@@ -547,19 +547,17 @@ priv fn cursor(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
             slider_row(mut v, "sndv", "Click volume", c.click_volume, 0.0, 1.0, redframe.theme.percent(c.click_volume), { x => .ClickVolume { v: x } })
         }
     v.end(move g9)
+    // A recording with no keyboard shortcuts has nothing to show here.
+    if s.doc.rec.shortcuts.len() == 0 { return }
     let k = s.doc.project.keys
     let g11 = redframe.widgets.section_open(mut v, "keys", "KEYBOARD")
-        if s.doc.rec.shortcuts.len() == 0 {
-            redframe.widgets.text(mut v, "none", "This recording has no keyboard shortcuts. Turn on Record keyboard shortcuts in Settings to show them in new recordings.", 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
-        } else {
-            toggle_row(mut v, "show", "Show shortcuts", k.show, .KeysShow { on: !k.show })
-            if k.show {
-                let g12 = redframe.widgets.row_open(mut v, "pos", "Position")
-                    let labels: Vec<str> = ["Bottom", "Top"]
-                    redframe.widgets.segments(mut v, "seg", labels, k.pos, 150.0, { x => .KeysPos { i: x } })
-                v.end(move g12)
-                slider_row(mut v, "size", "Size", k.size, 0.02, 0.06, "${std.f64.round(k.size * 1000.0).to_u64()}", { x => .KeysSize { v: x } })
-            }
+        toggle_row(mut v, "show", "Show shortcuts", k.show, .KeysShow { on: !k.show })
+        if k.show {
+            let g12 = redframe.widgets.row_open(mut v, "pos", "Position")
+                let labels: Vec<str> = ["Bottom", "Top"]
+                redframe.widgets.segments(mut v, "seg", labels, k.pos, 150.0, { x => .KeysPos { i: x } })
+            v.end(move g12)
+            slider_row(mut v, "size", "Size", k.size, 0.02, 0.06, "${std.f64.round(k.size * 1000.0).to_u64()}", { x => .KeysSize { v: x } })
         }
     v.end(move g11)
 }

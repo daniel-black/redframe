@@ -1,7 +1,7 @@
 /// Redframe: a screen recorder and editor for macOS.
 Package {
     name: "redframe"
-    version: "0.1.5"
+    version: "0.1.6"
     entry: "redframe.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

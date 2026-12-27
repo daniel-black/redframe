@@ -163,6 +163,7 @@ pub enum Msg {
     KeysPos { i: u64 }
     SetShotCursor { on: bool }
     ChooseExportDir
+    ShowExportDir
     ResetExportDir
     SetAgentCapture { on: bool }
     ShowAgentLog
@@ -3280,6 +3281,11 @@ priv fn update(mut s: State, move msg: Msg, mut c: ui.Cmds<Msg>) needs { std.sys
             redframe.native.Native.record_pause(if s.paused { 0 } else { 1 })
         }
         .ChooseExportDir => redframe.native.Native.choose_folder(bytes(s.exports_dir()))
+        .ShowExportDir => {
+            // The default folder only exists after the first export: make it, then open it.
+            let folder = exports_folder(s)
+            if folder.len() > 0 { redframe.native.Native.open_file(bytes(folder)) } else { s.settings_note = "Redframe could not create the folder ${s.exports_dir()}." }
+        }
         .ResetExportDir => {
             s.settings.export_dir = ""
             save_settings(mut s)

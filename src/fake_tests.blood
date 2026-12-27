@@ -693,6 +693,12 @@ test "settings: the panel and auto-copy follow the switches, and a chosen folder
         assert back.export_dir == "/Users/me/Desktop" && back.auto_copy && !back.show_panel
         send(mut s, .ResetExportDir)
         assert s.exports_dir() == "/lib/Exports"
+        // Show in Finder makes the default folder before its first export, then opens it.
+        let before = try { std.sys.Fs.exists("/lib/Exports")? } catch { std.sys.IoError { .. } => true }
+        assert !before
+        send(mut s, .ShowExportDir)
+        let after = try { std.sys.Fs.exists("/lib/Exports")? } catch { std.sys.IoError { .. } => false }
+        assert after && called("open_file /lib/Exports")
     }
 }
 

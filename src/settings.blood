@@ -262,6 +262,7 @@ priv fn general_page(s: redframe.app.State, mut v: ui.View<redframe.app.Msg>) {
                 redframe.widgets.text(mut v, "a", "Save exports in", 13.0, ui.FACE_MEDIUM, redframe.theme.TEXT)
                 redframe.widgets.text(mut v, "b", short_path(s.exports_dir(), s.home_dir()), 11.5, ui.FACE_REGULAR, redframe.theme.TEXT3)
             }
+            redframe.widgets.button_sized(mut v, "show", "Show in Finder", .Plain, .Fixed(118.0), 28.0, 12.5, .ShowExportDir)
             if s.settings.export_dir.len() > 0 {
                 redframe.widgets.button_sized(mut v, "reset", "Default", .Plain, .Fixed(76.0), 28.0, 12.5, .ResetExportDir)
             }

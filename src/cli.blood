@@ -645,6 +645,8 @@ priv fn shoot(cmd: str, a: CaptureArgs, t: Target, settings: redframe.settings.S
         return Reply { path: png.clone(), dir: dir.clone(), kind: "still", format: "png", window: t.found.clone(), width: .Some(meta.width), height: .Some(meta.height), bytes: .Some(file_size(png)) }
     }
     let out = abs(a.out)
+    // Like export, write into a folder that does not exist yet.
+    let _ = try { std.sys.Fs.make_dir_all(std.path.parent(out) ?? "/")?; true } catch { std.sys.IoError { .. } => false }
     let ok = redframe.app.export_still_dir(dir, out)
     remove_temp(dir)
     if !ok { return err("io", "Redframe could not write $out.") }

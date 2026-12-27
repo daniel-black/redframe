@@ -4,11 +4,29 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #include "redframe.h"
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdlib.h>
 
 // The app's version from its bundle (CFBundleShortVersionString), or "" outside a bundle (a
 // development build), where there is nothing to update.
+// The app bundle: the main bundle, or for the command-line helper (Contents/Helpers/redframe,
+// see scripts/bundle.sh) the app it sits in. The helper's own main bundle has no Info.plist.
+static NSBundle *app_bundle(void) {
+    NSBundle *main = [NSBundle mainBundle];
+    if (main.infoDictionary[@"CFBundleShortVersionString"]) return main;
+    char raw[PATH_MAX], real[PATH_MAX];
+    uint32_t n = sizeof raw;
+    if (_NSGetExecutablePath(raw, &n) != 0 || !realpath(raw, real)) return main;
+    NSString *dir = [NSString stringWithUTF8String:real].stringByDeletingLastPathComponent;
+    if (![dir.lastPathComponent isEqualToString:@"Helpers"]) return main;
+    NSString *contents = dir.stringByDeletingLastPathComponent;
+    if (![contents.lastPathComponent isEqualToString:@"Contents"]) return main;
+    return [NSBundle bundleWithPath:contents.stringByDeletingLastPathComponent] ?: main;
+}
+
 uint64_t redframe_app_version(uint8_t *buf, size_t cap) {
-    NSString *v = [NSBundle mainBundle].infoDictionary[@"CFBundleShortVersionString"];
+    NSString *v = app_bundle().infoDictionary[@"CFBundleShortVersionString"];
     return redframe_copy_out([v isKindOfClass:[NSString class]] ? v : @"", buf, cap);
 }
 

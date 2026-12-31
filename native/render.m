@@ -2142,6 +2142,8 @@ static void cam_open(NSString *path) {
     g_cam_orient = orientation_of(t.preferredTransform);
 }
 
+static void timeline_forget(void);
+
 // Opens the recording movie. Returns 1 on success. `info` receives duration, width, height and
 // the number of audio tracks; with room for six, also 1 when a facecam (`camera.mov`) is there
 // (else 0) and the facecam's aspect (width / height, upright; 0 without one).
@@ -2152,6 +2154,7 @@ uint64_t redframe_media_open(const uint8_t *p, size_t n, double *info, size_t in
     AVAssetTrack *v = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
     if (!v) return 0;
     redframe_still_close();
+    timeline_forget();
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
     g_output = nil;
     g_voice = nil;
@@ -2196,6 +2199,19 @@ static uint64_t g_seek_gen;
 static id g_end_observer;
 static double g_pending_rate;
 
+// A new player item takes about 50 to 150 ms to show its first frame. A drag (a trim, or the
+// edge of a speed-up or a cut) sends an edit on each pointer move, faster than that. If each
+// edit replaced the item at once, no item would ever show a frame, and the preview would stay
+// frozen until the pointer stopped. So until the newest item shows its first frame (or for at
+// most TL_WAIT seconds), a new edit waits, and a newer edit replaces the waiting one.
+static const double TL_WAIT = 0.3;
+static BOOL g_tl_awaiting;  // the newest item has not shown a frame yet
+static double g_tl_built;   // when it was made
+static BOOL g_tl_pending;   // an edit waits
+static BOOL g_tl_timer;     // a timer will put the waiting edit in
+static NSData *g_tl_pieces, *g_tl_clicks;
+static double g_tl_sys, g_tl_mic, g_tl_click, g_tl_at;
+
 static void seek_now(double t);
 
 static void seek_done(void) {
@@ -2233,6 +2249,11 @@ static NSArray<NSValue *> *g_mix_mutes;
 
 // New volumes for the preview, while it keeps playing: only its audio mix changes.
 void redframe_preview_volumes(double sys_vol, double mic_vol, double click_vol) {
+    if (g_tl_pending) {
+        g_tl_sys = sys_vol;
+        g_tl_mic = mic_vol;
+        g_tl_click = click_vol;
+    }
     @autoreleasepool {
     AVPlayerItem *item = g_player.currentItem;
     if (!item || !g_mix_audio) return;
@@ -2240,7 +2261,59 @@ void redframe_preview_volumes(double sys_vol, double mic_vol, double click_vol) 
     }
 }
 
+static uint64_t timeline_apply(const double *pieces, size_t n, const double *clicks, size_t clicks_n,
+    double sys_vol, double mic_vol, double click_vol, double at);
+
+static void timeline_drop_pending(void) {
+    g_tl_pending = NO;
+    g_tl_pieces = nil;
+    g_tl_clicks = nil;
+}
+
+// Forgets a waiting edit and the newest item's wait (a new recording, or the editor closed).
+static void timeline_forget(void) {
+    timeline_drop_pending();
+    g_tl_awaiting = NO;
+}
+
+// Puts the waiting edit in, if there is one.
+static void timeline_flush(void) {
+    if (!g_tl_pending) return;
+    NSData *p = g_tl_pieces, *c = g_tl_clicks;
+    timeline_drop_pending();
+    timeline_apply(p.bytes, p.length / sizeof(double), c.bytes, c.length / sizeof(double), g_tl_sys, g_tl_mic, g_tl_click, g_tl_at);
+}
+
+// Rebuilds the preview from `pieces` and the click sounds, and seeks to `at`. While the newest
+// item has not shown its first frame, the edit waits (see TL_WAIT). Returns 1 when the edit is
+// taken.
 uint64_t redframe_preview_timeline(const double *pieces, size_t n, const double *clicks, size_t clicks_n,
+    double sys_vol, double mic_vol, double click_vol, double at) {
+    if (!g_asset) return 0;
+    double wait = g_tl_awaiting && g_player.currentItem ? TL_WAIT - (CACurrentMediaTime() - g_tl_built) : 0;
+    if (wait <= 0) {
+        timeline_drop_pending();
+        return timeline_apply(pieces, n, clicks, clicks_n, sys_vol, mic_vol, click_vol, at);
+    }
+    g_tl_pieces = [NSData dataWithBytes:pieces length:n * sizeof(double)];
+    g_tl_clicks = [NSData dataWithBytes:clicks length:clicks_n * sizeof(double)];
+    g_tl_sys = sys_vol;
+    g_tl_mic = mic_vol;
+    g_tl_click = click_vol;
+    g_tl_at = at;
+    g_tl_pending = YES;
+    // The first frame may never come (the editor stopped drawing): the edit goes in anyway.
+    if (!g_tl_timer) {
+        g_tl_timer = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            g_tl_timer = NO;
+            @autoreleasepool { timeline_flush(); }
+        });
+    }
+    return 1;
+}
+
+static uint64_t timeline_apply(const double *pieces, size_t n, const double *clicks, size_t clicks_n,
     double sys_vol, double mic_vol, double click_vol, double at) {
     @autoreleasepool {
     if (!g_asset) return 0;
@@ -2292,6 +2365,8 @@ uint64_t redframe_preview_timeline(const double *pieces, size_t n, const double 
         object:item queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) { redframe_post(@"ended"); }];
     g_seek_pending = -1;
     seek_now(at);
+    g_tl_awaiting = YES;
+    g_tl_built = CACurrentMediaTime();
     if (wasPlaying) [g_player play];
     if (g_pending_rate > 0) { g_player.rate = g_pending_rate; g_pending_rate = 0; }
     return 1;
@@ -2312,6 +2387,8 @@ uint64_t redframe_player_playing(void) { return g_player && g_player.rate != 0 ?
 void redframe_player_seek(double t) {
     @autoreleasepool {
     if (!g_player) return;
+    // The waiting edit's times are not the current item's: it seeks there when it goes in.
+    if (g_tl_pending) { g_tl_at = t; return; }
     if (g_seeking) {
         g_seek_pending = t;
         g_seek_target = t;
@@ -2325,6 +2402,7 @@ void redframe_player_seek(double t) {
 double redframe_player_time(void) {
     @autoreleasepool {
     if (!g_player || !g_player.currentItem) return 0;
+    if (g_tl_pending) return g_tl_at;
     if (g_seeking) return g_seek_target;
     if (g_player.rate == 0) return CMTimeGetSeconds(g_player.currentTime);
     CMTime t = [g_output itemTimeForHostTime:CACurrentMediaTime()];
@@ -2414,6 +2492,7 @@ void redframe_preview_release(void) {
     @autoreleasepool {
     [g_player pause];
     [g_player replaceCurrentItemWithPlayerItem:nil];
+    timeline_forget();
     g_output = nil;
     if (g_last_src) { CVPixelBufferRelease(g_last_src); g_last_src = NULL; }
     cam_preview_clear();
@@ -2578,6 +2657,7 @@ uint64_t redframe_preview_render(double t, const double *spec, size_t n) {
             if (pb) {
                 if (g_last_src) CVPixelBufferRelease(g_last_src);
                 g_last_src = pb;
+                g_tl_awaiting = NO;
                 if (g_cam_fd > 0) {
                     // The camera frame the compositor saw with this very screen frame.
                     if (g_last_cam) CVPixelBufferRelease(g_last_cam);
@@ -2589,6 +2669,8 @@ uint64_t redframe_preview_render(double t, const double *spec, size_t n) {
             }
         }
     }
+    // This frame stays on screen while the waiting edit's item gets ready.
+    if (!g_tl_awaiting) timeline_flush();
     CIImage *src = g_still ?: (g_last_src ? [CIImage imageWithCVPixelBuffer:g_last_src] : nil);
     CIImage *cam = nil, *camMask = nil;
     if (!g_still && g_cam_fd > 0 && g_last_cam && st.faceOn) {
